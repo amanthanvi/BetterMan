@@ -1146,7 +1146,6 @@
   /* The manual at book size, whatever the reader set on screen. */
   .bm-manual {
     max-width: none;
-    font-family: var(--font-serif) !important;
     font-size: 10.5pt !important;
     line-height: 1.45 !important;
     orphans: 3;
