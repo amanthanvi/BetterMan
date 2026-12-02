@@ -127,6 +127,9 @@ test('man: reading preferences drawer applies settings', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Reading preferences' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Close reading preferences' })).toBeFocused()
+  // Font size is the only reading preference (#409); the distro picker shares the drawer.
+  await expect(dialog.getByRole('radiogroup')).toHaveCount(2)
+  await expect(dialog.getByRole('radiogroup', { name: 'Default distro' })).toBeVisible()
 
   await dialog.getByRole('radiogroup', { name: 'Font size' }).getByRole('radio', { name: 'L', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-bm-font-size', 'large')
@@ -147,6 +150,56 @@ test('man: reading preferences drawer applies settings', async ({ page }) => {
 
   await expect(consoleErrors, consoleErrors.join('\n')).toEqual([])
   await expect(pageErrors, pageErrors.join('\n')).toEqual([])
+})
+
+// Saved before #409 removed every axis but font size. The other keys are ignored, even invalid ones.
+const PREFS_BEFORE_PRUNING = JSON.stringify({ version: 1, fontSize: 'large', fontFamily: 'mono', lineHeight: 'compact', columnWidth: 'comic', codeTheme: 'dark' })
+
+test('man: preferences saved before the pruning keep their font size and nothing else', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text())
+  })
+  page.on('pageerror', (err) => errors.push(err.message))
+
+  await page.goto('/man/tar/1')
+  await page.evaluate((value) => localStorage.setItem('bm-reading-prefs', value), PREFS_BEFORE_PRUNING)
+  await page.reload()
+  await waitForInteractiveShell(page)
+
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-bm-font-size', 'large')
+  for (const removed of ['font-family', 'line-height', 'column-width', 'code-theme']) {
+    expect(await html.getAttribute(`data-bm-${removed}`), removed).toBeNull()
+  }
+  const manual = page.locator('article .bm-manual').first()
+  await expect(manual).toHaveCSS('font-size', '20px')
+  await expect(manual).toHaveCSS('line-height', '32.4px')
+  expect(await manual.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"?BM Text"?/)
+
+  await page.getByRole('button', { name: 'Reading preferences' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Reading preferences' })
+  await expect(dialog.getByRole('radiogroup', { name: 'Font size' }).getByRole('radio', { name: 'L', exact: true })).toBeChecked()
+  expect(errors, errors.join('\n')).toEqual([])
+})
+
+test('app: a cookie saved before the pruning server-renders its font size and hydrates cleanly', async ({ page, context, baseURL }) => {
+  const errors: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text())
+  })
+  page.on('pageerror', (err) => errors.push(err.message))
+  await context.addCookies([{ name: 'bm-reading-prefs', value: encodeURIComponent(PREFS_BEFORE_PRUNING), url: baseURL! }])
+  await page.addInitScript((value) => localStorage.setItem('bm-reading-prefs', value), PREFS_BEFORE_PRUNING)
+
+  const response = await page.goto('/search?q=tar')
+  const body = /<body[^>]*>/.exec(await response!.text())?.[0]
+  expect(body).toBe('<body data-bm-font-size="large">')
+  await waitForInteractiveShell(page)
+  await expect(page.locator('body')).toHaveAttribute('data-bm-font-size', 'large')
+  // Hydration refreshes the cookie from localStorage, without the removed axes.
+  await expect.poll(async () => (await context.cookies()).find((c) => c.name === 'bm-reading-prefs')?.value).toBe(encodeURIComponent(JSON.stringify({ version: 1, fontSize: 'large' })))
+  expect(errors, errors.join('\n')).toEqual([])
 })
 
 test('man: switching distro from reading preferences keeps the URL hash', async ({ page }) => {

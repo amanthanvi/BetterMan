@@ -17,14 +17,14 @@ BetterMan 2 aims, in order, to be the default lookup, a daily-driver tool, and a
 
 - Full-text search with previews and typo tolerance; command palette (⌘K) with action/heading/distro modes.
 - Multiple distros (Debian default; Linux + BSD + macOS BSD-licensed pages) with per-page variant switching.
-- Local-only bookmarks, history, and reading preferences (font size/family, line height, column width, code theme) — no accounts, no server-side user state.
+- Local-only bookmarks, history, and a reading preference for font size — no accounts, no server-side user state.
 - PWA + offline caching of recently read pages; print stylesheet; full keyboard shortcut set.
 
 ## Constraints (durable)
 
 - Strict CSP: self-hosted assets only (one web font, BM Text, in unicode-range woff2 files; sans and mono are system faces), nonce'd scripts; production-only, cookieless Vercel Web Analytics requests stay same-origin. Only optional Sentry connects externally.
 - Content is a typed block/inline AST from the ingestion pipeline (`ingestion/ingestion/doc_model.py`, mirrored in `nextjs/lib/docModel.ts`, kept aligned by golden fixtures).
-- Playwright e2e specs in `nextjs/e2e/` are the behavioral contract (semantic roles, aria-labels, `data-bm-*` hooks); reading prefs bind via `body[data-bm-*]` attributes.
+- Playwright e2e specs in `nextjs/e2e/` are the behavioral contract (semantic roles, aria-labels, `data-bm-*` hooks); the font size preference binds via `data-bm-font-size` on `<body>` (App Router pages) or `<html>` (man pages).
 - Convex is the runtime data source, read server-side only; read-cost frugality is an active goal — no client subscriptions.
 - Zero-account product: all personalization stays in localStorage/cookies.
 - No runtime LLM. Generated text (summaries, gap-fill examples, task phrases) is built at ingest; concept explainers are reviewed files committed to the repository and bundled at build time. All of it is labeled with model and date, generated examples are checked flag by flag against the page's options table, and explainers publish only after a model panel and the owner have read them.

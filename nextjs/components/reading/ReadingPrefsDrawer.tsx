@@ -132,50 +132,6 @@ export function ReadingPrefsDrawer({ open, onOpenChange }: { open: boolean; onOp
           onChange={(fontSize) => changePref('fontSize', fontSize)}
         />
 
-        <SegmentedRadioGroup
-          label={t('Font family')}
-          value={prefs.fontFamily}
-          options={[
-            { id: 'serif', label: t('Serif') },
-            { id: 'sans', label: t('Sans') },
-            { id: 'mono', label: t('Mono') },
-          ]}
-          onChange={(fontFamily) => changePref('fontFamily', fontFamily)}
-        />
-
-        <SegmentedRadioGroup
-          label={t('Line height')}
-          value={prefs.lineHeight}
-          options={[
-            { id: 'compact', label: t('Compact') },
-            { id: 'normal', label: t('Normal') },
-            { id: 'relaxed', label: t('Relaxed') },
-          ]}
-          onChange={(lineHeight) => changePref('lineHeight', lineHeight)}
-        />
-
-        <SegmentedRadioGroup
-          label={t('Column width')}
-          value={prefs.columnWidth}
-          options={[
-            { id: 'narrow', label: t('Narrow') },
-            { id: 'normal', label: t('Normal') },
-            { id: 'wide', label: t('Wide') },
-          ]}
-          onChange={(columnWidth) => changePref('columnWidth', columnWidth)}
-        />
-
-        <SegmentedRadioGroup
-          label={t('Code theme')}
-          value={prefs.codeTheme}
-          options={[
-            { id: 'auto', label: t('Auto') },
-            { id: 'light', label: t('Light') },
-            { id: 'dark', label: t('Dark') },
-          ]}
-          onChange={(codeTheme) => changePref('codeTheme', codeTheme)}
-        />
-
         <div className="pt-2">
           <Button variant="outline" onClick={() => {
             for (const axis of PREFERENCE_AXES) {

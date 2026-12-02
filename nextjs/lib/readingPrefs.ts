@@ -1,10 +1,6 @@
 export type ReadingPreferences = {
   version: 1
   fontSize: 'small' | 'medium' | 'large' | 'xlarge'
-  fontFamily: 'serif' | 'sans' | 'mono'
-  lineHeight: 'compact' | 'normal' | 'relaxed'
-  columnWidth: 'narrow' | 'normal' | 'wide'
-  codeTheme: 'light' | 'dark' | 'auto'
 }
 
 export const READING_PREFS_STORAGE_KEY = 'bm-reading-prefs'
@@ -15,44 +11,27 @@ export const READING_PREFS_COOKIE = 'bm-reading-prefs'
 const DEFAULT_PREFS: ReadingPreferences = {
   version: 1,
   fontSize: 'medium',
-  fontFamily: 'serif',
-  lineHeight: 'normal',
-  columnWidth: 'normal',
-  codeTheme: 'auto',
 }
 
-function parsePrefs(json: string | null | undefined): ReadingPreferences | null {
+function parseJson(json: string | null | undefined): Record<string, unknown> | null {
   if (!json) return null
-  let raw: unknown
   try {
-    raw = JSON.parse(json)
+    const raw: unknown = JSON.parse(json)
+    return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   } catch {
     return null
   }
-  if (!raw || typeof raw !== 'object') return null
-  const r = raw as Record<string, unknown>
-  if (r.version !== 1) return null
+}
 
+// Version 1 blobs saved before #409 also carry fontFamily, lineHeight,
+// columnWidth and codeTheme. Those axes are gone, so their keys are ignored
+// whatever they hold, and the saved font size still applies.
+function parsePrefs(json: string | null | undefined): ReadingPreferences | null {
+  const r = parseJson(json)
+  if (!r || r.version !== 1) return null
   const fontSize = r.fontSize
-  const fontFamily = r.fontFamily
-  const lineHeight = r.lineHeight
-  const columnWidth = r.columnWidth
-  const codeTheme = r.codeTheme
-
   if (fontSize !== 'small' && fontSize !== 'medium' && fontSize !== 'large' && fontSize !== 'xlarge') return null
-  if (fontFamily !== 'serif' && fontFamily !== 'sans' && fontFamily !== 'mono') return null
-  if (lineHeight !== 'compact' && lineHeight !== 'normal' && lineHeight !== 'relaxed') return null
-  if (columnWidth !== 'narrow' && columnWidth !== 'normal' && columnWidth !== 'wide') return null
-  if (codeTheme !== 'light' && codeTheme !== 'dark' && codeTheme !== 'auto') return null
-
-  return {
-    version: 1,
-    fontSize,
-    fontFamily,
-    lineHeight,
-    columnWidth,
-    codeTheme,
-  }
+  return { version: 1, fontSize }
 }
 
 function writeCookie(value: string, maxAge: number) {
@@ -74,24 +53,33 @@ export function prefsFromCookie(raw: string | undefined): ReadingPreferences {
   return parsePrefs(raw) ?? DEFAULT_PREFS
 }
 
-// Saved preferences from localStorage, or null when there are none.
-export function getStoredReadingPrefs(): ReadingPreferences | null {
+function readStorage(): string | null {
   try {
-    return parsePrefs(localStorage.getItem(READING_PREFS_STORAGE_KEY))
+    return localStorage.getItem(READING_PREFS_STORAGE_KEY)
   } catch {
     return null
   }
 }
 
+// Saved preferences from localStorage, or null when there are none.
+export function getStoredReadingPrefs(): ReadingPreferences | null {
+  return parsePrefs(readStorage())
+}
+
 // Before the cookie existed, Reset stored these old defaults in localStorage.
-const LEGACY_DEFAULTS = JSON.stringify({
+const LEGACY_DEFAULTS: Record<string, unknown> = {
   version: 1,
   fontSize: 'medium',
   fontFamily: 'serif',
   lineHeight: 'relaxed',
   columnWidth: 'normal',
   codeTheme: 'auto',
-})
+}
+
+function isLegacyReset(json: string | null): boolean {
+  const r = parseJson(json)
+  return !!r && Object.entries(LEGACY_DEFAULTS).every(([key, value]) => r[key] === value)
+}
 
 function hasCookie(): boolean {
   try {
@@ -104,11 +92,12 @@ function hasCookie(): boolean {
 // localStorage wins after hydration. Refreshing the cookie from it corrects a
 // missing or stale cookie, including one saved before the cookie existed.
 export function restoreReadingPrefs(): ReadingPreferences | null {
-  const stored = getStoredReadingPrefs()
+  const json = readStorage()
+  const stored = parsePrefs(json)
   if (!stored) return null
   // The old defaults without a cookie are a legacy reset, not a choice. Every
-  // save since then also writes the cookie, so a deliberate serif choice keeps it.
-  if (JSON.stringify(stored) === LEGACY_DEFAULTS && !hasCookie()) {
+  // save since then also writes the cookie, so a deliberate choice keeps it.
+  if (isLegacyReset(json) && !hasCookie()) {
     try {
       localStorage.removeItem(READING_PREFS_STORAGE_KEY)
     } catch {
