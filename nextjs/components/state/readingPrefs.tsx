@@ -24,10 +24,6 @@ const ReadingPrefsContext = createContext<ReadingPrefsContextValue | null>(null)
 function applyToBody(prefs: ReadingPreferences) {
   try {
     document.body.dataset.bmFontSize = prefs.fontSize
-    document.body.dataset.bmFontFamily = prefs.fontFamily
-    document.body.dataset.bmLineHeight = prefs.lineHeight
-    document.body.dataset.bmColumnWidth = prefs.columnWidth
-    document.body.dataset.bmCodeTheme = prefs.codeTheme
   } catch {
     // ignore
   }

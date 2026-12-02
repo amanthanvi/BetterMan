@@ -373,12 +373,13 @@ combinator.
 - **Identity.** The name is BetterMan. The wordmark is set like a command,
   **betterman**(1), in the serif; its link is named "BetterMan home". The home
   page sets the wordmark as its title, so the header hides its own there.
-- **Reading prefs:** `data-bm-font-size|font-family|line-height|column-width|code-theme`
-  on `<body>` (App Router pages, from the cookie) or `<html>` (man pages, set by
-  the hashed boot script before first paint, since their HTML is cached for every
-  reader) → `--bm-reading-*` custom properties consumed by `.bm-manual`. Defaults:
-  serif, 18px (17px on phones), 1.62, 42.5rem. A light or dark code theme
-  sets code blocks on their own plate in that scheme.
+- **Reading prefs:** font size is the only one (#409 removed font family, line
+  height, column width and code theme). `data-bm-font-size` sits on `<body>` (App
+  Router pages, from the cookie) or `<html>` (man pages, set by the hashed boot
+  script before first paint, since their HTML is cached for every reader) →
+  `--bm-reading-font-size`, consumed by `.bm-manual`; default 18px (17px on
+  phones). The manual is always the serif at 1.62 in a 42.5rem column, and code
+  follows the site theme.
 - **Highlights:** `mark[data-bm-find]`, `mark[data-bm-opt]`, `.bm-mark`,
   `.bm-find-active` (the current match, reversed out of red).
 - **Option anchors:** the body definition keeps the parser's id, so

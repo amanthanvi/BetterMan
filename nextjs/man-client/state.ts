@@ -80,25 +80,15 @@ export function initTheme() {
 
 // ---- Reading preferences ----
 
-const PREF_ATTRIBUTES = {
-  fontSize: 'data-bm-font-size',
-  fontFamily: 'data-bm-font-family',
-  lineHeight: 'data-bm-line-height',
-  columnWidth: 'data-bm-column-width',
-  codeTheme: 'data-bm-code-theme',
-} as const
-
-export type PrefAxis = keyof typeof PREF_ATTRIBUTES
+const FONT_SIZE_ATTRIBUTE = 'data-bm-font-size'
 
 export function readingPrefs(): ReadingPreferences {
   return getStoredReadingPrefs() ?? DEFAULT_PREFS
 }
 
-/** On <html>, where the boot script put them; globals.css reads them from either <html> or <body>. */
+/** On <html>, where the boot script put it; globals.css reads it from either <html> or <body>. */
 function applyPrefs(prefs: ReadingPreferences) {
-  for (const [axis, attribute] of Object.entries(PREF_ATTRIBUTES)) {
-    document.documentElement.setAttribute(attribute, prefs[axis as PrefAxis])
-  }
+  document.documentElement.setAttribute(FONT_SIZE_ATTRIBUTE, prefs.fontSize)
 }
 
 export function updatePrefs(patch: Partial<Omit<ReadingPreferences, 'version'>>) {
@@ -112,11 +102,11 @@ export function resetPrefs() {
   syncPrefs()
 }
 
-/** The stored preferences on <html>, or none: unset attributes are the defaults in globals.css. */
+/** The stored preferences on <html>, or none: an unset attribute is the default in globals.css. */
 export function syncPrefs() {
   const stored = getStoredReadingPrefs()
   if (stored) applyPrefs(stored)
-  else for (const attribute of Object.values(PREF_ATTRIBUTES)) document.documentElement.removeAttribute(attribute)
+  else document.documentElement.removeAttribute(FONT_SIZE_ATTRIBUTE)
 }
 
 export function initPrefs() {

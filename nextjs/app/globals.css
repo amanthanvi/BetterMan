@@ -186,14 +186,11 @@
     font: 400 1rem/1.55 var(--font-sans);
   }
 
-  /* Reading preferences: App Router pages carry the attributes on <body> from the
-     cookie; cached man pages carry them on <html>, set by the boot script before
-     first paint. The defaults sit on :root so either element can override them. */
+  /* The font size preference: App Router pages carry the attribute on <body> from
+     the cookie; cached man pages carry it on <html>, set by the boot script before
+     first paint. The default sits on :root so either element can override it. */
   :root {
     --bm-reading-font-size: 1.125rem;
-    --bm-reading-line-height: 1.62;
-    --bm-reading-font-family: var(--font-serif);
-    --bm-reading-column-width: var(--container-text);
   }
 
   [data-bm-font-size="small"] {
@@ -206,30 +203,6 @@
 
   [data-bm-font-size="xlarge"] {
     --bm-reading-font-size: 1.375rem;
-  }
-
-  [data-bm-font-family="sans"] {
-    --bm-reading-font-family: var(--font-sans);
-  }
-
-  [data-bm-font-family="mono"] {
-    --bm-reading-font-family: var(--font-mono);
-  }
-
-  [data-bm-line-height="compact"] {
-    --bm-reading-line-height: 1.48;
-  }
-
-  [data-bm-line-height="relaxed"] {
-    --bm-reading-line-height: 1.78;
-  }
-
-  [data-bm-column-width="narrow"] {
-    --bm-reading-column-width: 36rem;
-  }
-
-  [data-bm-column-width="wide"] {
-    --bm-reading-column-width: 54rem;
   }
 
   @media (max-width: 47.99rem) {
@@ -512,9 +485,9 @@
 
   /* The typeset manual. DocRenderer emits plain elements; the typography lives here. */
   .bm-manual {
-    font-family: var(--bm-reading-font-family);
+    font-family: var(--font-serif);
     font-size: var(--bm-reading-font-size);
-    line-height: var(--bm-reading-line-height);
+    line-height: 1.62;
     font-variant-numeric: oldstyle-nums proportional-nums;
     font-kerning: normal;
     hyphens: auto;
@@ -791,26 +764,6 @@
     .bm-code:focus-within > .bm-copy {
       opacity: 1;
     }
-  }
-
-  /* The code-theme preference sets code on its own plate in the other scheme. */
-  [data-bm-code-theme="light"] .bm-code,
-  [data-bm-code-theme="dark"] .bm-code {
-    background: var(--color-paper);
-    color: var(--color-ink);
-  }
-
-  [data-bm-code-theme="light"] .bm-code {
-    color-scheme: light;
-  }
-
-  [data-bm-code-theme="dark"] .bm-code {
-    color-scheme: dark;
-  }
-
-  [data-bm-code-theme="light"] .bm-code > pre,
-  [data-bm-code-theme="dark"] .bm-code > pre {
-    padding: 0.75rem 2.25rem 0.75rem 1rem;
   }
 
   /* Syntax highlighting in ink only: weight and italics, never colour. */
@@ -1193,7 +1146,6 @@
   /* The manual at book size, whatever the reader set on screen. */
   .bm-manual {
     max-width: none;
-    font-family: var(--font-serif) !important;
     font-size: 10.5pt !important;
     line-height: 1.45 !important;
     orphans: 3;
@@ -1228,11 +1180,6 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: 8.5pt !important;
-  }
-
-  [data-bm-code-theme] .bm-code {
-    background: none;
-    color-scheme: light;
   }
 
   a {

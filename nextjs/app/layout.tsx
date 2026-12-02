@@ -62,14 +62,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
         <link rel="search" type="application/opensearchdescription+xml" title="BetterMan" href="/opensearch.xml" />
       </head>
-      <body
-        data-bm-font-size={readingPrefs.fontSize}
-        data-bm-font-family={readingPrefs.fontFamily}
-        data-bm-line-height={readingPrefs.lineHeight}
-        data-bm-column-width={readingPrefs.columnWidth}
-        data-bm-code-theme={readingPrefs.codeTheme}
-        suppressHydrationWarning
-      >
+      <body data-bm-font-size={readingPrefs.fontSize} suppressHydrationWarning>
         <Providers
           initialCookieDistro={initialCookieDistro}
           initialReadingPrefs={readingPrefs}
