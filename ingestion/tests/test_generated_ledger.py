@@ -252,7 +252,10 @@ def test_inventory_stops_at_the_window_and_fails_on_endless_pages(monkeypatch):
 
 def test_cli_exits_non_zero_when_recovery_fails(monkeypatch, tmp_path: Path):
     def inventory(repo, branch):
-        return {"artifacts": [api_item(1, days_ago=-1)]}
+        # The CLI judges freshness by the real clock, so date the artifact from it.
+        item = api_item(1)
+        item["created_at"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        return {"artifacts": [item]}
 
     def broken(repo):
         def fetch(a):
