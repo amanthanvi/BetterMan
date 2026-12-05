@@ -15,11 +15,15 @@ from ingestion.convex_client import ConvexContractError, ConvexIngestClient
 from ingestion.generated.page import PageInput
 from ingestion.generated.selector import Candidate
 
-# Keep aligned with convex/_generatedLayer.ts.
+# Expected schemaVersion from GET /ingest/generated/contract (convex/_generatedLayer.ts).
+# Batch sizes come from that payload's `limits`, not from copied constants here.
 GENERATED_CONTRACT_VERSION = 3
-CANDIDATE_PAGE_SIZE = 200
-INPUT_BATCH = 10
-RECORD_BATCH = 25
+
+_LIMIT_KEYS = (
+    "candidatesPerPage",
+    "inputsPerRequest",
+    "recordsPerRequest",
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,7 @@ class GeneratedStore:
         self.flag_usage_deferred = 0
         # Pages the last `inputs` call left unread because `stop()` was true.
         self.unread: list[dict] = []
+        self._limits: dict[str, int] | None = None
 
     def require_contract(self) -> dict:
         try:
@@ -58,11 +63,33 @@ class GeneratedStore:
                 f"generated-layer contract {version!r} != {GENERATED_CONTRACT_VERSION}. "
                 "Deploy Convex before writing generated records."
             )
+        limits = payload.get("limits") if isinstance(payload, dict) else None
+        if not isinstance(limits, dict):
+            raise ConvexContractError(
+                "generated-layer contract missing limits; Deploy Convex before writing generated records."
+            )
+        parsed: dict[str, int] = {}
+        for key in _LIMIT_KEYS:
+            value = limits.get(key)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                raise ConvexContractError(
+                    f"generated-layer contract limits.{key} must be a positive int; "
+                    "Deploy Convex before writing generated records."
+                )
+            parsed[key] = value
+        self._limits = parsed
         return payload
+
+    def limits(self) -> dict[str, int]:
+        if self._limits is None:
+            self.require_contract()
+        assert self._limits is not None
+        return self._limits
 
     def candidates(
         self, *, stage: str, distro: str, section: str | None
     ) -> Iterator[RemoteCandidate]:
+        page_size = self.limits()["candidatesPerPage"]
         cursor: str | None = None
         while True:
             result = self.client.post(
@@ -72,7 +99,7 @@ class GeneratedStore:
                     "distro": distro,
                     "section": section,
                     "cursor": cursor,
-                    "limit": CANDIDATE_PAGE_SIZE,
+                    "limit": page_size,
                 },
             )
             for item in result.get("items", []):
@@ -108,6 +135,7 @@ class GeneratedStore:
         Large manuals can make Convex defer pages, so one batch may need many
         requests. Pages left unread are listed in `unread`.
         """
+        input_batch = self.limits()["inputsPerRequest"]
         loaded: list[PageInput] = []
         queue = [{"name": page.name, "section": page.section} for page in pages]
         self.unread = []
@@ -115,7 +143,7 @@ class GeneratedStore:
             if stop is not None and stop():
                 self.unread = queue
                 break
-            batch, queue = queue[:INPUT_BATCH], queue[INPUT_BATCH:]
+            batch, queue = queue[:input_batch], queue[input_batch:]
             result = self.client.post(
                 "/ingest/generated/inputs",
                 {"stage": stage, "distro": distro, "pages": batch},
@@ -143,10 +171,11 @@ class GeneratedStore:
         return loaded
 
     def upsert(self, records: list[dict]) -> dict:
+        record_batch = self.limits()["recordsPerRequest"]
         totals = {"inserted": 0, "updated": 0}
-        for start in range(0, len(records), RECORD_BATCH):
+        for start in range(0, len(records), record_batch):
             result = self.client.post(
-                "/ingest/generated", {"records": records[start : start + RECORD_BATCH]}
+                "/ingest/generated", {"records": records[start : start + record_batch]}
             )
             for key in totals:
                 totals[key] += int(result.get(key, 0))
@@ -161,14 +190,15 @@ class GeneratedStore:
         counted in `flag_usage_deferred`, and the next run finds them again
         (their pages still report `flagUsageCurrent: false`).
         """
+        record_batch = self.limits()["recordsPerRequest"]
         scheduled = 0
-        for start in range(0, len(hashes), RECORD_BATCH):
+        for start in range(0, len(hashes), record_batch):
             if stop is not None and stop():
                 self.flag_usage_deferred += len(hashes) - start
                 break
             result = self.client.post(
                 "/ingest/generated/flag-usage",
-                {"contentSha256s": hashes[start : start + RECORD_BATCH]},
+                {"contentSha256s": hashes[start : start + record_batch]},
             )
             scheduled += int(result.get("scheduled", 0))
         return scheduled

@@ -47,6 +47,9 @@ jobs:
       - name: Check public Convex release isolation
         run: node scripts/check-convex-public-api.mjs
 
+      - name: Check hand-synced cross-language constants
+        run: node scripts/check-keep-aligned.mjs
+
       - name: Test production completion checks
         run: pnpm ops:test
 

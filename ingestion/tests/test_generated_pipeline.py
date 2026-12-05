@@ -200,7 +200,14 @@ class FakeClient:
         self.posts = []
 
     def _get_json(self, path):
-        return {"schemaVersion": 3}
+        return {
+            "schemaVersion": 3,
+            "limits": {
+                "candidatesPerPage": 200,
+                "inputsPerRequest": 10,
+                "recordsPerRequest": 25,
+            },
+        }
 
     def post(self, path, payload):
         self.posts.append((path, payload))
