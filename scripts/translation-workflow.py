@@ -24,12 +24,10 @@ _spec = importlib.util.spec_from_file_location(
 dataset = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dataset)
 
-# Keep aligned with TRANSLATION_ROOTS in ingestion/ingestion/debian_indexes.py
-# and the workflow_dispatch choices in .github/workflows/update-translations.yml.
+# Synced with LANGS / TRANSLATION_ROOTS by test_all_translation_language_copies_match_b9.
 LOCALES = ["de", "fr", "es", "pt-BR", "ja", "ru", "ro", "pl"]
 
 
-# Catalog metadata is also the TypeScript public-language gate's source of truth.
 def review_status(locale):
     path = Path(__file__).resolve().parents[1] / "nextjs/lib/i18n/catalog" / locale / "meta.ts"
     try:
