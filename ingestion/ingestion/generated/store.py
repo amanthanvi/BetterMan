@@ -66,7 +66,8 @@ class GeneratedStore:
         limits = payload.get("limits") if isinstance(payload, dict) else None
         if not isinstance(limits, dict):
             raise ConvexContractError(
-                "generated-layer contract missing limits; Deploy Convex before writing generated records."
+                "generated-layer contract missing limits; "
+                "Deploy Convex before writing generated records."
             )
         parsed: dict[str, int] = {}
         for key in _LIMIT_KEYS:
