@@ -261,6 +261,65 @@ def test_store_pages_candidates_and_batches_writes():
     assert [len(p["records"]) for path, p in client.posts if path == "/ingest/generated"] == [25, 5]
 
 
+def test_store_batch_sizes_follow_contract_limits():
+    class Sized(FakeClient):
+        def _get_json(self, path):
+            return {
+                "schemaVersion": 3,
+                "limits": {
+                    "candidatesPerPage": 7,
+                    "inputsPerRequest": 3,
+                    "recordsPerRequest": 4,
+                },
+            }
+
+        def post(self, path, payload):
+            self.posts.append((path, payload))
+            if path == "/ingest/generated/candidates":
+                return {"items": [], "isDone": True, "continueCursor": None}
+            if path == "/ingest/generated/inputs":
+                return {
+                    "pages": [
+                        {
+                            "name": p["name"],
+                            "section": "1",
+                            "contentSha256": p["name"] * 8,
+                            "options": [],
+                            "doc": None,
+                        }
+                        for p in payload["pages"]
+                    ]
+                }
+            if path == "/ingest/generated/flag-usage":
+                return {"scheduled": len(payload["contentSha256s"])}
+            return {"inserted": len(payload.get("records", [])), "updated": 0}
+
+    client = Sized()
+    store = GeneratedStore(client)
+    store.require_contract()
+    assert list(store.candidates(stage="staging", distro="debian", section=None)) == []
+    assert client.posts[0][1]["limit"] == 7
+    pages = [Candidate(f"p{i}", "1", f"{i:064x}") for i in range(8)]
+    assert len(store.inputs(stage="staging", distro="debian", pages=pages)) == 8
+    input_sizes = [
+        len(p["pages"]) for path, p in client.posts if path == "/ingest/generated/inputs"
+    ]
+    assert input_sizes == [3, 3, 2]
+    assert store.upsert([{"contentSha256": f"{i:064x}"} for i in range(9)]) == {
+        "inserted": 9,
+        "updated": 0,
+    }
+    record_sizes = [len(p["records"]) for path, p in client.posts if path == "/ingest/generated"]
+    assert record_sizes == [4, 4, 1]
+    assert store.propagate_flag_usage([f"{i:064x}" for i in range(9)]) == 9
+    flag_sizes = [
+        len(p["contentSha256s"])
+        for path, p in client.posts
+        if path == "/ingest/generated/flag-usage"
+    ]
+    assert flag_sizes == [4, 4, 1]
+
+
 def test_cli_run_generates_caches_and_skips_unchanged_pages(tmp_path: Path, monkeypatch):
     tldr_root = tldr_tree(tmp_path / "tldr", {"common/tar.md": TAR_TLDR})
     page = golden_page("ls.1", name="ls", sha="b" * 64)
