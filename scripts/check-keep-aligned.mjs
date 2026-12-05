@@ -9,15 +9,21 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const LIMIT_KEYS = ['candidatesPerPage', 'inputsPerRequest', 'recordsPerRequest']
 
 function read(rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8')
 }
 
-function oneMatch(source, pattern, label) {
-  const match = source.match(pattern)
-  if (!match) throw new Error(`${label}: pattern not found`)
-  return match[1]
+function exactlyOne(source, pattern, label) {
+  const matches = [...source.matchAll(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`))]
+  if (matches.length === 0) throw new Error(`${label}: pattern not found`)
+  if (matches.length > 1) {
+    throw new Error(
+      `${label}: ${matches.length} matches; keep a single assignment so the effective value is unambiguous`,
+    )
+  }
+  return matches[0][1]
 }
 
 export function checkKeepAligned({
@@ -27,16 +33,16 @@ export function checkKeepAligned({
   ingestRunner = read('ingestion/ingestion/ingest_runner.py'),
 } = {}) {
   const tsVersion = Number(
-    oneMatch(
+    exactlyOne(
       generatedLayer,
-      /export const GENERATED_CONTRACT_VERSION = (\d+);/,
+      /export const GENERATED_CONTRACT_VERSION = (\d+);/g,
       'convex/_generatedLayer.ts GENERATED_CONTRACT_VERSION',
     ),
   )
   const pyVersion = Number(
-    oneMatch(
+    exactlyOne(
       generatedStore,
-      /^GENERATED_CONTRACT_VERSION = (\d+)$/m,
+      /^GENERATED_CONTRACT_VERSION = (\d+)$/gm,
       'ingestion/ingestion/generated/store.py GENERATED_CONTRACT_VERSION',
     ),
   )
@@ -47,21 +53,21 @@ export function checkKeepAligned({
       'Bump both together, then deploy Convex before the next generated-layer run.',
   )
 
-  assert.match(
-    generatedStore,
-    /self\.limits\(\)\["candidatesPerPage"\]/,
-    'generated/store.py must use contract limits["candidatesPerPage"] instead of a copied CANDIDATE_PAGE_SIZE',
-  )
-  assert.match(
-    generatedStore,
-    /self\.limits\(\)\["inputsPerRequest"\]/,
-    'generated/store.py must use contract limits["inputsPerRequest"] instead of a copied INPUT_BATCH',
-  )
-  assert.match(
-    generatedStore,
-    /self\.limits\(\)\["recordsPerRequest"\]/,
-    'generated/store.py must use contract limits["recordsPerRequest"] instead of a copied RECORD_BATCH',
-  )
+  const limitsBlock = generatedLayer.match(/export const GENERATED_LIMITS = \{([\s\S]*?)\n\} as const/)?.[1]
+  if (!limitsBlock) throw new Error('convex/_generatedLayer.ts GENERATED_LIMITS: object not found')
+  for (const key of LIMIT_KEYS) {
+    assert.match(
+      limitsBlock,
+      new RegExp(`^\\s*${key}:\\s*\\d+,?\\s*$`, 'm'),
+      `convex/_generatedLayer.ts GENERATED_LIMITS must define ${key}; ` +
+        `store.py reads limits["${key}"] from GET /ingest/generated/contract`,
+    )
+    assert.match(
+      generatedStore,
+      new RegExp(`self\\.limits\\(\\)\\["${key}"\\]`),
+      `generated/store.py must use contract limits["${key}"] instead of a copied batch-size constant`,
+    )
+  }
   assert.doesNotMatch(
     generatedStore,
     /^(CANDIDATE_PAGE_SIZE|INPUT_BATCH|RECORD_BATCH) = /m,
@@ -69,16 +75,16 @@ export function checkKeepAligned({
   )
 
   const tsRows = Number(
-    oneMatch(
+    exactlyOne(
       optionFlags,
-      /export const MAX_OPTION_FLAG_ROWS_PER_PAGE = (\d+);/,
+      /export const MAX_OPTION_FLAG_ROWS_PER_PAGE = (\d+);/g,
       'convex/_optionFlags.ts MAX_OPTION_FLAG_ROWS_PER_PAGE',
     ),
   )
   const pyRows = Number(
-    oneMatch(
+    exactlyOne(
       ingestRunner,
-      /^\s*max_option_rows = (\d+)\s*$/m,
+      /^\s*max_option_rows = (\d+)\s*$/gm,
       'ingestion/ingestion/ingest_runner.py max_option_rows',
     ),
   )

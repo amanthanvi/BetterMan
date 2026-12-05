@@ -31,6 +31,19 @@ test('fails when GENERATED_CONTRACT_VERSION diverges', () => {
   )
 })
 
+test('fails when store.py assigns GENERATED_CONTRACT_VERSION twice', () => {
+  assert.throws(
+    () =>
+      checkKeepAligned({
+        generatedLayer,
+        generatedStore: `${generatedStore}\nGENERATED_CONTRACT_VERSION = 9\n`,
+        optionFlags,
+        ingestRunner,
+      }),
+    /2 matches; keep a single assignment/,
+  )
+})
+
 test('fails when a copied batch-size constant returns', () => {
   const withCopy = `${generatedStore}\nCANDIDATE_PAGE_SIZE = 200\n`
   assert.throws(
@@ -49,6 +62,19 @@ test('fails when max_option_rows diverges from MAX_OPTION_FLAG_ROWS_PER_PAGE', (
         ingestRunner: ingestRunner.replace(/^\s*max_option_rows = 400\s*$/m, '    max_option_rows = 399'),
       }),
     /max_option_rows diverged/,
+  )
+})
+
+test('fails when a required limit key is renamed out of GENERATED_LIMITS', () => {
+  assert.throws(
+    () =>
+      checkKeepAligned({
+        generatedLayer: generatedLayer.replace('candidatesPerPage:', 'candidatePageSize:'),
+        generatedStore,
+        optionFlags,
+        ingestRunner,
+      }),
+    /GENERATED_LIMITS must define candidatesPerPage/,
   )
 })
 
