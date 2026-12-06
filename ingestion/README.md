@@ -186,16 +186,10 @@ truncated. This is a conservative ingestion budget for the storage HTTP action's
 It applies to Debian, Ubuntu and translations too: a 16 MiB roff-source cap does
 not bound AST expansion. Contract v9 is unchanged.
 
-`pnpm ingest:notice-audit --distro fedora|arch --workdir <new-directory>` audits
-every manual-owning package with indexed notice paths using checksum-verified
-archives, without installation or upload. Its per-package checksum receipts
-allow resume. `pnpm ingest:full-benchmark` accepts repeated `--package <name>`
-arguments for exact pinned-package rehearsals. See the [staging-failure audit](
-../docs/ingestion-notice-page-audit.md) for measurements and limits.
-`pnpm ingest:page-size-audit --distro debian|ubuntu --workdir <new-directory>`
-scans checksum-verified archives selected from the pinned Contents indexes and
-ranks their decompressed regular man sources. Repeat with `--measure` to parse
-all retained sources at least 128 KiB using the size guard's own calculation.
+`pnpm ingest:full-benchmark` accepts repeated `--package <name>` arguments for
+exact pinned-package rehearsals. See the [staging-failure audit](
+../docs/ingestion-notice-page-audit.md) for the notice-link and page-size
+measurements and limits.
 
 `git-commit.1` was captured from
 <https://manpages.debian.org/trixie/git-man/git-commit.1.en.gz> (Git 2.47.3).
@@ -280,10 +274,7 @@ over one language root (`usr/share/man/<lang>/`) and publishes it as that
 locale's Debian release, to staging only. It is off by default: the separate
 `update-translations` workflow needs `BETTERMAN_DEBIAN_TRANSLATIONS=1` or its
 `debian_translations` input, and promotion needs its own authorization plus the
-Convex translated-release hold. `scripts/check_debian_translations.py` counts
-every translated path in Contents and measures a bounded sample, optionally
-uploading it to this worktree's loopback deployment. Details and measurements:
-`docs/roadmap/b3-translations.md`.
+Convex translated-release hold. Details and measurements: `docs/roadmap/b3-translations.md`.
 
 `data/debian-trixie.json` pins snapshot, suite/component/architecture and the
 Release SHA256. Verified Release SHA256/size entries bind Contents-all,

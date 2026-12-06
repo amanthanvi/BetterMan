@@ -125,8 +125,6 @@ not because their upload path safely handles it. Release SHA256s are
 Run from the repo root, each work directory initially empty:
 
 ```sh
-pnpm ingest:notice-audit --distro fedora --workdir ../.local/notice-page-audit/fedora --workers 32
-pnpm ingest:notice-audit --distro arch --workdir ../.local/notice-page-audit/arch --workers 16
 pnpm ingest:full-benchmark --distro fedora --workdir ../.local/bench-fedora-reuse --package reuse
 pnpm ingest:full-benchmark --distro arch --workdir ../.local/bench-arch-ardour --package ardour
 pnpm ingest:full-benchmark --distro arch --workdir ../.local/bench-arch-root-steam --package root --package root-cuda --package steam
@@ -295,15 +293,6 @@ converted-tar gap regressions have no external-tool dependency).
 The refreshed no-upload Fedora `reuse` benchmark passes eight pages, preserves
 its other notices and shows the named gap. The lead supplied an independent Opus
 review reporting no P0/P1; no new independent review was run for this fix round.
-
-Reproduce without uploads:
-
-```sh
-pnpm ingest:page-size-audit --distro debian --workdir <new-directory> --workers 24
-pnpm ingest:page-size-audit --distro debian --workdir <same-directory> --measure --workers 4
-pnpm ingest:page-size-audit --distro ubuntu --workdir <new-directory> --workers 32
-pnpm ingest:page-size-audit --distro ubuntu --workdir <same-directory> --measure --workers 4
-```
 
 Reports and checksum-keyed receipts are under the ignored
 `.cache/b2/notice-page-fix-20261108/{debian,ubuntu}/` directories. Both source

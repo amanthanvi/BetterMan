@@ -94,9 +94,8 @@ Contents census (every translated path, including aliases and duplicates):
 
 Bounded sample: 12 packages per language (the two man-pages-l10n packages
 first, then a stable hash order), parsed and published to a loopback Convex
-deployment (staging) with `ingestion/scripts/check_debian_translations.py
---local-upload`, then measured with the same per-table footprint as B1. The
-projection scales each sample by projected pages over sampled pages.
+deployment (staging) with a one-off script (since removed), then measured with the
+same per-table footprint as B1. The projection scales each sample by projected pages over sampled pages.
 
 | Language | Sample pages / aliases | Parse failures | Projected pages | Projected docs | Logical JSON | Files |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
