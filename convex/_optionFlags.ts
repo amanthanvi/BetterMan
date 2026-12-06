@@ -1,8 +1,7 @@
 // Option flags are indexed one row per (page, flag) in manPageOptionFlags so a
 // query such as `--create`, `tar -c`, or `-C` is one exact index lookup.
 
-// Python derives a ten-page cap from a 7,000-derived-write allowance:
-// 400 flags + 256 symbols per page leaves room for existing metadata writes.
+// Python's ingest_runner._page_batch_limits uses the same 400; scripts/check-keep-aligned.mjs.
 export const MAX_OPTION_FLAG_ROWS_PER_PAGE = 400;
 const MAX_FLAG_CHARS = 80;
 

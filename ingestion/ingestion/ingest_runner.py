@@ -1434,7 +1434,8 @@ def _page_batch_limits() -> tuple[int, int]:
     Eight MiB keeps large batches below Convex's 16 MiB argument limit.
     Read before release creation so a bad value cannot strand an upload.
     """
-    max_option_rows = 400  # Keep aligned with convex/_optionFlags.ts.
+    # MAX_OPTION_FLAG_ROWS_PER_PAGE in convex/_optionFlags.ts; scripts/check-keep-aligned.mjs.
+    max_option_rows = 400
     safe_items = min(20, 7_000 // (max_option_rows + MAX_SYMBOLS))
     return (
         min(_positive_int_env("BETTERMAN_INGEST_PAGE_BATCH_ITEMS", safe_items), safe_items),

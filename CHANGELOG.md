@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Repo: generated-layer batch sizes come from the Convex contract `limits` payload instead of copied Python constants, and CI fails when `GENERATED_CONTRACT_VERSION` or `max_option_rows` / `MAX_OPTION_FLAG_ROWS_PER_PAGE` diverge.
 - Repo: man-client bundles take their language list from `LANGS` in `locales.ts` instead of a copied `TRANSLATED` array, and the Debian translation sync test fails if that copy returns.
 - Repo: the mixed test-config guard (`scripts/check-mixed-test-config.mjs`) now also counts `pre` and `post` hooks of test scripts in `package.json`, such as `pretest` and `pretest:watch`, as test-runner config, so a pull request that adds or changes one next to application code needs the `test-config-change` label.
 - Operations: the one-time option-signature backfill is removed, with its hourly cron `bootstrap legacy option signatures`. Every page upload already writes the page's derived option input, so for each new production release the backfill only re-read those rows (on 2026-12-06 all 7 active releases showed `cacheHits` equal to `processed`, 107,143 of 107,143 for Debian, and no failures). `derivedSignatures:status` is gone; `derived:status` and `pnpm convex:derived-check` are unchanged. Existing rows are kept: `derivedSignatureBackfills` and `derivedSignatureFailures` rows are still deleted with their release by pruning, and `derivedLegacySignatures` rows by the orphan cache sweep.
