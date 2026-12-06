@@ -246,12 +246,11 @@ blocked, failed or unresolved skipped data. `derivedSignatures:status` exposes t
 one-time bootstrap separately. Use the failed-page codes before repairing source
 rows; hourly resumption handles repaired data without forcing a full rebuild.
 
-`pnpm derived:benchmark` creates a dedicated loopback-only local backend and runs
-synthetic multi-distro promotions. It guards environment/config bytes, uses a
-separate database and exact owned-process cleanup, and refuses non-local targets.
-Seed retries/quota cooldown are outside timed builds. Measurements and a linear
-B1 projection describe this local synthetic workload, not production network,
-content distribution, or billing latency. See the PR evidence for the final run.
+The derived-data builds were benchmarked once on a dedicated loopback-only local
+backend with synthetic multi-distro promotions. Seed retries/quota cooldown were
+outside timed builds. Measurements and a linear B1 projection describe that local
+synthetic workload, not production network, content distribution, or billing
+latency. See the PR evidence for the final run.
 
 ## Deployment order
 
