@@ -107,16 +107,38 @@ The SHA is `github.event.pull_request.head.sha`. After another commit, update th
 
 `scripts/check-required-checks.mjs`, a step of the `ci_contracts` job, reads the
 rules that apply to `main` (`GET /repos/{repo}/rules/branches/main`) and fails
-when a required status check name is not produced by any job in
-`.github/workflows/*.yml`. A job's check name is its `name:` if set, else its
-id. A pull request that deletes or renames a required job therefore fails and
-names the check; update the `fleet-merge-gate` ruleset first, then merge.
+when a required status check name is not produced by a job that runs on pull
+requests. A job counts only if it is in a `.github/workflows/*.yml` file whose
+top-level `on:` has a `pull_request` or `pull_request_target` trigger (mapping,
+list or scalar form). A job's check name is its `name:` if set, else its id. A
+pull request that deletes or renames a required job, or drops `pull_request:`
+from `ci.yml`, therefore fails and names the check and why; update the
+`fleet-merge-gate` ruleset first, then merge.
+
+The check fails closed. A `200` response with no rules, or with no
+`required_status_checks` rule, fails with a message that the ruleset returned
+no required checks: the ruleset may be disabled, in evaluate mode, or no longer
+target `main`. A redirect fails, as does a network error, timeout (10 s),
+non-200 status, invalid JSON or non-array payload, each after three attempts.
 
 The read needs no extra permission: the repository is public, so the endpoint
 answers without authentication, and the step sends the job's `GITHUB_TOKEN`
 only to avoid the shared unauthenticated rate limit. A fork pull request's
-read-only token is enough. A network error, timeout (10 s) or non-200 response
-fails the step after three attempts. The workflow parser is a narrow line
-reader (2-space indentation; `${{ }}` and matrix names are not resolved), and
-it fails if a workflow declares jobs but none parse. Run it locally with
+read-only token is enough. The token is never put in an error message.
+
+The workflow reader is a narrow line parser, not YAML (2-space indentation, no
+parser dependency). Documented limits, none present in `ci.yml` today:
+
+- A job-level `if:` that is never true on pull requests is not detected.
+- A matrix job without `name:` (its checks are `<id> (<matrix>)`), a job with
+  `uses:` (a reusable workflow), and a name built from `${{ }}` or written as a
+  quoted key, block scalar or alias are not resolved. Such a job never counts as
+  a producer, so a required check that only it could produce fails and says why.
+- A job id written with an anchor or another unreadable form is not seen, so its
+  check is reported as having no job.
+- A workflow whose `on:` cannot be read (a one-line mapping, a multi-line flow
+  list) is ignored unless it holds a job that matches a required check, which
+  then fails.
+
+Run it locally with
 `GITHUB_REPOSITORY=amanthanvi/BetterMan node scripts/check-required-checks.mjs`.

@@ -6,75 +6,170 @@ import { pathToFileURL } from 'node:url'
 const workflowDir = new URL('../.github/workflows/', import.meta.url)
 const attempts = 3
 const timeoutMs = 10_000
+const pullRequestEvents = ['pull_request', 'pull_request_target']
+const noRequiredChecks = 'The ruleset protecting main returned no required status checks. This is unexpected: the ruleset may be disabled, in evaluate mode, or no longer target main.'
 
-// Narrow line parser, not YAML. Assumes 2-space indentation: job ids are the keys
-// at indent 2 under the top-level `jobs:`, and a job's `name:` is a key at indent 4.
-// A check context is the job's `name` (quotes and a trailing comment stripped) or,
-// without one, its id. Matrix-expanded and `${{ }}` names are not resolved.
-export function jobContexts(workflow) {
-  const contexts = []
+// Narrow line readers, not YAML. There is no parser dependency, so they read the text
+// and assume a conventional layout:
+// - `on:` is a top-level key (a quoted "on" is accepted) holding a scalar (`on: push`),
+//   a one-line list (`on: [push, pull_request]`), a block list, or a block mapping.
+//   A one-line mapping (`on: {push: {}}`), a multi-line flow list, and a missing `on:`
+//   are not understood (null).
+// - Job ids are keys at indent 2 under the top-level `jobs:`; a job's `name:`, `uses:`
+//   and `strategy:` are keys at indent 4. A check context is the job's `name` (quotes
+//   and a trailing comment stripped) or, without one, its id.
+// Anything the readers cannot resolve is never counted as producing a check; a job
+// they cannot resolve is marked `unresolved` with the reason, and a check that has
+// no resolved producer fails with that reason. Known limits, none present in ci.yml:
+// - A job-level `if:` that is never true on pull requests is not detected.
+// - A matrix job without `name:` (contexts `<id> (<matrix>)`), a job with `uses:`
+//   (reusable workflow, contexts named by the called workflow) and a name built from
+//   `${{ }}` or written as a quoted key, block scalar or alias are `unresolved`; a
+//   check is matched to them only by id or by the `<id> (` / `<id> / ` prefix.
+// - A job id written with an anchor or other unreadable form is not seen, so the
+//   check it would produce is reported as having no job.
+export function workflowEvents(workflow) {
+  const lines = workflow.split(/\r?\n/)
+  const start = lines.findIndex((line) => /^(['"]?)on\1\s*:/.test(line))
+  if (start < 0) return null
+  const inline = lines[start].replace(/^(['"]?)on\1\s*:/, '').replace(/(^|\s)#.*$/, '').trim()
+  if (inline) {
+    const flow = inline.match(/^\[([^[\]{}]*)\]$/)
+    const names = (flow ? flow[1].split(',') : [inline]).map((name) => name.trim().replace(/^(['"])(.*)\1$/, '$2'))
+    return names.every((name) => /^\w+$/.test(name)) ? new Set(names) : null
+  }
+  const events = new Set()
+  let indent
+  let mode
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(#.*)?$/.test(line)) continue
+    if (/^\S/.test(line)) break
+    const leading = line.match(/^ */)[0].length
+    indent ??= leading
+    if (leading < indent) return null
+    if (leading > indent) continue
+    const key = line.match(/^ *(['"]?)(\w+)\1:(\s|$)/)
+    const item = line.match(/^ *-\s+(['"]?)(\w+)\1\s*(#.*)?$/)
+    mode ??= key ? 'mapping' : item ? 'list' : null
+    // A mapping may hold `- cron: ...` lines at the key's own indent; skip those.
+    if (mode === 'mapping' && key) events.add(key[2])
+    else if (mode === 'list' && item) events.add(item[2])
+    else if (mode !== 'mapping') return null
+  }
+  return events.size ? events : null
+}
+
+export function parseJobs(workflow) {
+  const jobs = []
   let inJobs = false
   for (const line of workflow.split(/\r?\n/)) {
     if (/^\S/.test(line) && !line.startsWith('#')) inJobs = /^jobs:\s*(#.*)?$/.test(line)
     else if (!inJobs) continue
     const id = line.match(/^ {2}(['"]?)([\w-]+)\1:\s*(#.*)?$/)
-    if (id) contexts.push(id[2])
-    const name = line.match(/^ {4}name:\s*(?:"([^"]*)"|'([^']*)'|([^#'"\s][^#]*?))\s*(?:#.*)?$/)
-    if (name && contexts.length) contexts[contexts.length - 1] = name[1] ?? name[2] ?? name[3]
+    if (id) jobs.push({ id: id[2], name: undefined, reasons: [] })
+    const job = jobs.at(-1)
+    if (!job) continue
+    const name = line.match(/^ {4}name:\s*(?:"([^"]*)"|'([^']*)'|([^#'"\s&*|>][^#]*?))\s*(?:#.*)?$/)
+    if (name) job.name = name[1] ?? name[2] ?? name[3]
+    else if (/^ {4}['"]?name['"]?\s*:/.test(line)) job.reasons.push('a name it cannot read')
+    if (/^ {4}uses:/.test(line)) job.reasons.push('a reusable workflow (uses:)')
+    if (/^ {4}strategy:/.test(line)) job.strategy = true
   }
-  return contexts
+  return jobs.map(({ id, name, reasons, strategy }) => {
+    if (name?.includes('${{')) reasons.push('a name built from an expression')
+    if (name === undefined && strategy) reasons.push('a matrix job without a name')
+    return { id, context: name ?? id, unresolved: [...new Set(reasons)].join(', ') }
+  })
 }
 
-// `rules` is the GET /repos/{owner}/{repo}/rules/branches/{branch} payload.
-// Returns the required check names that no job in `workflows` produces; throws on
-// a payload or workflow that cannot be read, so a bad input never passes.
-export function missingRequiredChecks(rules, workflows) {
+function requiredContexts(rules) {
   if (!Array.isArray(rules)) throw new Error('Rules payload is not an array')
   const required = []
   for (const rule of rules) {
     if (rule?.type !== 'required_status_checks') continue
     const checks = rule.parameters?.required_status_checks
-    if (!Array.isArray(checks) || checks.some((check) => typeof check?.context !== 'string' || !check.context)) {
+    if (!Array.isArray(checks) || !checks.length || checks.some((check) => typeof check?.context !== 'string' || !check.context)) {
       throw new Error('A required_status_checks rule has no readable contexts')
     }
     required.push(...checks.map((check) => check.context))
   }
-  const produced = new Set()
-  for (const workflow of workflows) {
-    if (/^jobs:/m.test(workflow) && !jobContexts(workflow).length) throw new Error('A workflow declares jobs but none were parsed')
-    for (const context of jobContexts(workflow)) produced.add(context)
-  }
-  return [...new Set(required)].filter((context) => !produced.has(context))
+  if (!required.length) throw new Error(noRequiredChecks)
+  return [...new Set(required)]
 }
 
-async function fetchRules(url, token) {
+// `rules` is the GET /repos/{owner}/{repo}/rules/branches/{branch} payload and
+// `workflows` is `[{ file, text }]`. Returns `[{ check, reason }]` for each required
+// check that no job can produce on a pull request: the job must be resolved and its
+// workflow must have a `pull_request` or `pull_request_target` trigger. Throws on a
+// payload or workflow that cannot be read or that requires nothing, so a bad input
+// never passes.
+export function missingRequiredChecks(rules, workflows) {
+  const required = requiredContexts(rules)
+  const parsed = workflows.map(({ file, text }) => {
+    const jobs = parseJobs(text)
+    if (/^jobs:/m.test(text) && !jobs.length) throw new Error(`${file} declares jobs but none were parsed`)
+    const events = workflowEvents(text)
+    return { file, jobs, events, pullRequest: pullRequestEvents.some((event) => events?.has(event)) }
+  })
+  return required.flatMap((check) => {
+    const reasons = []
+    for (const { file, jobs, events, pullRequest } of parsed) {
+      for (const job of jobs) {
+        const matches = job.unresolved
+          ? check === job.id || check.startsWith(`${job.id} (`) || check.startsWith(`${job.id} / `)
+          : job.context === check
+        if (!matches) continue
+        if (!events) reasons.push(`its job "${job.id}" is in ${file}, whose \`on:\` could not be read`)
+        else if (!pullRequest) reasons.push(`its job "${job.id}" is in ${file}, which does not run on pull requests`)
+        else if (job.unresolved) reasons.push(`its job "${job.id}" in ${file} has ${job.unresolved}, so its check names cannot be verified`)
+        else return []
+      }
+    }
+    return [{ check, reason: reasons.length ? reasons.join('; ') : 'no job produces it' }]
+  })
+}
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Only the error name and the HTTP status reach a message, never a message or header
+// that could carry the token. `redirect: 'error'` fails closed on a redirect.
+export async function fetchRules(url, token, { fetchFn = fetch, sleep = defaultSleep } = {}) {
   let failure
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const response = await fetch(url, {
+      const response = await fetchFn(url, {
         headers: { Accept: 'application/vnd.github+json', ...(token && { Authorization: `Bearer ${token}` }) },
+        redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       })
-      if (response.status === 200) return await response.json()
-      failure = `HTTP ${response.status}`
+      if (response.status !== 200) failure = `HTTP ${response.status}`
+      else {
+        const payload = await response.json()
+        if (Array.isArray(payload)) return payload
+        failure = 'the payload is not an array'
+      }
     } catch (error) {
       failure = error?.name ?? 'request error'
     }
-    if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
+    if (attempt < attempts) await sleep(attempt * 1000)
   }
   throw new Error(`Could not read the branch rules from ${url} after ${attempts} attempts (${failure})`)
 }
 
-async function main() {
-  const { GITHUB_REPOSITORY: repo, GITHUB_API_URL: api = 'https://api.github.com', GITHUB_TOKEN: token } = process.env
+export function readWorkflows(dir = workflowDir) {
+  return readdirSync(dir).filter((file) => /\.ya?ml$/.test(file)).map((file) => ({ file, text: readFileSync(new URL(file, dir), 'utf8') }))
+}
+
+export async function main({ env = process.env, fetchFn, sleep, workflows = readWorkflows(), log = console.log } = {}) {
+  const { GITHUB_REPOSITORY: repo, GITHUB_API_URL: api = 'https://api.github.com', GITHUB_TOKEN: token } = env
   if (!repo) throw new Error('GITHUB_REPOSITORY is not set')
-  const rules = await fetchRules(`${api}/repos/${repo}/rules/branches/main?per_page=100`, token)
-  const workflows = readdirSync(workflowDir).filter((file) => /\.ya?ml$/.test(file)).map((file) => readFileSync(new URL(file, workflowDir), 'utf8'))
+  const rules = await fetchRules(`${api}/repos/${repo}/rules/branches/main?per_page=100`, token, { fetchFn, sleep })
   const missing = missingRequiredChecks(rules, workflows)
   if (missing.length) {
-    throw new Error(`The ruleset on main requires status checks that no workflow job produces: ${missing.join(', ')}. Update the ruleset first, then remove or rename the job.`)
+    const detail = missing.map(({ check, reason }) => `${check} (${reason})`).join('; ')
+    throw new Error(`The ruleset on main requires status checks that no job produces on pull requests: ${detail}. Update the ruleset first, then remove or rename the job.`)
   }
-  console.log('Every status check the ruleset on main requires has a workflow job.')
+  log('Every status check the ruleset on main requires has a job on pull requests.')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
