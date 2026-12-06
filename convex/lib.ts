@@ -95,8 +95,11 @@ export function parseJsonField(value: string | undefined): unknown {
   }
 }
 
-export function releasePackageManifest(release: Doc<"datasetReleases">): unknown {
-  return parseJsonField(release.packageManifestJson);
+// Parsed JSON only when it is a plain object; malformed text, arrays and
+// primitives give null.
+export function parseJsonObject(value: string | undefined): Record<string, unknown> | null {
+  const parsed = parseJsonField(value);
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
 }
 
 export type ManProviders = { packages: string[]; defaultPackage: string | null; policy: 'debian' | 'curated'; sameAsDefault?: boolean };

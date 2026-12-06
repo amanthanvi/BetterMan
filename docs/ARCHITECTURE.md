@@ -84,9 +84,11 @@ at most 200 packages; activation also requires every declared batch. Page upload
 write one of 16 counter shards; seal verifies their total and per-section sums
 atomically without contending on release/stat counters during parallel upload. The license
 surface paginates those rows and Next.js retrieves provenance separately, so page
-lookups do not read it. Existing inline manifests can be detached with the
-cursor-based internal `maintenance:detachLegacyManifests` migration after deploy;
-this PR does not execute it on shared deployments.
+lookups do not read it. Releases created before the scale schema kept their
+manifest inline on the release row; a one-time migration moved those into
+`releaseManifests` rows that hold the JSON in `json`, and has been removed. A
+`releaseManifests` row therefore holds either a `storageId` file (newer
+releases) or inline `json` (the migrated ones); `/licenses` reads both.
 
 Legacy releases without original alias declarations are not assumed complete by counting their current rows. They require original ingestion evidence and explicit validation, or fresh ingestion under a new release ID. Search/content maintenance is not an exception to release immutability; shared content must not be changed indirectly through another mutable release.
 
