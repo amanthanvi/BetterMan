@@ -249,7 +249,7 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
         return
       }
 
-      // A focused widget (the contents' j/k) already handled the key.
+      // A focused widget already handled the key.
       if (e.defaultPrevented || singleKeyShortcutsBlocked(document)) return
 
       if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?') {

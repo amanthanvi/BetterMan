@@ -252,7 +252,8 @@ such entries an older worker kept. Sentry never carries their values:
 next unencoded `&` or `#` (and inside percent-encoded nested URLs) in every
 outgoing event, span and breadcrumb (`beforeSend`, `beforeSendSpan`,
 `beforeBreadcrumb`) and in each envelope's header (the trace context's
-`transaction`), in all three Sentry configs.
+`transaction`), in both Sentry configs (client, and the server config that the
+Node and edge runtimes share).
 
 Portability cells are not in this response (`portability` stays null). The
 page reads them separately with `portability.getCells({distro, name, section,
