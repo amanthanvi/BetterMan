@@ -12,7 +12,6 @@ export type BookmarksStore = {
 
 export const BOOKMARKS_STORAGE_KEY = 'bm-bookmarks'
 export const BOOKMARKS_EVENT = 'bm:bookmarks-changed'
-export const BOOKMARK_TOGGLE_EVENT = 'bm:bookmark-toggle'
 
 const MAX_ITEMS = 200
 

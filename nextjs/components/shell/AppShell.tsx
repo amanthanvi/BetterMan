@@ -4,18 +4,15 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { type ComponentType, useCallback, useEffect, useRef, useState } from 'react'
 
 import type { InfoResponse } from '../../lib/api'
-import type { TocItem } from '../../lib/docModel'
-import { BOOKMARK_TOGGLE_EVENT } from '../../lib/bookmarks'
-import { FIND_REQUEST_EVENT, singleKeyShortcutsBlocked } from '../../lib/dom'
+import { singleKeyShortcutsBlocked } from '../../lib/dom'
 import { withDistro, type Distro } from '../../lib/distro'
 import type { Lang } from '../../lib/i18n/locales'
-import { cancelScrollPin, getScrollBehavior, READER_INPUT_EVENTS, scrollElementIntoView } from '../../lib/scroll'
+import { getScrollBehavior, READER_INPUT_EVENTS } from '../../lib/scroll'
 import { formatRelativeTime } from '../../lib/time'
 import { parseReleaseId } from '../../lib/release'
 import { useDistro } from '../state/distro'
 import { useLang } from '../state/lang'
 import { useTheme } from '../state/theme'
-import { useToc } from '../state/toc'
 import { ThemeIcon } from '../icons'
 import { Kbd } from '../ui/Kbd'
 import { THEME_NAME } from '../../lib/i18n/names'
@@ -35,9 +32,7 @@ function retryingImport<T>(load: () => Promise<T>) {
 
 const overlayLoaders = {
   palette: retryingImport(() => import('../palette/CommandPalette').then((m) => m.CommandPalette)),
-  prefs: retryingImport(() => import('../reading/ReadingPrefsDrawer').then((m) => m.ReadingPrefsDrawer)),
   shortcuts: retryingImport(() => import('./ShortcutsDialog').then((m) => m.ShortcutsDialog)),
-  toc: retryingImport(() => import('../toc/TocDrawer').then((m) => m.TocDrawer)),
 }
 
 // About two seconds of frames to wait for a hash target behind a loading boundary.
@@ -80,25 +75,6 @@ function useOverlay<P>(
   return Overlay
 }
 
-// j and k scroll about three lines of the manual.
-const PAGER_LINE_PX = 90
-
-// Headings settle 8rem under the viewport top (scroll-margin), so a section
-// counts as current from just above that line.
-const SECTION_LINE_PX = 136
-
-/** The section heading before or after the reading position, at the shallowest level. */
-function adjacentSectionId(items: TocItem[], direction: 1 | -1): string | null {
-  const top = Math.min(...items.map((item) => item.level))
-  const headings = items
-    .filter((item) => item.level === top)
-    .map((item) => document.getElementById(item.id))
-    .filter((el): el is HTMLElement => el instanceof HTMLElement)
-  if (direction === 1) return headings.find((el) => el.getBoundingClientRect().top > SECTION_LINE_PX)?.id ?? null
-  const above = headings.filter((el) => el.getBoundingClientRect().top < SECTION_LINE_PX - 16)
-  return above.at(-1)?.id ?? null
-}
-
 function dashboardHref(section: 'recent' | 'bookmarks', urlDistro: Distro | null, urlLang: Lang | null) {
   return `${withDistro('/', urlDistro, urlLang)}#${section}`
 }
@@ -111,11 +87,8 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
   const distro = useDistro()
   const { t, tn, lang, urlLang } = useLang()
   const theme = useTheme()
-  const toc = useToc()
-  const setTocOpen = toc.setOpen
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [prefsOpen, setPrefsOpen] = useState(false)
   const [offline, setOffline] = useState(false)
   const [themeAnnouncement, setThemeAnnouncement] = useState('')
   const themeAnnouncementMountedRef = useRef(false)
@@ -123,9 +96,7 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
   const onOverlayLoadError = useCallback(() => setOverlayNotice(t('Could not open. Try again.')), [t])
   const CommandPalette = useOverlay(overlayLoaders.palette, paletteOpen, setPaletteOpen, onOverlayLoadError)
   const ShortcutsDialog = useOverlay(overlayLoaders.shortcuts, shortcutsOpen, setShortcutsOpen, onOverlayLoadError)
-  const ReadingPrefsDrawer = useOverlay(overlayLoaders.prefs, prefsOpen, setPrefsOpen, onOverlayLoadError)
-  const TocDrawer = useOverlay(overlayLoaders.toc, toc.open, setTocOpen, onOverlayLoadError)
-  const anyOverlayOpen = paletteOpen || shortcutsOpen || prefsOpen || toc.open
+  const anyOverlayOpen = paletteOpen || shortcutsOpen
 
   // Clearing on open lets the same notice be announced again after the next failure.
   useEffect(() => {
@@ -140,8 +111,6 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
 
   const routeKey = `${pathname}?${searchParams?.toString() ?? ''}`
   const routeParts = pathname.split('/').filter(Boolean)
-  // A rendered manual, not the URL: /man/ta/9 is a 404 with no find bar or bookmark.
-  const isManPage = toc.manualRendered
   const isHome = routeParts.length === 0
 
   const [info, setInfo] = useState<InfoResponse | null>(null)
@@ -229,7 +198,6 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     popRouteKeyRef.current = null
     lastRouteKeyRef.current = routeKey
 
-    setTocOpen(false)
     window.scrollTo({ top: nextY, left: 0, behavior: 'auto' })
 
     // Push navigations to `/#recent` and similar land on the hash target, and so does
@@ -265,20 +233,13 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     for (const type of READER_INPUT_EVENTS) window.addEventListener(type, stop, { passive: true })
     tick()
     return stop
-  }, [routeKey, setTocOpen])
+  }, [routeKey])
 
   useEffect(() => {
     const main = document.getElementById('main-content')
     if (!(main instanceof HTMLElement)) return
     main.focus({ preventScroll: true })
   }, [routeKey])
-
-  useEffect(() => {
-    const EVENT = 'bm:prefs-request'
-    const onEvent = () => setPrefsOpen(true)
-    window.addEventListener(EVENT, onEvent)
-    return () => window.removeEventListener(EVENT, onEvent)
-  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -295,56 +256,6 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
         e.preventDefault()
         setShortcutsOpen(true)
         return
-      }
-
-      // On a man page the pager keys apply, as in less: / finds; j k scroll; g G top and
-      // bottom; [ ] the previous and next section. n N live with the find state.
-      if (isManPage && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const pagerKey = e.key
-        if (pagerKey === '/') {
-          e.preventDefault()
-          window.dispatchEvent(new CustomEvent(FIND_REQUEST_EVENT))
-          return
-        }
-        // A pin from an earlier jump (a section, a find match) attaches its stop-on-input
-        // listeners a frame late; under load this key may arrive first, so end it here.
-        if (pagerKey === 'j' || pagerKey === 'k') {
-          e.preventDefault()
-          cancelScrollPin()
-          window.scrollBy({ top: pagerKey === 'j' ? PAGER_LINE_PX : -PAGER_LINE_PX, behavior: 'auto' })
-          return
-        }
-        // Like less, g and G jump at once: a smooth scroll down a long page such as
-        // tar(1) takes seconds.
-        if (pagerKey === 'g') {
-          e.preventDefault()
-          cancelScrollPin()
-          window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-          return
-        }
-        if (pagerKey === 'G') {
-          e.preventDefault()
-          // Off-screen blocks take their real height only as they render near the
-          // viewport, so the page grows after a single scroll to its end. Pin the footer
-          // to the bottom instead; the pin re-scrolls as heights settle, until the reader
-          // takes over.
-          const end = document.querySelector('[data-bm-app-footer]')
-          if (end) scrollElementIntoView(end, { behavior: 'auto', block: 'end' })
-          return
-        }
-        if ((pagerKey === '[' || pagerKey === ']') && toc.items.length) {
-          e.preventDefault()
-          const id = adjacentSectionId(toc.items, pagerKey === ']' ? 1 : -1)
-          if (!id) return
-          if (toc.scrollToId) toc.scrollToId(id)
-          else document.getElementById(id)?.scrollIntoView({ behavior: getScrollBehavior(), block: 'start' })
-          try {
-            window.history.replaceState(null, '', `#${id}`)
-          } catch {
-            // ignore
-          }
-          return
-        }
       }
 
       if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '/') {
@@ -374,16 +285,6 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
         return
       }
 
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'b' && toc.items.length) {
-        e.preventDefault()
-        if (window.matchMedia('(min-width: 1024px)').matches) {
-          toc.setSidebarOpen(!toc.sidebarOpen)
-        } else {
-          toc.setOpen(!toc.open)
-        }
-        return
-      }
-
       if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't') {
         e.preventDefault()
         window.scrollTo({
@@ -398,33 +299,11 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
         router.push(dashboardHref('recent', distro.urlDistro, urlLang))
         return
       }
-
-      if (isManPage && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'p') {
-        e.preventDefault()
-        setPrefsOpen(true)
-        return
-      }
-
-      if (isManPage && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        window.dispatchEvent(new CustomEvent(FIND_REQUEST_EVENT))
-        return
-      }
-
-      if (isManPage && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') {
-        e.preventDefault()
-        try {
-          window.dispatchEvent(new CustomEvent(BOOKMARK_TOGGLE_EVENT))
-        } catch {
-          // ignore
-        }
-        return
-      }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [distro, isManPage, router, theme, toc, urlLang])
+  }, [distro, router, theme, urlLang])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-bm-hydrated', 'true')
@@ -438,54 +317,6 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     }
     setThemeAnnouncement(t('Theme: {mode}.', { mode: t(THEME_NAME[theme.mode]) }))
   }, [t, theme.mode])
-
-  useEffect(() => {
-    if (!isManPage) return
-    if (!toc.items.length) return
-
-    let tracking = false
-    let startX = 0
-    let startY = 0
-    let opened = false
-
-    const onStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return
-      const t = e.touches[0]
-      startX = t.clientX
-      startY = t.clientY
-      tracking = startX <= 40
-      opened = false
-    }
-
-    const onMove = (e: TouchEvent) => {
-      if (!tracking || opened) return
-      if (window.matchMedia('(min-width: 1024px)').matches) return
-      const t = e.touches[0]
-      const dx = t.clientX - startX
-      const dy = t.clientY - startY
-      if (dx > 72 && Math.abs(dy) < 36) {
-        opened = true
-        tracking = false
-        toc.setOpen(true)
-      }
-    }
-
-    const onEnd = () => {
-      tracking = false
-      opened = false
-    }
-
-    window.addEventListener('touchstart', onStart, { passive: true })
-    window.addEventListener('touchmove', onMove, { passive: true })
-    window.addEventListener('touchend', onEnd, { passive: true })
-    window.addEventListener('touchcancel', onEnd, { passive: true })
-    return () => {
-      window.removeEventListener('touchstart', onStart)
-      window.removeEventListener('touchmove', onMove)
-      window.removeEventListener('touchend', onEnd)
-      window.removeEventListener('touchcancel', onEnd)
-    }
-  }, [isManPage, toc])
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
@@ -548,9 +379,7 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
         ) : null}
       </header>
 
-      {TocDrawer ? <TocDrawer /> : null}
-      {ShortcutsDialog ? <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} isManPage={isManPage} /> : null}
-      {ReadingPrefsDrawer ? <ReadingPrefsDrawer open={prefsOpen} onOpenChange={setPrefsOpen} /> : null}
+      {ShortcutsDialog ? <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} /> : null}
       {CommandPalette ? <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} /> : null}
 
       {/* clip, not hidden: hanging section numbers may overhang without making main a scroll container. */}

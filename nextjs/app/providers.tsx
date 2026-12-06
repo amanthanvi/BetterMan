@@ -9,7 +9,6 @@ import { DistroProvider } from '../components/state/distro'
 import { LangProvider } from '../components/state/lang'
 import { ReadingPrefsProvider } from '../components/state/readingPrefs'
 import { ThemeProvider } from '../components/state/theme'
-import { TocProvider } from '../components/state/toc'
 
 export function Providers({
   children,
@@ -35,9 +34,7 @@ export function Providers({
       <ThemeProvider>
         <ReadingPrefsProvider initialPrefs={initialReadingPrefs}>
           <DistroProvider initialCookieDistro={initialCookieDistro}>
-            <TocProvider>
-              <AppShell langNav={langNav}>{children}</AppShell>
-            </TocProvider>
+            <AppShell langNav={langNav}>{children}</AppShell>
           </DistroProvider>
         </ReadingPrefsProvider>
       </ThemeProvider>

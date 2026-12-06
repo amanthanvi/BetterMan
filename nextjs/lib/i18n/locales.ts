@@ -11,7 +11,6 @@ export type TranslatedLang = Exclude<Lang, 'en'>
 export const DEFAULT_LANG: Lang = 'en'
 export const LANG_PARAM = 'lang'
 export const LANG_COOKIE = 'bm-lang'
-export const LANG_STORAGE_KEY = 'bm-lang'
 
 /** Each language in its own words, for the switch. Never translated. */
 export const LANG_NAMES: Record<Lang, string> = {
@@ -50,9 +49,6 @@ export function resolveLang(value: unknown, available: readonly Lang[]): Lang | 
   const lang = normalizeLang(value)
   return lang && available.includes(lang) ? lang : null
 }
-
-/** Each language in its own name; the name #472's helper (B3) gave it. */
-export const LANG_LABEL = LANG_NAMES
 
 /** The translated language a URL asks for, or null for English and unknown codes. */
 export function translatedLang(value: unknown): TranslatedLang | null {
