@@ -26,6 +26,7 @@ BetterMan is a Next.js app on Vercel that reads man page data from Convex. A Pyt
 ## Environment
 
 - Node 26, pnpm 10.34.4, Python 3.14, `uv`.
+- `nextjs/lib/concepts.generated.json` is gitignored. Run `pnpm concepts:build` on a fresh clone before a bare `tsc`, an editor's TypeScript server, or a bare `vitest`, and again after editing `nextjs/content/concepts/*.md` while `next dev` or `test:watch` runs.
 - `pnpm convex:check` provisions a local Convex deployment and writes `.env.local`.
 - Ingestion for Linux distros runs inside Docker. FreeBSD and macOS run on the host.
 

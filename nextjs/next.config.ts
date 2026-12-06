@@ -78,6 +78,9 @@ const nextConfig: NextConfig = {
 /** The man pages (pages/man) load a static script that Next does not build; bundle it with the app. */
 export default async function config(phase: string): Promise<NextConfig> {
   if (phase !== PHASE_PRODUCTION_BUILD && phase !== PHASE_DEVELOPMENT_SERVER) return nextConfig
+  // The concept explainers' JSON is gitignored; compile it before any module imports it.
+  const { writeConcepts } = await import('./scripts/build-concepts.mjs')
+  writeConcepts()
   const { buildManClient, watchManClient } = await import('./scripts/build-man-client.mjs')
   const scripts = phase === PHASE_PRODUCTION_BUILD ? await buildManClient(__dirname) : await watchManClient(__dirname)
   // A per-build secret the proxy hands the man page renderer with the release (lib/manRelease.ts).
