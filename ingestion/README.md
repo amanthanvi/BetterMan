@@ -149,11 +149,12 @@ Fedora also resolves RPM-marked license files and named license documents in
 mixed-case package names. Python's RPM license lives under `/usr/lib[64]`.
 Arch resolves declared SPDX licenses; Alpine installs `spdx-licenses-text` and
 resolves declarations from `/usr/share/spdx/text` because many `-doc` packages
-ship no license copy. Packages without discoverable license text get
-the standard text for their declared identifiers (from the verified distro license
-package where available, else the pinned SPDX License List), or a labelled "No
-license text is available for this package." record when no identifier matches;
-license expressions alone are not published as notice text.
+ship no license copy. In these curated imports, packages without discoverable
+license text remain declared with `hasLicenseText: false`. Full-archive imports
+instead attach the standard text for the declared identifiers (from the verified
+distro license package where available, else the pinned SPDX License List), or a
+labelled "No license text is available for this package." record when no
+identifier matches. License expressions alone are never published as notice text.
 
 License records are size-checked before creating a release or uploading pages.
 The encoded stored record must fit below Convex's 1 MiB limit with 1 KiB reserved
