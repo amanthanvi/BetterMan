@@ -341,7 +341,7 @@ integration evidence. 1,020 ingestion / 869 frontend / 3,287 Convex / 127 ops /
 isolated codegen (no generated drift) pass. Shared production provider/query/short
 URL E2E is 22 passing tests. The measured alternate cold read cost is 7/31/2 vs
 4/11/1, while standard/default stay 4/26/1; the unchanged performance check fails
-those three alternate limits. See Fedora/integration evidence for the tradeoff
+those three alternate limits. See the Fedora evidence for the tradeoff
 and schema audits. Native Alpine samples and the 240/300-minute, <6 GB projection
 are unchanged; staging measurement, reviewed pins and owner sign-off remain.
 
