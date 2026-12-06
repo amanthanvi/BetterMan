@@ -83,8 +83,9 @@ Refresh procedure (an explicit reviewed change, never runtime recovery):
    keeping command ownership, the 2% parse gate, the 8 MiB page gate, complete
    license preflight and serialization. It saves `release.json` (including the
    complete release manifest), `report.json` and `alpine-package-sha256.json`.
-   No Convex client is constructed; no upload or activation happens. Expect four
-   known parse failures, all inside the 2% gate: `salt(7)` in `salt-doc` and in
+   No Convex client is constructed; no upload or activation happens. Alongside the unresolved and
+   dynamic roff-include rejections, expect four other parse failures, all inside
+   the 2% gate: `salt(7)` in `salt-doc` and in
    `salt-lts-doc` and `txr(1)` in `txr-doc` exceed the 8 MiB stored-page guard, and
    `got(1)` hits host mandoc's `tag_put` assertion.
 4. Check the export's `releaseSha256`, every acquired package's native proof and

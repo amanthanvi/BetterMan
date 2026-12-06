@@ -61,10 +61,12 @@ only a few manuals survive.
 
 Arch package-base siblings supply notices when appropriate. Declared SPDX texts
 can be read from the verified `licenses` archive, never the host filesystem.
-The curated sample verifies **29 notices**; grep/make/procps-ng's legacy GPL/GPL3
-labels have no matching standalone SPDX text in that pinned package, so their
-records fall back to the pinned SPDX License List text or a labelled "No license
-text is available" record. No expression is presented as notice text. The family reuses Fedora's complete stored-notice path
+grep/make/procps-ng declare legacy GPL/GPL3 labels, which
+`ingestion/data/license-expression-aliases.json` expands to canonical `GPL-*` SPDX
+IDs, resolved from the verified `licenses` package first and the pinned SPDX
+License List second; a package with no matching identifier gets a labelled "No
+license text is available for this package." record. No expression is presented
+as notice text. The family reuses Fedora's complete stored-notice path
 and 7 MiB encoded notice ceiling, checked before creating a release.
 
 All controls default off: `--arch-full`, cron `BETTERMAN_ARCH_FULL=1`, or manual

@@ -2,7 +2,8 @@
 
 Why a full-archive import publishes a different owner than a curated request, and
 how that is checked before upload. The raw audit data is in git history at
-b3852923 (docs/roadmap/b1-debian-nc-owner-audit.json).
+b3852923 (docs/roadmap/b1-debian-nc-owner-audit.json), and the rehearsal record
+is in git history at 19d20ea1, docs/roadmap/b1-debian-nc-owner.md.
 
 ## The actual nc winner
 
@@ -23,9 +24,9 @@ preferences break only remaining ties; they never override that group. All
 three nc offers and their actual served targets were replayed from verified
 archives, without installing packages or executing maintainer scripts.
 
-Nothing in the pinned index Provides `netcat-openbsd`. The lead's change to
-expand providers only for names absent from the real package catalog therefore
-cannot cause this failure. The staging pre-upload block that exposed this was a **wrong full-archive
+Nothing in the pinned index Provides `netcat-openbsd`, so expanding providers only
+for virtual names absent from the real package catalog cannot reject
+`netcat-traditional` for nc(1). The staging pre-upload block that exposed this was a **wrong full-archive
 expectation**, not an incorrectly elected nc owner. The curated apt install can
 continue requesting OpenBSD; the full archive's explicit canonical nc expectation
 is traditional. OpenBSD and ncat remain separately available providers. This is

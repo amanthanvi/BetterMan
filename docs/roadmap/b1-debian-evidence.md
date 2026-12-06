@@ -269,5 +269,5 @@ entries. Old run-ID keys are no longer restored and may age out or be removed
 by the owner. An always-save step can preserve partial successes when that key
 has not yet been saved; it cannot update an existing immutable entry.
 An abrupt VM loss can prevent saving; this does not claim all 18+ GB survive a
-new runner. The download-only dispatch has no production environment or secrets,
-suppresses regular ingest/promote.
+new runner. The download-only dispatch has no production environment or secrets
+and suppresses regular ingest/promote.

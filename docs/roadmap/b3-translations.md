@@ -85,9 +85,11 @@ A catalog still marked `needs-review` holds its translated manuals back. The
 catalog's `meta.ts` is the status source for both the TypeScript gate
 (`nextjs/lib/i18n/gate.ts`) and `scripts/translation-workflow.py`, and a missing
 or ambiguous status fails closed. Schedules and `locale=all` skip held catalogs;
-an explicit single-locale dispatch may stage a held language, but both planning
-and promotion reject a held catalog. Held content URLs answer with a private `308`
-to the bare URL unless `BM_I18N_PREVIEW` names the locale.
+an explicit single-locale dispatch may stage a held language, while planning
+(when `debian_translations_promote: true` is set) and promotion both refuse to
+promote a held catalog. Held `/man/` and `.txt` URLs drop `?lang=` with a private
+`308` unless `BM_I18N_PREVIEW` names the locale (or `all`); short URLs, App Router
+pages and API search ignore the held locale and serve English.
 
 Off by default, mirroring the full-Debian switches:
 
@@ -251,6 +253,7 @@ docs/roadmap/b31-ro-pl-evidence.md.
 
 Rollout rule: the backend must deploy before the next ingest, and backend and
 ingestion deploy together, because the client refuses an older server's contract
-before acquisition or writes (see `convex/ingestContract.ts`). Pause older
+before acquisition or writes and the server rejects older release-contract POSTs
+(see `convex/ingestContract.ts`). Pause older
 ingestion jobs during such a rollout; the previous frontend stays compatible
 with a backend that only extends the validated locale set.
