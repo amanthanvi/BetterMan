@@ -30,7 +30,7 @@ footer line, the search row and `/sitemap-concepts.xml`. Anything else returns
 `CI=true`; drafts then render with a "not published" note, `noindex` and
 `private, no-store`. The flag is a positive opt-in: it also works on a Vercel
 development or preview deployment, and is ignored everywhere else, including
-`VERCEL_ENV=production` and the Docker image. CI's e2e job runs as production
+`VERCEL_ENV=production` and any server that sets neither `VERCEL_ENV` nor `CI`. CI's e2e job runs as production
 does, with the flag unset; unit tests cover the draft path on a copy of the
 data.
 

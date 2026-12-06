@@ -55,7 +55,7 @@ const ALL = (data as unknown as { concepts: Concept[] }).concepts
  * Drafts render only when BETTERMAN_CONCEPT_DRAFTS=1 and the server is positively
  * a place drafts may show: a Vercel development or preview deployment, or, off
  * Vercel, `next dev` or a CI run (`CI=true`). Production, and any server that
- * cannot say what it is (the Docker image), shows only `approved` explainers.
+ * cannot say what it is (sets neither VERCEL_ENV nor CI), shows only `approved` explainers.
  */
 export function conceptDraftsEnabled(env: Record<string, string | undefined> = process.env): boolean {
   if (env.BETTERMAN_CONCEPT_DRAFTS !== '1') return false

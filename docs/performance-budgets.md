@@ -303,8 +303,8 @@ background passes and do not replace the completed snapshot during measurement.
 
 Vercel Web Analytics uses platform same-origin intake, removing one BetterMan
 relay function invocation per pageview and per custom event (#421). It loads only
-on the Vercel production deployment; the perf harness, previews, CI and Docker
-emit no tracker. No byte or read budget is raised by this migration. The measured
+on the Vercel production deployment; the perf harness, previews and CI emit no
+tracker. No byte or read budget is raised by this migration. The measured
 man page uses **four calls, 26 documents and one storage read**, meeting the
 requested target. The existing `perf-budgets.json` ceiling remains **five calls,
 29 documents and one storage read**; it is an allowance, not the current measured

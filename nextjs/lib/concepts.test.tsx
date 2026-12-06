@@ -52,7 +52,7 @@ describe('publishing gate', () => {
     expect(conceptDraftsEnabled({ BETTERMAN_CONCEPT_DRAFTS: '1', NODE_ENV: 'development' })).toBe(true)
     expect(conceptDraftsEnabled({ BETTERMAN_CONCEPT_DRAFTS: '1', VERCEL_ENV: 'preview' })).toBe(true)
     expect(conceptDraftsEnabled({ ...DRAFTS, VERCEL_ENV: 'production' })).toBe(false)
-    // The Docker image sets neither VERCEL_ENV nor CI: a stray flag there shows nothing.
+    // A server that sets neither VERCEL_ENV nor CI (a self-hosted build, for one): a stray flag there shows nothing.
     expect(conceptDraftsEnabled({ BETTERMAN_CONCEPT_DRAFTS: '1', NODE_ENV: 'production' })).toBe(false)
     expect(conceptDraftsEnabled({ BETTERMAN_CONCEPT_DRAFTS: 'true', CI: 'true' })).toBe(false)
   })
