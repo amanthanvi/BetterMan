@@ -28,10 +28,24 @@ from ingestion.mandoc_parser import (
 
 _ROFF = Path(__file__).parent / "fixtures" / "roff"
 _GOLDEN = Path(__file__).parent / "fixtures" / "golden"
-# bash(1) and curl(1) are kept as roff sources for behavioural tests but their
-# goldens would be over a megabyte each, so they are excluded from the snapshot set.
-_LARGE = {"bash.1", "curl.1"}
-_CASES = sorted(p.name for p in _ROFF.iterdir() if p.is_file() and p.name not in _LARGE)
+# bash.1 and curl.1 are verbatim excerpts of the bash 5.2 and curl 8.14.1 pages,
+# cut at whole roff lines. The full sources are at 19d20ea1 in this directory.
+# The excerpts are verbatim except that trailing spaces are removed on three
+# bash.1 lines (original 6010, 6011 and 7908) so the PR whitespace guard passes;
+# the rendered mandoc HTML is byte-identical with or without that strip.
+# Kept source line ranges:
+#   bash.1  1-268 292 365-384 477-515 536 627 681-694 954-967 1274 1513 2626-2672
+#           2915-2952 3751 3893-4048 4766-4950 5232-5253 5705-5730 5971
+#           6009-6020 6339-6435 7705-7930 9812-10204 11371 11436-11470
+#           11578-11808
+#   curl.1  1-39 260-320 2191-2527 3053-3076 3557-3577 4318-4406 4613-4654
+#           5329-5348 5531-5544 6486-6607 6809-6818
+# Each option they keep has the same flags, argument, description and order as in
+# the full page; anchor ids differ where dropped terms shift mandoc's `~N` suffixes
+# and the parser's duplicate-slug numbering. They stay out of the snapshot set so
+# the golden option fingerprint does not change.
+_EXCERPTS = {"bash.1", "curl.1"}
+_CASES = sorted(p.name for p in _ROFF.iterdir() if p.is_file() and p.name not in _EXCERPTS)
 
 # CI installs mandoc; locally the suite skips rather than fails without it.
 pytestmark = pytest.mark.skipif(
@@ -286,12 +300,45 @@ def test_tar_nested_environment_and_format_values_are_not_options() -> None:
         assert f'"id":"{anchor}"' in body
 
 
+# Options of the curl.1 excerpt, in page order. Nested values (`--interface`
+# targets, `--telnet-option` assignments, range examples other than `-500`, and
+# ENVIRONMENT items) must stay out. `-500` is a `--range` example the extractor indexes today; it
+# was also counted in the full page's 270 options.
+_CURL_EXCERPT_FLAGS = [
+    "--abstract-unix-socket",
+    "--alt-svc",
+    "--http0.9",
+    "-0, --http1.0",
+    "--http1.1",
+    "--http2",
+    "--http2-prior-knowledge",
+    "--http3",
+    "--http3-only",
+    "--ignore-content-length",
+    "-k, --insecure",
+    "--interface",
+    "--ip-tos",
+    "--ipfs-gateway",
+    "-4, --ipv4",
+    "-6, --ipv6",
+    "--json",
+    "-:, --next",
+    "-#, --progress-bar",
+    "-r, --range",
+    "-500",
+    "--rate",
+    "--resolve <[+]host:port:addr[,addr]...>",
+    "-t, --telnet-option",
+    "-1, --tlsv1",
+]
+
+
 @pytest.mark.parametrize("name", ["curl.1", "curl-options.1"])
 def test_curl_tlsv1_owns_minus_one_instead_of_range_example(name: str) -> None:
     parsed = parse_mandoc_html(_render(_ROFF / name))
     assert parsed.options
     if name == "curl.1":
-        assert len(parsed.options) == 270
+        assert [option.flags for option in parsed.options] == _CURL_EXCERPT_FLAGS
     owners = [option for option in parsed.options if "-1" in option.flags]
     assert len(owners) == 1
     assert owners[0].flags == "-1, --tlsv1"
@@ -318,9 +365,23 @@ def test_bare_options_exclude_bullets_exit_status_and_format_modifiers(
     assert parsed.options and [option.flags for option in parsed.options] == flags
 
 
+# Options of the bash.1 excerpt, in page order: OPTIONS, then the `bind` and
+# `set` builtins. Nothing from CONDITIONAL EXPRESSIONS or extglob patterns.
+_BASH_EXCERPT_FLAGS = [
+    *("-c", "-i", "-l", "-r", "-s", "-v", "-x", "-D", "[-+]O [shopt_option]", "--"),
+    *("--debugger", "--dump-po-strings", "--dump-strings", "--help", "--rcfile"),
+    *("--login", "--noediting", "--noprofile", "--norc", "--posix", "--restricted"),
+    *("--verbose", "--version"),
+    *("-m", "-l", "-p", "-P", "-s", "-S", "-v", "-V", "-f", "-q", "-u", "-r", "-x", "-X"),
+    *("-a", "-b", "-e", "-f", "-h", "-k", "-m", "-n", "-o", "-p", "-r", "-t", "-u", "-v"),
+    *("-x", "-B", "-C", "-E", "-H", "-P", "-T", "--", "-"),
+]
+
+
 def test_bash_conditional_operators_are_not_command_options() -> None:
     parsed = parse_mandoc_html(_render(_ROFF / "bash.1"))
-    assert parsed.options and len(parsed.options) == 153
+    assert parsed.options
+    assert [option.flags for option in parsed.options] == _BASH_EXCERPT_FLAGS
     start = next(
         index
         for index, block in enumerate(parsed.doc.blocks)
@@ -340,8 +401,6 @@ def test_bash_conditional_operators_are_not_command_options() -> None:
     }
     assert len(conditional_ids) == 36
     assert conditional_ids.isdisjoint(option.anchorId for option in parsed.options)
-    assert any(option.flags == "-c" for option in parsed.options)
-    assert any(option.flags == "-a" for option in parsed.options)
     assert not any(option.flags == "+(pattern-list)" for option in parsed.options)
 
 
