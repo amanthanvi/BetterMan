@@ -7,9 +7,13 @@ redirection, get standalone explainers anchored to the sections of bash(1)
 that define them. The manual stays the authority, and every explainer links to
 it first.
 
-One file per concept. `pnpm concepts:build` compiles them into
-`nextjs/lib/concepts.generated.json`, which the app bundles at build time;
-`pnpm next:test` fails when that file is stale or a file breaks the rules below.
+One file per concept. They compile into `nextjs/lib/concepts.generated.json`,
+which the app bundles at build time. That file is gitignored: `pnpm next:test`,
+`pnpm next:lint`, `next build` and `next dev` regenerate it (`pretest`, `prelint`,
+`next.config.ts`), and `pnpm concepts:build` does it by hand, for example before
+`tsc` or a bare `vitest`. A file that breaks the rules below stops each of them.
+`next dev` and `test:watch` compile the concepts once, at startup: after editing a
+concept file, run `pnpm concepts:build` (or restart them) to see the change.
 
 ## Review and publishing
 
