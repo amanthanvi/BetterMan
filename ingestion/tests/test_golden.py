@@ -42,8 +42,10 @@ _GOLDEN = Path(__file__).parent / "fixtures" / "golden"
 #           5329-5348 5531-5544 6486-6607 6809-6818
 # Each option they keep has the same flags, argument, description and order as in
 # the full page; anchor ids differ where dropped terms shift mandoc's `~N` suffixes
-# and the parser's duplicate-slug numbering. They stay out of the snapshot set so
-# the golden option fingerprint does not change.
+# and the parser's duplicate-slug numbering. Dropping a colliding single-word term
+# can also let mandoc emit a `<dt id>` on a multi-word term that had none before
+# (this is why `--interface`, `--json`, `-q` and `-o` changed id). They stay out of
+# the snapshot set so the golden option fingerprint does not change.
 _EXCERPTS = {"bash.1", "curl.1"}
 _CASES = sorted(p.name for p in _ROFF.iterdir() if p.is_file() and p.name not in _EXCERPTS)
 
@@ -301,9 +303,9 @@ def test_tar_nested_environment_and_format_values_are_not_options() -> None:
 
 
 # Options of the curl.1 excerpt, in page order. Nested values (`--interface`
-# targets, `--telnet-option` assignments, range examples other than `-500`, and
-# ENVIRONMENT items) must stay out. `-500` is a `--range` example the extractor indexes today; it
-# was also counted in the full page's 270 options.
+# targets, `--telnet-option` assignments, and range examples other than `-500`)
+# and ENVIRONMENT items must stay out. `-500` is a `--range` example the
+# extractor indexes today; it was also counted in the full page's 270 options.
 _CURL_EXCERPT_FLAGS = [
     "--abstract-unix-socket",
     "--alt-svc",
