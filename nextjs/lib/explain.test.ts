@@ -1,13 +1,15 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
-// Copies of docs/examples/explain-*.json: the container build copies only convex/ and nextjs/.
-import archive from './__fixtures__/explain-archive.json'
-import pipeline from './__fixtures__/explain-pipeline.json'
 import type { Explanation } from '../../convex/explain'
 import { codeSpans, explainFacts, looksLikeCommandLine, numberTokens, optionAnchorsByPage, readingLines, tokenCells } from './explain'
 
-const tar = archive as Explanation
-const findXargs = pipeline as Explanation
+// Read at runtime, not imported: the container build copies only convex/ and nextjs/ and typechecks this file.
+const example = (name: string) => JSON.parse(readFileSync(join(__dirname, '../../docs/examples', name), 'utf8')) as Explanation
+const tar = example('explain-archive.json')
+const findXargs = example('explain-pipeline.json')
 
 describe('explain view model', () => {
   it('numbers tokens in input order and splits a cluster into individually linked flags', () => {
