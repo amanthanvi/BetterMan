@@ -24,7 +24,7 @@ merge commit GitHub checks out for the job.
 
 `scripts/check-mixed-test-config.mjs` fails when one diff touches both of these:
 
-- Test-runner config: `vitest.config.*`, `vitest.workspace.*`, `playwright.config.*`, `jest.config.*`, `jest.setup.*`, `karma.conf.*`, `cypress.config.*`, `pytest.ini`, `tox.ini`, `.mocharc.*`, `conftest.py`, a changed `[tool.pytest*]` or `[tool.coverage*]` section in `pyproject.toml` (the rest of that file, including a dependency bump, is not test-runner config), a changed test script in `package.json` (`test`, `e2e`, `ops:test`, `*:test`, `*:e2e`, or `test:*`, including extra colons such as `test:unit:watch` and `next:unit:test`; `next:lint` is not one), or a changed line in `.github/workflows/ci.yml` that invokes `vitest`, `playwright`, `pytest`, `jest`, or `pnpm convex:test`, `pnpm next:test`, `pnpm next:e2e`, `pnpm ingest:test`, `pnpm ops:test`, `pnpm -C nextjs e2e`, or `pnpm -C nextjs test`.
+- Test-runner config: `vitest.config.*`, `vitest.workspace.*`, `playwright.config.*`, `jest.config.*`, `jest.setup.*`, `karma.conf.*`, `cypress.config.*`, `pytest.ini`, `tox.ini`, `.mocharc.*`, `conftest.py`, a changed `[tool.pytest*]` or `[tool.coverage*]` section in `pyproject.toml` (the rest of that file, including a dependency bump, is not test-runner config), a changed test script in `package.json` (`test`, `e2e`, `ops:test`, `*:test`, `*:e2e`, or `test:*`, including extra colons such as `test:unit:watch` and `next:unit:test`, and its `pre` or `post` lifecycle hook such as `pretest`, `posttest`, or `pretest:watch`; `next:lint` and `prebuild` are not one), or a changed line in `.github/workflows/ci.yml` that invokes `vitest`, `playwright`, `pytest`, `jest`, or `pnpm convex:test`, `pnpm next:test`, `pnpm next:e2e`, `pnpm ingest:test`, `pnpm ops:test`, `pnpm -C nextjs e2e`, or `pnpm -C nextjs test`.
 - Application code: `convex/` outside `*.test.ts` and `*.spec.ts`, `ingestion/ingestion/`, or `nextjs/` outside `e2e/`, `*.test.*`, `*.spec.*`, and markdown. A `nextjs/README.md` edit is documentation. `package.json` and `pyproject.toml` are manifests, including `nextjs/package.json`, so they are not application code.
 
 The extracted Playwright setup also counts as test-runner config:
@@ -38,7 +38,7 @@ A harness-only change, a test-only change, and an action pin bump in `ci.yml` st
 
 `pyproject.toml` and `package.json` are compared from the merge base of the base and head commits, the same commit as `git diff base...head`, not from the base ref alone.
 
-Not detected: a top-level TOML dotted key (`tool.pytest.ini_options` or `tool.coverage.run` under `[tool]` or at the root), and a helper script that a test script calls. `"test": "node scripts/run-tests.mjs"` does not make `scripts/run-tests.mjs` test-runner config. Only a changed script whose name is `test`, `e2e`, `ops:test`, `*:test`, `*:e2e`, or `test:*` counts.
+Not detected: a top-level TOML dotted key (`tool.pytest.ini_options` or `tool.coverage.run` under `[tool]` or at the root), and a helper script that a test script calls. `"test": "node scripts/run-tests.mjs"` does not make `scripts/run-tests.mjs` test-runner config. Only a changed script whose name is `test`, `e2e`, `ops:test`, `*:test`, `*:e2e`, or `test:*`, or its `pre`/`post` hook, counts.
 
 The label `test-config-change` skips this failure. Apply it only when the mix is intentional, and say why in the pull request body. The label has to exist on the repository before GitHub will accept it.
 

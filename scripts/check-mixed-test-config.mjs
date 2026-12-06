@@ -7,7 +7,7 @@
 //   jest.setup.*, karma.conf.*, cypress.config.*, pytest.ini, tox.ini,
 //   .mocharc.*, conftest.py, a changed [tool.pytest*] or [tool.coverage*]
 //   section in pyproject.toml, a changed test script in package.json
-//   (test, e2e, ops:test, *:test, *:e2e, test:*), and any changed line in
+//   (test, e2e, ops:test, *:test, *:e2e, test:*, or a pre/post hook of one), and any changed line in
 //   .github/workflows/ci.yml that invokes vitest, playwright, pytest, jest,
 //   or a pnpm test script. That includes `pnpm next:e2e` and the CI spelling
 //   `pnpm -C nextjs e2e`. The rest of pyproject.toml and package.json is not
@@ -27,7 +27,8 @@ const PLAYWRIGHT_SCRIPTS = ['scripts/prefetch-playwright-ci.sh', 'scripts/instal
 const TEST_SCRIPT =
   /(?:^|\s)pnpm(?:\s+-C\s+\S+)?\s+(?:convex:test|next:test|next:e2e|ingest:test|ops:test|e2e|test)\b/
 const TEST_RUNNER = /(?:^|[^A-Za-z0-9_])(?:vitest|playwright|pytest|jest)(?:[^A-Za-z0-9_]|$)/
-const TEST_SCRIPT_KEY = /^(?:test|e2e|[\w.:-]*:(?:test|e2e)|test:[\w.:-]+|e2e:[\w.:-]+)$/
+// pnpm and npm run pre<name> and post<name> around a script, so those hooks change what it does.
+const TEST_SCRIPT_KEY = /^(?:pre|post)?(?:test|e2e|[\w.:-]*:(?:test|e2e)|test:[\w.:-]+|e2e:[\w.:-]+)$/
 const TEST_SECTION = /^\[{1,2}tool\.(?:pytest|coverage)(?:\.|[\]"])/
 
 function baseName(file) {
