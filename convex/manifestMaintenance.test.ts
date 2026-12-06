@@ -59,3 +59,14 @@ it("serves a release manifest from a json row and from a storageId row", async (
   expect(stored).toMatchObject({ packageManifest: null, packageManifestBytes: JSON.stringify(manifest).length });
   expect(stored.packageManifestUrl).toEqual(expect.any(String));
 });
+
+it("returns a null manifest, without throwing, for a json row holding malformed JSON", async () => {
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    const releaseId = await ctx.db.insert("datasetReleases", { datasetReleaseId: "bad", locale: "en", distro: "debian", imageRef: "test", imageDigest: "test", ingestedAt: "now", pageCount: 0, sealed: true });
+    await ctx.db.insert("activeReleases", { releaseId, datasetReleaseId: "bad", locale: "en", distro: "debian", stage: "prod", activatedAt: "then" });
+    await ctx.db.insert("releaseManifests", { releaseId, json: '{"packages": [' });
+  });
+  expect(await t.query(api.queries.listLicenses, { distro: "debian" }))
+    .toMatchObject({ datasetReleaseId: "bad", packageManifest: null });
+});
