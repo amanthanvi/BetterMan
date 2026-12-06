@@ -211,7 +211,8 @@ Symbols are registered release children for bounded pruning; the orphan sweep
 checks their release and page ownership before deletion. Default page batches are derived from a 7,000-derived-write budget divided
 by 400 option rows plus the symbol cap per page (currently ten items). The
 existing item-count setting can lower this bound but cannot bypass it.
-Bash syntax headings are reserved first. Search reads at most eight exact matching rows,
+Coverage and quality evidence is in the cached-corpus audit (git history at b3852923,
+docs/symbol-index-audit.md). Bash syntax headings are reserved first. Search reads at most eight exact matching rows,
 denormalized with page metadata, with optional section/distro scoping. No
 runtime document-body or corpus scan is needed. Broader family graphs and
 portability data belong to #399; task phrases (#398) and popularity (#396)
