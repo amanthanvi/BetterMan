@@ -2,6 +2,9 @@
 
 Ingestion pipeline that builds BetterMan dataset releases and posts them to Convex.
 
+`pnpm ingest:test` runs the tests on 4 pytest-xdist workers; add `-n 0` to a pytest
+command to run them in one process.
+
 Required environment:
 
 - `CONVEX_HTTP_URL` or `CONVEX_URL` — Convex HTTP actions URL. `.convex.cloud` URLs are converted to `.convex.site`.
