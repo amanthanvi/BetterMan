@@ -32,6 +32,9 @@ The job is not `continue-on-error`. A failed deployment or verification leaves t
 
 After an automatic Convex deployment, `related:backfillActiveReleases` validates
 active release manifests and schedules bounded hydration batches where needed.
+An active release without a declared manifest stops the whole call with
+`RELEASE_MANIFEST_UNDECLARED` and its ID; nothing verifies such a release, so
+replace its pointer with a declared release rather than retrying.
 A release stopped after three failed attempts is returned in `stopped` with its
 ID and distro; healthy releases still schedule in the same transaction.
 `pnpm convex:related-check` detects `backfillStopped` immediately and fails with

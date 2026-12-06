@@ -159,7 +159,7 @@ describe("related metadata backfill", () => {
     expect(links).toMatchObject([{ toTitle: "target(1)", toDescription: "target description" }]);
   });
 
-  it("hydrates legacy releases without authorizing promotion or resolving into another release", async () => {
+  it("refuses undeclared releases and never resolves links into another release", async () => {
     vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const { releaseId } = await t.mutation(internal.ingest.createRelease, releaseInput("legacy", 2));
@@ -182,7 +182,11 @@ describe("related metadata backfill", () => {
     await expect(t.mutation(internal.ingest.promoteActiveReleases, {
       fromStage: "staging", toStage: "prod", distros: ["debian"], activatedAt: "2026-09-07T00:00:00Z",
     })).rejects.toThrow("RELEASE_NOT_SEALED");
-    await t.mutation(internal.related.backfillActiveReleases, {});
+    await expect(t.mutation(internal.related.backfillActiveReleases, {})).rejects.toThrow("RELEASE_MANIFEST_UNDECLARED");
+    expect((await t.run((ctx) => ctx.db.get(releaseId)))?.sealed).not.toBe(true);
+    // A batch sealed by other means still resolves only inside its own release.
+    await t.run((ctx) => ctx.db.patch(releaseId, { sealed: true }));
+    await t.mutation(internal.related.backfillRelease, { datasetReleaseId: "legacy" });
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     await expect(t.mutation(internal.ingest.promoteActiveReleases, {
       fromStage: "staging", toStage: "prod", distros: ["debian"], activatedAt: "2026-09-07T00:00:00Z",

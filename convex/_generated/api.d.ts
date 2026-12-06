@@ -46,7 +46,6 @@ import type * as ingest from "../ingest.js";
 import type * as ingestContract from "../ingestContract.js";
 import type * as lib from "../lib.js";
 import type * as maintenance from "../maintenance.js";
-import type * as manifest from "../manifest.js";
 import type * as packages from "../packages.js";
 import type * as portability from "../portability.js";
 import type * as queries from "../queries.js";
@@ -100,7 +99,6 @@ declare const fullApi: ApiFromModules<{
   ingestContract: typeof ingestContract;
   lib: typeof lib;
   maintenance: typeof maintenance;
-  manifest: typeof manifest;
   packages: typeof packages;
   portability: typeof portability;
   queries: typeof queries;

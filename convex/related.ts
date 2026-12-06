@@ -7,7 +7,6 @@ import { cachedRelatedItem } from "./_relatedLinks";
 import { DATASET_STAGES, DISTROS } from "./lib";
 import { datasetStageValidator, distroValidator } from "./schema";
 import { verifyDeclaredManifest } from "./_releaseManifest";
-import { startLegacyManifestVerification } from "./manifest";
 
 const BACKFILL_BATCH_SIZE = 500;
 export const MAX_BACKFILL_ATTEMPTS = 3;
@@ -135,12 +134,15 @@ export const backfillActiveReleases = internalMutation({
           stopped.push({ datasetReleaseId: release.datasetReleaseId, distro: release.distro, error: "RELATED_METADATA_BACKFILL_FAILED" });
           continue;
         }
-        let manifestPending = false;
-        if (release.manifestBasis === "declared") await verifyDeclaredManifest(ctx, release);
-        else manifestPending = await startLegacyManifestVerification(ctx, release);
+        // ingest.createRelease declares every manifest. An undeclared active
+        // release predates that contract and has no verifier: stop the deploy
+        // rather than seal or hydrate a release nothing can prove complete.
+        if (release.manifestBasis !== "declared") {
+          throw new Error(`RELEASE_MANIFEST_UNDECLARED: ${release.datasetReleaseId} (${stage}/${distro})`);
+        }
+        await verifyDeclaredManifest(ctx, release);
         if (!release.sealed) await ctx.db.patch(release._id, { sealed: true });
-        const metadataPending = await scheduleRelatedMetadataBackfill(ctx, release);
-        if (manifestPending || metadataPending) scheduled += 1;
+        if (await scheduleRelatedMetadataBackfill(ctx, release)) scheduled += 1;
         else skipped += 1;
       }
     }
