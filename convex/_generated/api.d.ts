@@ -38,7 +38,6 @@ import type * as _translationDrift from "../_translationDrift.js";
 import type * as content from "../content.js";
 import type * as crons from "../crons.js";
 import type * as derived from "../derived.js";
-import type * as derivedSignatures from "../derivedSignatures.js";
 import type * as explain from "../explain.js";
 import type * as generated from "../generated.js";
 import type * as http from "../http.js";
@@ -91,7 +90,6 @@ declare const fullApi: ApiFromModules<{
   content: typeof content;
   crons: typeof crons;
   derived: typeof derived;
-  derivedSignatures: typeof derivedSignatures;
   explain: typeof explain;
   generated: typeof generated;
   http: typeof http;
