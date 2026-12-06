@@ -26,7 +26,8 @@ const noRequiredChecks = 'The ruleset protecting main returned no required statu
 // matched to it by id or name, alone or followed by " (" or " / ". A workflow whose
 // `on:` is unreadable, or whose jobs are missing or partly unreadable, is ignored
 // unless a required check has no other producer; that check's failure then says so
-// and lists the file. Limits, none present in ci.yml:
+// and lists the file. Limits (ci.yml has one today: the job-level `if:` on
+// dependency_review, which skips pushes and not pull requests):
 // - `paths:`, `branches:`, `branches-ignore:` and `types:` under `pull_request:` and a
 //   job-level `if:` are not evaluated, so a job that a pull request can skip still counts.
 // - A job id written with an anchor or another unreadable form is not seen.

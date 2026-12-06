@@ -127,7 +127,9 @@ only to avoid the shared unauthenticated rate limit. A fork pull request's
 read-only token is enough. The token is never put in an error message.
 
 The workflow reader is a narrow line parser, not YAML (2-space indentation, no
-parser dependency). Documented limits, none present in `ci.yml` today:
+parser dependency). Documented limits. `ci.yml` has one of these today, a
+job-level `if:` on `dependency_review` that skips pushes and not pull requests,
+and none of the others:
 
 - Filters are not evaluated: `paths:`, `branches:`, `branches-ignore:` and
   `types:` under `pull_request:`, and a job-level `if:`. A required job behind
@@ -140,9 +142,12 @@ parser dependency). Documented limits, none present in `ci.yml` today:
   only it could produce fails and says why.
 - A job id written with an anchor or another unreadable form is not seen, and
   the lines under it belong to no job.
+- A line at indent 0 or 2 inside a multi-line quoted string or flow collection
+  of a job ends that job early, so a later `name:`, `strategy:` or `uses:` on
+  it is not read.
 - A workflow whose `on:` cannot be read (a one-line mapping, a multi-line flow
-  list) is ignored unless it holds a job that matches a required check, which
-  then fails. A workflow whose jobs cannot be read (4-space indentation,
+  list) is ignored unless it holds a job that matches a required check with no
+  other producer, which then fails. A workflow whose jobs cannot be read (4-space indentation,
   `jobs: {}`, an unreadable job id) is ignored unless a required check has no
   other producer; that check's failure then lists the files that could not be
   read.
