@@ -7,8 +7,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "prelint": "node scripts/build-concepts.mjs",
     "lint": "eslint .",
+    "pretest": "node scripts/build-concepts.mjs",
     "test": "vitest run",
+    "pretest:watch": "node scripts/build-concepts.mjs",
     "test:watch": "vitest",
     "e2e": "playwright test --config playwright.config.ts"
   },

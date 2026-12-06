@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Compiles the concept explainers in content/concepts/*.md into lib/concepts.generated.json.
 // The Markdown is the reviewed source; the JSON is what the app bundles, so a page that
-// shows a concept needs no read beyond the code. `--check` fails when the JSON is stale.
+// shows a concept needs no read beyond the code. The JSON is gitignored: package.json
+// (pretest, prelint) and next.config.ts (build, dev) regenerate it.
 // Format and review flow: content/concepts/README.md.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -210,19 +211,11 @@ export function serialize(data) {
   return `${JSON.stringify(data, null, 1)}\n`
 }
 
+export function writeConcepts(outFile = OUTPUT_FILE, dir = CONTENT_DIR) {
+  writeFileSync(outFile, serialize(buildConcepts(dir)))
+  return outFile
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const next = serialize(buildConcepts())
-  if (process.argv.includes('--check')) {
-    let current = ''
-    try {
-      current = readFileSync(OUTPUT_FILE, 'utf8')
-    } catch {}
-    if (current !== next) {
-      console.error('lib/concepts.generated.json is out of date. Run pnpm concepts:build and commit it.')
-      process.exit(1)
-    }
-  } else {
-    writeFileSync(OUTPUT_FILE, next)
-    console.log(`Wrote ${path.relative(process.cwd(), OUTPUT_FILE)}`)
-  }
+  console.log(`Wrote ${path.relative(process.cwd(), writeConcepts())}`)
 }

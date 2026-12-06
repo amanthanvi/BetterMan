@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { Concept, ConceptBlock } from '../lib/concepts'
-import { buildConcepts, OUTPUT_FILE, serialize } from './build-concepts.mjs'
+import { buildConcepts, serialize, writeConcepts } from './build-concepts.mjs'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -45,8 +45,32 @@ function build(files: Record<string, string>) {
 }
 
 describe('build-concepts', () => {
-  it('keeps lib/concepts.generated.json in step with content/concepts', () => {
-    expect(readFileSync(OUTPUT_FILE, 'utf8')).toBe(serialize(buildConcepts()))
+  it('compiles the same bytes every time, whatever order the files were written in', () => {
+    const a = build({ 'a.md': concept('a'), 'b.md': concept('b') })
+    const b = build({ 'b.md': concept('b'), 'a.md': concept('a') })
+    expect(serialize(a)).toBe(serialize(b))
+    expect(serialize(buildConcepts())).toBe(serialize(buildConcepts()))
+  })
+
+  it('writes the gitignored data file as the serialized build, ending in one newline', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'bm-concepts-'))
+    dirs.push(dir)
+    writeFileSync(path.join(dir, 'example.md'), concept('example'))
+    const out = path.join(dir, 'out.json')
+    expect(writeConcepts(out, dir)).toBe(out)
+    const text = readFileSync(out, 'utf8')
+    expect(text).toBe(serialize(buildConcepts(dir)))
+    expect(text.endsWith('}\n')).toBe(true)
+    expect(JSON.parse(text).concepts.map((c: Concept) => c.slug)).toEqual(['example'])
+  })
+
+  it('stops with the file name when a source breaks the rules, so a build never ships half the data', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'bm-concepts-'))
+    dirs.push(dir)
+    writeFileSync(path.join(dir, 'example.md'), concept('wrong'))
+    const out = path.join(dir, 'out.json')
+    expect(() => writeConcepts(out, dir)).toThrow('example.md: slug wrong must match the file name')
+    expect(() => readFileSync(out)).toThrow()
   })
 
   it('publishes all twenty, each read by the model panel and skimmed by the owner', () => {

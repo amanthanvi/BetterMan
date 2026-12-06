@@ -39,3 +39,6 @@ venv/
 .cache/fedora/
 .cache/arch/
 .cache/alpine/
+
+# Compiled from nextjs/content/concepts (nextjs/scripts/build-concepts.mjs)
+/nextjs/lib/concepts.generated.json
