@@ -194,8 +194,33 @@ test('dropping the pull_request trigger from ci.yml fails every required check',
   assert.ok(found.every(({ reason }) => /does not run on pull requests/.test(reason)))
 })
 
-test('CI runs the required-check guard', () => {
-  assert.match(ci, /^ {6}- name: Check required status checks have jobs\n {8}env:\n {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}\n {8}run: node scripts\/check-required-checks\.mjs$/m)
+const guardWorkflow = readFileSync(new URL('../.github/workflows/required-checks.yml', import.meta.url), 'utf8')
+
+test('the guard runs from its own pull request workflow, not from ci.yml', () => {
+  assert.match(guardWorkflow, /^ {6}- name: Check required status checks have jobs\n {8}env:\n {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}\n {8}run: node scripts\/check-required-checks\.mjs$/m)
+  assert.ok(workflowEvents(guardWorkflow).has('pull_request'))
+  assert.ok(workflowEvents(guardWorkflow).has('push'))
+  assert.doesNotMatch(ci, /check-required-checks/)
+})
+
+test('the guard workflow adds no job that collides with a required check', () => {
+  const jobs = parseJobs(guardWorkflow)
+  assert.equal(jobs.unreadable, false)
+  assert.deepEqual(jobs.jobs.map((job) => [job.id, job.context, job.unresolved]), [['required_checks', 'required_checks', '']])
+  assert.ok(readWorkflows().some((entry) => entry.file === 'required-checks.yml'))
+  assert.ok(!liveChecks.includes('required_checks'))
+})
+
+test('with ci.yml off pull requests the guard workflow still runs and reports all six checks', () => {
+  const dropped = ci.replace(/^ {2}pull_request:\n/m, '')
+  assert.notEqual(dropped, ci)
+  const workflows = [file('ci.yml', dropped), file('required-checks.yml', guardWorkflow)]
+  assert.ok(workflowEvents(workflows[1].text).has('pull_request'))
+  assert.deepEqual(checks(missingRequiredChecks(rules(...liveChecks), workflows)), liveChecks)
+  // Deleting ci_contracts, the job that used to host the guard, is reported the same way.
+  const noContracts = ci.replace(/^ {2}ci_contracts:\n {4}name: ci_contracts\n/m, '  ci_contracts_gone:\n    name: ci_contracts_gone\n')
+  assert.notEqual(noContracts, ci)
+  assert.deepEqual(checks(missingRequiredChecks(rules(...liveChecks), [file('ci.yml', noContracts), workflows[1]])), ['ci_contracts'])
 })
 
 const response = (status, body) => ({ status, json: async () => (typeof body === 'string' ? JSON.parse(body) : body) })
