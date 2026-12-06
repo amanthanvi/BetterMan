@@ -7,6 +7,18 @@ updates:
       day: "monday"
       time: "06:30"
       timezone: "Etc/UTC"
+    # CodeQL rejects a run whose init, analyze and upload-sarif steps differ in version,
+    # so update every github/codeql-action sub-action in one pull request, for version
+    # updates and for security updates. applies-to defaults to version updates alone.
+    groups:
+      codeql-action-version:
+        applies-to: version-updates
+        patterns:
+          - "github/codeql-action/*"
+      codeql-action-security:
+        applies-to: security-updates
+        patterns:
+          - "github/codeql-action/*"
 
   - package-ecosystem: "npm"
     directory: "/"
