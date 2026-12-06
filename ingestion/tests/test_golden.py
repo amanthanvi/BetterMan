@@ -46,6 +46,15 @@ _GOLDEN = Path(__file__).parent / "fixtures" / "golden"
 # can also let mandoc emit a `<dt id>` on a multi-word term that had none before
 # (this is why `--interface`, `--json`, `-q` and `-o` changed id). They stay out of
 # the snapshot set so the golden option fingerprint does not change.
+# ssh_config.5 is also an excerpt of the upstream page, but unlike bash.1 and curl.1
+# it keeps its golden snapshot (its "options" stays []). The full original is at
+# c12557f7 in this directory. Kept original line ranges:
+#   ssh_config.5  1-150 523-534 554-567 587 598-599 911-929 1523-1539 1623-1645
+#                 1681-1687 1710-1718 2330-2345 2378-2385 2392-2395 2431-2442 2445
+#                 2462-2464 2486-2494 2511-2542
+# The 108-item list of the full page is covered by a synthetic test in
+# test_mandoc_parser.py.
+# _EXCERPTS holds only the excerpts that have no golden snapshot.
 _EXCERPTS = {"bash.1", "curl.1"}
 _CASES = sorted(p.name for p in _ROFF.iterdir() if p.is_file() and p.name not in _EXCERPTS)
 
