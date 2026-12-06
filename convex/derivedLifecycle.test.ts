@@ -3,7 +3,6 @@ import { convexTest, type TestConvex } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "./_generated/api";
 import type { Distro } from "./lib";
-import { STORAGE_STATS_FIELDS } from "./maintenance";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -144,8 +143,8 @@ describe("derived release lifecycle", () => {
       derivedPageInputs: { count: 3, hasMore: false }, manPageDerived: { count: 1, hasMore: false },
     });
     for (const table of ["derivedPageInputs", "manPageDerived"] as const) {
-      expect(STORAGE_STATS_FIELDS[table].length).toBeGreaterThan(0);
-      expect(await t.run((ctx) => ctx.db.query(table).take(1))).toHaveLength(1);
+      expect(await t.query(internal.maintenance.estimateStorageStatsBatch, { table, cursor: null, limit: 1 }))
+        .toMatchObject({ scanned: 1 });
     }
     const args = { datasetReleaseId: "prune", confirmDatasetReleaseId: "prune", maxDocs: 1 };
     const removed = new Set<string>();

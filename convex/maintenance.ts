@@ -17,6 +17,51 @@ const DEFAULT_DELETE_LIMIT = 1000;
 const MAX_DELETE_LIMIT = 2000;
 const DEFAULT_ORPHAN_BLOB_LIMIT = 25;
 const MAX_ORPHAN_BLOB_LIMIT = 100;
+const DEFAULT_STORAGE_STATS_LIMIT = 25;
+const MAX_STORAGE_STATS_LIMIT = 100;
+
+const storageStatsTableValidator = v.union(
+  v.literal("manPageAliasProviders"),
+  v.literal("manPageProviders"),
+  v.literal("releaseProviderUploadShards"),
+  v.literal("activeReleases"),
+  v.literal("datasetReleases"),
+  v.literal("derivedBuilds"),
+  v.literal("derivedScanJobs"),
+  v.literal("derivedSignatureBackfills"),
+  v.literal("derivedSignatureFailures"),
+  v.literal("derivedLegacySignatures"),
+  v.literal("derivedRetryPages"),
+  v.literal("derivedReleaseStatus"),
+  v.literal("derivedSignatureCache"),
+  v.literal("derivedPortabilityChunks"),
+  v.literal("derivedPageInputs"),
+  v.literal("licensePackages"),
+  v.literal("licenses"),
+  v.literal("storedLicenseFiles"),
+  v.literal("manPageContentBlobChunks"),
+  v.literal("manPageContentBlobs"),
+  v.literal("manPageContentChunks"),
+  v.literal("manPageContents"),
+  v.literal("manPageAliases"),
+  v.literal("manPageGenerated"),
+  v.literal("manPageLinks"),
+  v.literal("manPageSymbols"),
+  v.literal("manPageTaskPhrases"),
+  v.literal("taskPhraseBackfills"),
+  v.literal("manPageTranslationDrift"),
+  v.literal("translationDriftBuilds"),
+  v.literal("flagSearchCandidates"),
+  v.literal("manPageOptionFlags"),
+  v.literal("manPageSearchDocuments"),
+  v.literal("manPages"),
+  v.literal("manPageDerived"),
+  v.literal("rateLimitBuckets"),
+  v.literal("releaseSectionStats"),
+  v.literal("releaseManifests"),
+  v.literal("releasePackageBatches"),
+  v.literal("releasePageUploadShards"),
+);
 
 type StorageStatsTable = TableNames;
 
@@ -354,6 +399,48 @@ export const deleteInactiveReleaseBatch = internalMutation({
       deletedByTable,
       deletedRelease,
       hasMore: !deletedRelease,
+    };
+  },
+});
+
+export const estimateStorageStatsBatch = internalQuery({
+  args: {
+    table: storageStatsTableValidator,
+    cursor: v.union(v.string(), v.null()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const limit = bounded(args.limit, DEFAULT_STORAGE_STATS_LIMIT, MAX_STORAGE_STATS_LIMIT);
+    const paginationOpts = { cursor: args.cursor, numItems: limit };
+    const result = await ctx.db.query(args.table).paginate(paginationOpts);
+
+    const fields = STORAGE_STATS_FIELDS[args.table];
+    const charsByField: Record<string, number> = {};
+    const docsWithField: Record<string, number> = {};
+    const maxByField: Record<string, number> = {};
+    let approxJsonChars = 0;
+
+    for (const doc of result.page as Array<Record<string, unknown>>) {
+      approxJsonChars += JSON.stringify(doc).length;
+      for (const field of fields) {
+        const value = doc[field];
+        if (typeof value !== "string") continue;
+        charsByField[field] = (charsByField[field] ?? 0) + value.length;
+        docsWithField[field] = (docsWithField[field] ?? 0) + 1;
+        maxByField[field] = Math.max(maxByField[field] ?? 0, value.length);
+      }
+    }
+
+    return {
+      table: args.table,
+      limit,
+      scanned: result.page.length,
+      approxJsonChars,
+      charsByField,
+      docsWithField,
+      maxByField,
+      isDone: result.isDone,
+      continueCursor: result.continueCursor,
     };
   },
 });
