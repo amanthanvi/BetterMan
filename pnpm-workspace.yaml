@@ -28,6 +28,9 @@ overrides:
   "path-to-regexp@>=4 <6.3.0": "6.3.0"
   "path-to-regexp@8": "8.4.0"
   "smol-toml@1": "^1.7.1"
+  # Deliberate major jump: tar 8 removed the stream form used by @vercel/fun (only `vercel dev`) and
+  # the @mapbox/node-pre-gyp install, package and testpackage commands. Neither is on the deploy path
+  # (pull, build, deploy, inspect, rollback); the vercel pin cannot move until attested releases return.
   "tar@<8.0.2": "^8.0.2"
   "@vercel/node>undici@5": "6.29.1"
   "vercel>undici@5": "6.29.1"
