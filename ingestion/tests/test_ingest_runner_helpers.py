@@ -1001,6 +1001,10 @@ def test_disk_spool_and_parallel_upload_keep_large_bodies_bounded(tmp_path):
     # 2k x 64KiB bodies exceed 128MiB; the allocator peak must stay below
     # 12MiB. A retained list or an unbounded executor queue fails this test.
     count = 2000
+    # The default popularity policy is a process-wide cache of the pinned
+    # popcon snapshot (about 21MiB). Load it before tracing starts, so the
+    # peak measures the spool and upload path whichever tests ran first.
+    policy = ingest_runner.default_policy()
     tracemalloc.start()
     try:
         with ingest_runner._PageSpool(tmp_path / "pages.sqlite3") as spool:
@@ -1015,7 +1019,10 @@ def test_disk_spool_and_parallel_upload_keep_large_bodies_bounded(tmp_path):
             def pages():
                 nonlocal produced, max_ahead
                 for payload in ingest_runner._resolved_page_payloads(
-                    spool, refs, ingest_runner._build_sitemap_page_map(pages=refs)
+                    spool,
+                    refs,
+                    ingest_runner._build_sitemap_page_map(pages=refs, policy=policy),
+                    policy=policy,
                 ):
                     with lock:
                         produced += 1
