@@ -12,7 +12,7 @@ const EXIT_MS = 200
 
 /**
  * Shared overlay chassis: portal, scrim, focus trap, scroll lock, Escape,
- * click-outside, and scrim transition. Dialog and Drawer both sit on it.
+ * click-outside, and scrim transition. Dialog sits on it.
  */
 export function Overlay({
   open,

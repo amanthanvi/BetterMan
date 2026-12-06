@@ -6,7 +6,7 @@ import { t } from './i18n'
 import { createOverlay, drawer, type Overlay } from './overlay'
 import { preferredDistro, readingPrefs, resetPrefs, setDefaultDistro, updatePrefs } from './state'
 
-/** components/reading/ReadingPrefsDrawer.tsx without React. */
+/** The reading-preferences drawer for man pages, without React. */
 type Option = { id: string; label: string }
 
 const FONT_SIZES: Option[] = [{ id: 'small', label: 'S' }, { id: 'medium', label: 'M' }, { id: 'large', label: 'L' }, { id: 'xlarge', label: 'XL' }]

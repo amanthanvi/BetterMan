@@ -235,12 +235,12 @@ A man page prints as the manual (`@page` and `@media print` in `globals.css`):
 - **Live reference tables** (`man-client/tables.ts`). A manual table of 8 or
   more rows gets "Find a row", which marks and scrolls to matches, and sortable
   column headers with "Original order". Rows are never hidden.
-- **Portability glyph** (`components/man/Portability.tsx`). Three 7px cells,
+- **Portability glyph** (`components/man/PortabilityGlyph.tsx`). Three 7px cells,
   GNU/Linux · FreeBSD · macOS: filled present, hollow absent, half-filled
   present but different. Drawn beside the flag and only on non-portable flags,
   with the full words as its accessible name and tooltip, and a one-line legend
-  once per page that says the cells show availability, not identical behaviour.
-  B7's derived data (#399) supplies the cells (`components/man/PortabilityGlyph.tsx`).
+  (`components/man/Portability.tsx`) once per page that says the cells show
+  availability, not identical behaviour. B7's derived data (#399) supplies the cells.
   `?portability=text` writes them as words instead ("not on FreeBSD"), with a
   link to switch back.
 - **BetterMan's layer.** In brief (`components/man/ManPageBrief.tsx`) and
@@ -360,7 +360,7 @@ explainer · on signal(7)", after the first result.
 solid = ink reversed), `IconButton` (unboxed glyph with a sized hit target),
 `Kbd`, `Skeleton` (text lines in `rule`), `EmptyState` (italic serif line),
 `ACTION_CLASS` (`action.ts`, the underlined page action), and the portal
-`Overlay` → `Dialog` / `Drawer` chassis. `components/man/RunningHead.tsx` holds
+`Overlay` → `Dialog` chassis. `components/man/RunningHead.tsx` holds
 `RunningHead`, `RunningFoot`, `ManSectionLabel` and `sectionLabel`.
 `components/man/sectionNumbers.ts` numbers sections and locates definitions.
 CSS classes: `.bm-rh` (running head/foot), `.bm-wm` (wordmark), `.bm-added`,

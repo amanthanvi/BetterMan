@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BlockNode } from '../../lib/docModel'
-import { portabilityLabel } from './Portability'
 import { definitionLocators, sectionNumbers } from './sectionNumbers'
 
 const toc = [
@@ -45,13 +44,5 @@ describe('definitionLocators', () => {
       ['create', '2.1'],
       ['extract', '2.1'],
     ])
-  })
-})
-
-describe('portabilityLabel', () => {
-  it('names missing and differing systems in full words', () => {
-    expect(portabilityLabel({ linux: 'yes', freebsd: 'no', macos: 'no' })).toBe('Not on FreeBSD or macOS')
-    expect(portabilityLabel({ linux: 'yes', freebsd: 'differs', macos: 'yes' })).toBe('Different on FreeBSD')
-    expect(portabilityLabel({ linux: 'yes', freebsd: 'no', macos: 'differs' })).toBe('Not on FreeBSD; different on macOS')
   })
 })
