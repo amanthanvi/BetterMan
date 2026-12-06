@@ -698,6 +698,25 @@ def test_option_lists_after_many_top_level_blocks_are_still_extracted() -> None:
     assert [option.flags for option in parsed.options or []] == [f"--opt-{n}" for n in range(5)]
 
 
+def test_one_long_non_option_list_keeps_all_items() -> None:
+    # The full ssh_config.5 had one list of 108 configuration directives and no options.
+    from ingestion.mandoc_parser import _blocks_to_text
+
+    items = "".join(
+        f'<dt id="Directive{n}"><a class="permalink" href="#Directive{n}">'
+        f'<code class="Cm">Directive{n}</code></a></dt><dd>Description {n}.</dd>'
+        for n in range(1, 109)
+    )
+    parsed = parse_mandoc_html(
+        f'<div class="manual-text"><h1>DESCRIPTION</h1><dl>{items}</dl></div>'
+    )
+    assert parsed.options is None
+    definitions = parsed.doc.blocks[1].items
+    assert len(definitions) == 108
+    assert [item.id for item in definitions] == [f"Directive{n}" for n in range(1, 109)]
+    assert _blocks_to_text(definitions[-1].definitionBlocks) == "Description 108."
+
+
 def test_many_punctuation_terms_keep_unique_ids_and_do_not_poison_a_later_bare_option() -> None:
     # 52 punctuation terms (the full bash.1 reached def-52), then the real bare `--` at def-53.
     marks = ("!;:,.?~^%#@&" * 5)[:52]
