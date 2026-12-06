@@ -50,7 +50,7 @@ jobs:
       - name: Check hand-synced cross-language constants
         run: node scripts/check-keep-aligned.mjs
 
-      # Reads pnpm-lock.yaml through pnpm; needs no install.
+      # Asks pnpm about a temporary copy of the lockfile and manifests; needs no install.
       - name: Check the Vercel CLI is not a production dependency
         run: node scripts/check-vercel-prod-closure.mjs
 
