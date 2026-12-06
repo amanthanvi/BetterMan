@@ -94,6 +94,19 @@ def _golden_payload(path: Path) -> dict[str, object]:
     }
 
 
+def _replace_golden(path: Path, text: str) -> None:
+    # Other tests read goldens, possibly in another xdist worker at the same
+    # time. Write a sibling temp file and rename it over the golden, so a reader
+    # sees the old or the new file, never a partial one. The pid keeps two
+    # workers' temp names apart; the suffix keeps it out of `*.json` globs.
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 @pytest.mark.parametrize("name", _CASES)
 def test_golden(name: str, request: pytest.FixtureRequest) -> None:
     payload = _golden_payload(_ROFF / name)
@@ -101,9 +114,8 @@ def test_golden(name: str, request: pytest.FixtureRequest) -> None:
 
     if request.config.getoption("--update-golden"):
         _GOLDEN.mkdir(parents=True, exist_ok=True)
-        golden_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
-            encoding="utf-8",
+        _replace_golden(
+            golden_path, json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
         )
         return
 
