@@ -66,6 +66,7 @@ let manDataBytes = 0
 let manDerivedBytes = 0
 let delayManFixture = false
 let backendErrors = 0
+let backendRequests = 0 // Every fixture backend request except a bare `GET /` probe.
 let next, browser, backend, vite
 const previousRateLimitKey = process.env.RATE_LIMIT_TAG_KEY
 const actual = {}, details = {}
@@ -178,172 +179,14 @@ async function sample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, c
   }
 }
 
-try {
-  process.env.RATE_LIMIT_TAG_KEY = 'perf-fixture-only'
-  vite = await createViteServer({ configFile: false, logLevel: 'error', server: { middlewareMode: true, watch: null, hmr: false }, appType: 'custom' })
-  const { createFixture, createProviderFixture, createTranslationFixture, createSearchFixture, createBareSearchFixture, createExplainFixture, createExplainMultiFixture, createDerivedResponseFixture } = await vite.ssrLoadModule('/scripts/perf-fixture.ts')
-  let fixture = await createFixture(() => metrics.calls++)
-  metrics = { calls: 0, documents: 0, storageReads: 0 }
-  const runtime = globalThis.Convex
-  globalThis.Convex = new Proxy(runtime, {
-    get(target, key) {
-      if (key === 'syscall') return (op, args) => {
-        checkQueryShape(op, JSON.parse(args))
-        return Reflect.get(target, key)(op, args)
-      }
-      if (!['asyncSyscall', 'jsSyscall'].includes(key)) return Reflect.get(target, key)
-      return async (op, args) => {
-        if (key === 'asyncSyscall') checkQueryShape(op, JSON.parse(args))
-        const result = await Reflect.get(target, key)(op, args)
-        recordSyscall(metrics, op, key === 'asyncSyscall' ? JSON.parse(result) : result)
-        return result
-      }
-    },
-  })
-  // Verify hooks against the installed runtime before trusting any cost number.
-  await fixture.action(makeFunctionReference('perfProbe:nested'), {})
-  assert.deepEqual(metrics, { calls: 2, documents: 0, storageReads: 0 }, 'Nested function counter is not installed')
-  metrics = { calls: 0, documents: 0, storageReads: 0 }
-  await fixture.query(makeFunctionReference('perfProbe:indexed'), {})
-  assert.deepEqual(metrics, { calls: 1, documents: 3, storageReads: 0 }, 'Document counter is not installed')
-  await assert.rejects(() => fixture.query(makeFunctionReference('perfProbe:filtered'), {}), /unindexed/)
-  metrics = { calls: 0, documents: 0, storageReads: 0 }
-  const rateArgs = { kind: 'page', identifier: 'probe', tag: createHmac('sha256', 'perf-fixture-only').update('probe').digest('hex') }
-  await fixture.mutation(makeFunctionReference('rateLimit:consume'), rateArgs)
-  await fixture.mutation(makeFunctionReference('rateLimit:consume'), rateArgs)
-  assert.deepEqual(metrics, { calls: 2, documents: 1, storageReads: 0 }, 'Rate-limit mutation counter is not installed')
-  backend = createServer(async (req, res) => {
-    // Desktop tools on a developer machine probe new localhost listeners with a bare
-    // `GET /`. Next never sends one to Convex, so answer it without counting a failure.
-    if (req.method === 'GET' && req.url === '/') {
-      res.writeHead(404)
-      res.end()
-      return
-    }
-    try {
-      const method = req.url?.slice('/api/'.length)
-      assert.ok(req.method === 'POST' && ['query', 'action', 'mutation'].includes(method), 'Unexpected Convex transport')
-      const chunks = []
-      for await (const chunk of req) chunks.push(chunk)
-      const { path, args, format } = JSON.parse(Buffer.concat(chunks).toString())
-      assert.equal(format, 'convex_encoded_json')
-      // Force any future loading/Suspense fallback to flush during the cold HTML guard.
-      if (delayManFixture) await sleep(150)
-      const value = await fixture[method](makeFunctionReference(path), jsonToConvex(args[0]))
-      if (path.startsWith('content:getMan') && value?.kind === 'page') {
-        const alternate = value.data.providers && value.data.page.sourcePackage !== value.data.providers.defaultPackage
-        // Translated pages (#395) have no derived snapshot: B7 is English-only.
-        if (value.data.page.locale !== 'en') {
-          assert.equal(value.data.derived, undefined, 'Translated pages carry no derived metadata')
-        } else if (alternate) {
-          assert.equal(value.data.page.indexable, false, 'Alternate provider rows stay noindex')
-          assert.equal(value.data.derived, undefined, 'Alternates must not borrow canonical derived metadata')
-        } else {
-          assert.ok(value.data.derived?.version === 2, 'Canonical man data must exercise a ready compact derived snapshot')
-          manDerivedBytes = Math.max(manDerivedBytes, Buffer.byteLength(JSON.stringify(value.data.derived)))
-        }
-        manDataBytes = Math.max(manDataBytes, Buffer.byteLength(JSON.stringify(value.data)))
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ status: 'success', value: convexToJson(value), logLines: [] }))
-    } catch {
-      backendErrors++
-      res.writeHead(500)
-      res.end('Fixture backend failed')
-    }
-  })
-  const convexUrl = await listen(backend)
-  Object.assign(env, { CONVEX_URL: convexUrl, NEXT_PUBLIC_CONVEX_URL: convexUrl, RATE_LIMIT_TAG_KEY: 'perf-fixture-only' })
-  const portReservation = createServer()
-  const baseUrl = await listen(portReservation)
-  await new Promise(resolve => portReservation.close(resolve))
-  env.PUBLIC_BASE_URL = baseUrl
-  console.log('Building production Next.js against the in-memory fixture…')
-  next = startNext(['build'])
-  const [code] = await once(next, 'exit')
-  assert.equal(code, 0, `Production build failed. ${next.errors.at(-1) ?? ''}`)
-  browser = await chromium.launch({ headless: true })
-  for (const [name, path] of Object.entries(routes)) {
-    // Restart as well as deleting the disk cache: each request has a cold data layer.
-    await stopNext()
-    await rm(resolve(root, 'nextjs/.next/cache/fetch-cache'), { recursive: true, force: true })
-    next = startNext(['start', '-H', '127.0.0.1', '-p', new URL(baseUrl).port])
-    await ready(baseUrl)
-    fixture = await (['manProviders', 'manAlternate'].includes(name) ? createProviderFixture
-      : ['manTranslated', 'manTranslationFallback'].includes(name) ? createTranslationFixture : createFixture)(() => metrics.calls++)
-    metrics = { calls: 0, documents: 0, storageReads: 0 }
-    manDataBytes = 0
-    manDerivedBytes = 0
-    delayManFixture = name === 'man'
-    const pageView = await sample(`${baseUrl}${path}`, name, { cost: true })
-    delayManFixture = false
-    const { html, costs } = pageView
-    if (name === 'man') assertNoManStreaming(html)
-    if (['manProviders', 'manAlternate'].includes(name)) {
-      assertNoManStreaming(html)
-      assert.ok(html.includes('data-bm-providers') && html.includes('?pkg=alternate-shell') && html.includes('?pkg=same-shell'), 'Provider choices must be rendered')
-      if (name === 'manAlternate') assert.ok(html.includes('Alternate shell provider documentation.') && html.includes('<meta name="robots" content="noindex"'), 'The alternate provider must render its own noindex content')
-    }
-    if (name === 'manTranslated') {
-      assertNoManStreaming(html)
-      assert.ok(html.includes('lang="de" data-bm-manual-text') && html.includes('Übersetzte Handbuchseite (de).') && html.includes('data-bm-translation="translated"'), 'The German page must render in German')
-      const head = html.split("</head>")[0]
-      assert.ok(head.includes('<meta name="robots" content="noindex"') && /hreflang="en"/i.test(head) && /hreflang="x-default"/i.test(head) && !/hreflang="de"/i.test(head), 'The German page stays noindex with only indexable English alternates')
-      assert.ok(html.includes('data-bm-translation-drift') && html.includes('--debugger'), 'The German page must show its drift note')
-    }
-    if (name === 'manTranslationFallback') {
-      assertNoManStreaming(html)
-      assert.ok(html.includes('data-bm-translation="missing"') && html.includes('<meta name="robots" content="noindex"') && !html.includes('Übersetzte'), 'A missing translation must render English, noindex, with the note')
-    }
-    assert.ok(html.includes(name.startsWith('man') ? 'GNU Bourne-Again SHell' : name === 'home' ? 'Unix manual pages' : 'tar01'), `${name} fixture was not rendered`)
-    assert.ok(!html.includes('NEXT_HTTP_ERROR_FALLBACK') && !html.includes('"digest"'), `${name} streamed an error`)
-    assert.ok(costs.calls > 0 && costs.documents > 0, `${name} must exercise cold Convex reads`)
-    actual[`${name}.htmlBytes`] = Buffer.byteLength(html)
-    if (name === 'man') {
-      assert.ok(manDataBytes > 0 && manDerivedBytes > 0, 'Ready man API response bytes must be measured')
-      actual['man.dataBytes'] = manDataBytes
-      actual['man.derivedBytes'] = manDerivedBytes
-    }
-    for (const [metric, value] of Object.entries(costs)) actual[`${name}.${metric}`] = value
-    const samples = []
-    for (let i = 0; i < (name === 'home' || name === 'man' ? 5 : 0); i++) samples.push(await sample(`${baseUrl}${path}`, name))
-    const chunks = [...new Set([pageView, ...samples].flatMap(s => s.scripts))].sort()
-    let jsBytes = 0, jsGzipBytes = 0
-    for (const chunk of chunks) {
-      // Next's chunks, or the man page script that next.config.ts builds into public/_bm.
-      // B9 (#475) builds one man script per UI language: man.<hash>.js (English) or man.<lang>.<hash>.js.
-      const manScript = /^\/_bm\/man\.(?:[a-zA-Z]{2}(?:-[A-Z]{2})?\.)?[0-9a-f]{16}\.js$/.test(chunk)
-      assert.ok(manScript || (chunk.startsWith('/_next/static/') && chunk.endsWith('.js')), `Non-build script: ${chunk}`)
-      const base = manScript ? resolve(root, 'nextjs/public/_bm') : resolve(root, 'nextjs/.next/static')
-      const file = manScript ? resolve(base, chunk.slice('/_bm/'.length)) : resolve(root, 'nextjs/.next', chunk.slice('/_next/'.length))
-      assert.ok(relative(base, file).split('/').every(p => p !== '..'))
-      const data = await readFile(file)
-      jsBytes += data.length
-      jsGzipBytes += gzipSync(data, { level: 9 }).length
-    }
-    actual[`${name}.jsBytes`] = jsBytes
-    actual[`${name}.jsGzipBytes`] = jsGzipBytes
-    if (name === 'home' || name === 'man') {
-      actual[`${name}.lcpMs`] = median(samples.map(s => s.lcp))
-      actual[`${name}.cls`] = median(samples.map(s => s.cls))
-      actual[`${name}.lcpAfterFcpMs`] = median(samples.map(s => Math.max(0, s.lcp - s.fcp)))
-    }
-    details[name] = { path, chunks, pageView: { costs, apiRequests: pageView.apiRequests }, samples }
-    if (name === 'man' && args[0] === '--stress') {
-      details[name].stress = []
-      for (const profile of [
-        { cpuRate: 16 }, { cpuRate: 16 }, { fontDelayMs: 650 }, { clientLcp: true },
-      ]) {
-        const stressSamples = []
-        for (let i = 0; i < 5; i++) stressSamples.push(await sample(`${baseUrl}${path}`, name, profile))
-        const lag = median(stressSamples.map(s => Math.max(0, s.lcp - s.fcp)))
-        details[name].stress.push({ profile, lag, samples: stressSamples })
-        console.log(`Man stress ${JSON.stringify(profile)}: median LCP minus FCP ${lag} ms`)
-      }
-    }
-    assert.equal(backendErrors, 0, 'Convex fixture error (including errors swallowed by the app)')
-    console.log(`${name}: ${JSON.stringify(Object.fromEntries(Object.entries(actual).filter(([k]) => k.startsWith(`${name}.`))))}`)
-  }
+// Direct query costs need no browser or Next server, so they run while `next build` does.
+// The fixture backend reads the shared route `fixture`; this function has no access to it and
+// keeps its own. Results go to local maps that the caller merges after the browser routes, so
+// the report keeps its key order. `metrics` is shared: the build step asserts the backend received
+// no request until both finish, so only these queries count into it meanwhile.
+async function measureDirectQueries({ createDerivedResponseFixture, createSearchFixture, createBareSearchFixture, createExplainFixture, createExplainMultiFixture }) {
+  const actual = {}, details = {}
+  let fixture
   const derivedFixture = await createDerivedResponseFixture(() => metrics.calls++)
   for (const name of ['tar', 'large']) {
     metrics = { calls: 0, documents: 0, storageReads: 0 }
@@ -499,6 +342,189 @@ try {
     details[name] = { scope: 'direct Convex query', args, costs: { ...metrics }, result }
     console.log(`${name}: ${JSON.stringify(metrics)}`)
   }
+  return { actual, details }
+}
+
+try {
+  process.env.RATE_LIMIT_TAG_KEY = 'perf-fixture-only'
+  vite = await createViteServer({ configFile: false, logLevel: 'error', server: { middlewareMode: true, watch: null, hmr: false }, appType: 'custom' })
+  const fixtures = await vite.ssrLoadModule('/scripts/perf-fixture.ts')
+  const { createFixture, createProviderFixture, createTranslationFixture } = fixtures
+  let fixture = await createFixture(() => metrics.calls++)
+  metrics = { calls: 0, documents: 0, storageReads: 0 }
+  const runtime = globalThis.Convex
+  globalThis.Convex = new Proxy(runtime, {
+    get(target, key) {
+      if (key === 'syscall') return (op, args) => {
+        checkQueryShape(op, JSON.parse(args))
+        return Reflect.get(target, key)(op, args)
+      }
+      if (!['asyncSyscall', 'jsSyscall'].includes(key)) return Reflect.get(target, key)
+      return async (op, args) => {
+        if (key === 'asyncSyscall') checkQueryShape(op, JSON.parse(args))
+        const result = await Reflect.get(target, key)(op, args)
+        recordSyscall(metrics, op, key === 'asyncSyscall' ? JSON.parse(result) : result)
+        return result
+      }
+    },
+  })
+  // Verify hooks against the installed runtime before trusting any cost number.
+  await fixture.action(makeFunctionReference('perfProbe:nested'), {})
+  assert.deepEqual(metrics, { calls: 2, documents: 0, storageReads: 0 }, 'Nested function counter is not installed')
+  metrics = { calls: 0, documents: 0, storageReads: 0 }
+  await fixture.query(makeFunctionReference('perfProbe:indexed'), {})
+  assert.deepEqual(metrics, { calls: 1, documents: 3, storageReads: 0 }, 'Document counter is not installed')
+  await assert.rejects(() => fixture.query(makeFunctionReference('perfProbe:filtered'), {}), /unindexed/)
+  metrics = { calls: 0, documents: 0, storageReads: 0 }
+  const rateArgs = { kind: 'page', identifier: 'probe', tag: createHmac('sha256', 'perf-fixture-only').update('probe').digest('hex') }
+  await fixture.mutation(makeFunctionReference('rateLimit:consume'), rateArgs)
+  await fixture.mutation(makeFunctionReference('rateLimit:consume'), rateArgs)
+  assert.deepEqual(metrics, { calls: 2, documents: 1, storageReads: 0 }, 'Rate-limit mutation counter is not installed')
+  backend = createServer(async (req, res) => {
+    // Desktop tools on a developer machine probe new localhost listeners with a bare
+    // `GET /`. Next never sends one to Convex, so answer it without counting a failure.
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(404)
+      res.end()
+      return
+    }
+    backendRequests++
+    try {
+      const method = req.url?.slice('/api/'.length)
+      assert.ok(req.method === 'POST' && ['query', 'action', 'mutation'].includes(method), 'Unexpected Convex transport')
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const { path, args, format } = JSON.parse(Buffer.concat(chunks).toString())
+      assert.equal(format, 'convex_encoded_json')
+      // Force any future loading/Suspense fallback to flush during the cold HTML guard.
+      if (delayManFixture) await sleep(150)
+      const value = await fixture[method](makeFunctionReference(path), jsonToConvex(args[0]))
+      if (path.startsWith('content:getMan') && value?.kind === 'page') {
+        const alternate = value.data.providers && value.data.page.sourcePackage !== value.data.providers.defaultPackage
+        // Translated pages (#395) have no derived snapshot: B7 is English-only.
+        if (value.data.page.locale !== 'en') {
+          assert.equal(value.data.derived, undefined, 'Translated pages carry no derived metadata')
+        } else if (alternate) {
+          assert.equal(value.data.page.indexable, false, 'Alternate provider rows stay noindex')
+          assert.equal(value.data.derived, undefined, 'Alternates must not borrow canonical derived metadata')
+        } else {
+          assert.ok(value.data.derived?.version === 2, 'Canonical man data must exercise a ready compact derived snapshot')
+          manDerivedBytes = Math.max(manDerivedBytes, Buffer.byteLength(JSON.stringify(value.data.derived)))
+        }
+        manDataBytes = Math.max(manDataBytes, Buffer.byteLength(JSON.stringify(value.data)))
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ status: 'success', value: convexToJson(value), logLines: [] }))
+    } catch {
+      backendErrors++
+      res.writeHead(500)
+      res.end('Fixture backend failed')
+    }
+  })
+  const convexUrl = await listen(backend)
+  Object.assign(env, { CONVEX_URL: convexUrl, NEXT_PUBLIC_CONVEX_URL: convexUrl, RATE_LIMIT_TAG_KEY: 'perf-fixture-only' })
+  const portReservation = createServer()
+  const baseUrl = await listen(portReservation)
+  await new Promise(resolve => portReservation.close(resolve))
+  env.PUBLIC_BASE_URL = baseUrl
+  console.log('Building production Next.js against the in-memory fixture while measuring direct queries…')
+  const requestsBeforeBuild = backendRequests
+  next = startNext(['build'])
+  // Settle both before judging either: a failed build is reported as such, and neither promise is left unhandled.
+  const [built, direct] = await Promise.allSettled([once(next, 'exit'), measureDirectQueries(fixtures)])
+  if (built.status === 'rejected') throw built.reason
+  assert.equal(built.value[0], 0, `Production build failed. ${next.errors.at(-1) ?? ''}`)
+  // A build-time Convex request would run against the shared fixture and count into the direct-query metrics.
+  assert.equal(backendRequests - requestsBeforeBuild, 0, 'next build sent requests to the Convex fixture backend; the direct queries measured during the build would include them. Measure them after the build instead.')
+  if (direct.status === 'rejected') throw direct.reason
+  browser = await chromium.launch({ headless: true })
+  for (const [name, path] of Object.entries(routes)) {
+    // Restart as well as deleting the disk cache: each request has a cold data layer.
+    await stopNext()
+    await rm(resolve(root, 'nextjs/.next/cache/fetch-cache'), { recursive: true, force: true })
+    next = startNext(['start', '-H', '127.0.0.1', '-p', new URL(baseUrl).port])
+    // Build the route's fixture while Next starts; install it only once Next is ready, as before.
+    const [, routeFixture] = await Promise.all([ready(baseUrl), (['manProviders', 'manAlternate'].includes(name) ? createProviderFixture
+      : ['manTranslated', 'manTranslationFallback'].includes(name) ? createTranslationFixture : createFixture)(() => metrics.calls++)])
+    fixture = routeFixture
+    metrics = { calls: 0, documents: 0, storageReads: 0 }
+    manDataBytes = 0
+    manDerivedBytes = 0
+    delayManFixture = name === 'man'
+    const pageView = await sample(`${baseUrl}${path}`, name, { cost: true })
+    delayManFixture = false
+    const { html, costs } = pageView
+    if (name === 'man') assertNoManStreaming(html)
+    if (['manProviders', 'manAlternate'].includes(name)) {
+      assertNoManStreaming(html)
+      assert.ok(html.includes('data-bm-providers') && html.includes('?pkg=alternate-shell') && html.includes('?pkg=same-shell'), 'Provider choices must be rendered')
+      if (name === 'manAlternate') assert.ok(html.includes('Alternate shell provider documentation.') && html.includes('<meta name="robots" content="noindex"'), 'The alternate provider must render its own noindex content')
+    }
+    if (name === 'manTranslated') {
+      assertNoManStreaming(html)
+      assert.ok(html.includes('lang="de" data-bm-manual-text') && html.includes('Übersetzte Handbuchseite (de).') && html.includes('data-bm-translation="translated"'), 'The German page must render in German')
+      const head = html.split("</head>")[0]
+      assert.ok(head.includes('<meta name="robots" content="noindex"') && /hreflang="en"/i.test(head) && /hreflang="x-default"/i.test(head) && !/hreflang="de"/i.test(head), 'The German page stays noindex with only indexable English alternates')
+      assert.ok(html.includes('data-bm-translation-drift') && html.includes('--debugger'), 'The German page must show its drift note')
+    }
+    if (name === 'manTranslationFallback') {
+      assertNoManStreaming(html)
+      assert.ok(html.includes('data-bm-translation="missing"') && html.includes('<meta name="robots" content="noindex"') && !html.includes('Übersetzte'), 'A missing translation must render English, noindex, with the note')
+    }
+    assert.ok(html.includes(name.startsWith('man') ? 'GNU Bourne-Again SHell' : name === 'home' ? 'Unix manual pages' : 'tar01'), `${name} fixture was not rendered`)
+    assert.ok(!html.includes('NEXT_HTTP_ERROR_FALLBACK') && !html.includes('"digest"'), `${name} streamed an error`)
+    assert.ok(costs.calls > 0 && costs.documents > 0, `${name} must exercise cold Convex reads`)
+    actual[`${name}.htmlBytes`] = Buffer.byteLength(html)
+    if (name === 'man') {
+      assert.ok(manDataBytes > 0 && manDerivedBytes > 0, 'Ready man API response bytes must be measured')
+      actual['man.dataBytes'] = manDataBytes
+      actual['man.derivedBytes'] = manDerivedBytes
+    }
+    for (const [metric, value] of Object.entries(costs)) actual[`${name}.${metric}`] = value
+    const samples = []
+    for (let i = 0; i < (name === 'home' || name === 'man' ? 5 : 0); i++) samples.push(await sample(`${baseUrl}${path}`, name))
+    const chunks = [...new Set([pageView, ...samples].flatMap(s => s.scripts))].sort()
+    let jsBytes = 0, jsGzipBytes = 0
+    for (const chunk of chunks) {
+      // Next's chunks, or the man page script that next.config.ts builds into public/_bm.
+      // B9 (#475) builds one man script per UI language: man.<hash>.js (English) or man.<lang>.<hash>.js.
+      const manScript = /^\/_bm\/man\.(?:[a-zA-Z]{2}(?:-[A-Z]{2})?\.)?[0-9a-f]{16}\.js$/.test(chunk)
+      assert.ok(manScript || (chunk.startsWith('/_next/static/') && chunk.endsWith('.js')), `Non-build script: ${chunk}`)
+      const base = manScript ? resolve(root, 'nextjs/public/_bm') : resolve(root, 'nextjs/.next/static')
+      const file = manScript ? resolve(base, chunk.slice('/_bm/'.length)) : resolve(root, 'nextjs/.next', chunk.slice('/_next/'.length))
+      assert.ok(relative(base, file).split('/').every(p => p !== '..'))
+      const data = await readFile(file)
+      jsBytes += data.length
+      jsGzipBytes += gzipSync(data, { level: 9 }).length
+    }
+    actual[`${name}.jsBytes`] = jsBytes
+    actual[`${name}.jsGzipBytes`] = jsGzipBytes
+    if (name === 'home' || name === 'man') {
+      actual[`${name}.lcpMs`] = median(samples.map(s => s.lcp))
+      actual[`${name}.cls`] = median(samples.map(s => s.cls))
+      actual[`${name}.lcpAfterFcpMs`] = median(samples.map(s => Math.max(0, s.lcp - s.fcp)))
+    }
+    details[name] = { path, chunks, pageView: { costs, apiRequests: pageView.apiRequests }, samples }
+    if (name === 'man' && args[0] === '--stress') {
+      details[name].stress = []
+      for (const profile of [
+        { cpuRate: 16 }, { cpuRate: 16 }, { fontDelayMs: 650 }, { clientLcp: true },
+      ]) {
+        const stressSamples = []
+        for (let i = 0; i < 5; i++) stressSamples.push(await sample(`${baseUrl}${path}`, name, profile))
+        const lag = median(stressSamples.map(s => Math.max(0, s.lcp - s.fcp)))
+        details[name].stress.push({ profile, lag, samples: stressSamples })
+        console.log(`Man stress ${JSON.stringify(profile)}: median LCP minus FCP ${lag} ms`)
+      }
+    }
+    assert.equal(backendErrors, 0, 'Convex fixture error (including errors swallowed by the app)')
+    console.log(`${name}: ${JSON.stringify(Object.fromEntries(Object.entries(actual).filter(([k]) => k.startsWith(`${name}.`))))}`)
+  }
+  // Merge after the routes so the report keeps the key order it had when the queries ran here.
+  for (const key of Object.keys(direct.value.actual)) assert.ok(!(key in actual), `Duplicate metric: ${key}`)
+  for (const key of Object.keys(direct.value.details)) assert.ok(!(key in details), `Duplicate detail: ${key}`)
+  Object.assign(actual, direct.value.actual)
+  Object.assign(details, direct.value.details)
   const report = {
     sourceHead: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
     node: process.version, chromium: browser.version(), toolchain, fixtureSha256, actual, details,
