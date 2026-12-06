@@ -32,6 +32,17 @@ The job is not `continue-on-error`. A failed deployment or verification leaves t
 
 After an automatic Convex deployment, `related:backfillActiveReleases` validates
 active release manifests and schedules bounded hydration batches where needed.
+An active release without a declared manifest stops the whole call with
+`RELEASE_MANIFEST_UNDECLARED` and its ID; nothing verifies such a release, so
+replace its pointer with a declared release rather than retrying.
+Follow [bad ingestion release](bad-ingestion-release.md) to do it, for example
+`pnpm ingest:activate --release-id <declared-id> --stage staging`; a full-archive
+distro's prod pointer changes only through the held promotion path described there.
+When this error stops the deploy, the Convex functions are already deployed, but
+the steps after it in `.github/workflows/deploy.yml` (the task-phrase backfill,
+`pnpm convex:related-check` and the Vercel deploy) have not run. The error names
+only the first undeclared release it meets, so if staging and prod point at the
+same one, replace both pointers.
 A release stopped after three failed attempts is returned in `stopped` with its
 ID and distro; healthy releases still schedule in the same transaction.
 `pnpm convex:related-check` detects `backfillStopped` immediately and fails with

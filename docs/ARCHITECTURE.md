@@ -92,8 +92,7 @@ Legacy releases without original alias declarations are not assumed complete by 
 
 ## Derived corpus metadata
 
-Uploads persist versioned option signatures; a separate hourly migration bootstraps
-legacy inputs once per exact stored source. After prod pointers change, B7 scans
+Uploads persist versioned option signatures with each page. After prod pointers change, B7 scans
 only changed releases in bounded mutation batches and reuses unchanged dependency
 fingerprints. Compact sidecars hold portability, variants, version marks, rankings,
 backlinks and families. Matching old summaries remain available with explicit
