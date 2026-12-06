@@ -70,10 +70,9 @@ billing guarantee. See [PR 1 evidence](../docs/roadmap/b1-scale-evidence.md).
 
 ```bash
 uv run python -m pytest tests/test_golden.py --update-golden
-cp tests/fixtures/golden/*.json ../nextjs/components/doc/__fixtures__/
 ```
 
-The Next.js test `components/doc/DocRenderer.golden.test.tsx` renders the same JSON, so the two copies must match.
+The Next.js tests (`components/doc/DocRenderer.golden.test.tsx` and others) read `tests/fixtures/golden/` directly, so there is no second copy to sync.
 
 `definition-leading-text.1` covers inline content before paragraphs and nested
 blocks, including prose before a single-line code example. `find-name.1` is an

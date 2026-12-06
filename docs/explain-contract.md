@@ -181,8 +181,8 @@ they cannot support safety claims. This is not an executable shell grammar.
 
 Full sample responses generated from the deterministic performance fixture:
 
-- [Archive kit command](examples/explain-archive.json)
-- [Find/xargs kit command](examples/explain-pipeline.json)
+- [Archive kit command](../nextjs/lib/__fixtures__/explain-archive.json)
+- [Find/xargs kit command](../nextjs/lib/__fixtures__/explain-pipeline.json)
 
 The fixture anchors are illustrative; actual responses use the selected
 release's IDs and excerpts. Option excerpts, symbol terms and bash heading
