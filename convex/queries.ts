@@ -22,7 +22,6 @@ import {
   normalizeSection,
   prefixUpperBound,
   PUBLIC_DATASET_STAGE,
-  releasePackageManifest,
   sectionLabel,
   sectionSortKey,
 } from "./lib";
@@ -1202,7 +1201,7 @@ export const listLicenses = query({
       ingestedAt: release.ingestedAt,
       imageRef: release.imageRef,
       imageDigest: release.imageDigest,
-      packageManifest: manifest?.json ? JSON.parse(manifest.json) : releasePackageManifest(release),
+      packageManifest: manifest?.json ? JSON.parse(manifest.json) : null,
       packageManifestUrl: manifest?.storageId ? await ctx.storage.getUrl(manifest.storageId) : null,
       packageManifestBytes: manifestMetadata?.size ?? null,
       nextCursor: packages.length > 5000 ? visible[visible.length - 1].packageName : null,

@@ -95,10 +95,6 @@ export function parseJsonField(value: string | undefined): unknown {
   }
 }
 
-export function releasePackageManifest(release: Doc<"datasetReleases">): unknown {
-  return parseJsonField(release.packageManifestJson);
-}
-
 export type ManProviders = { packages: string[]; defaultPackage: string | null; policy: 'debian' | 'curated'; sameAsDefault?: boolean };
 
 export function pageResponse(

@@ -46,7 +46,6 @@ export default defineSchema({
     imageDigest: v.string(),
     acquisition: v.optional(acquisitionValidator),
     ingestedAt: v.string(),
-    packageManifestJson: v.optional(v.string()),
     shardedPageUploads: v.optional(v.boolean()),
     packageBatchCount: v.optional(v.number()),
     uploadedPackageBatchCount: v.optional(v.number()),
@@ -94,7 +93,8 @@ export default defineSchema({
     .index("by_datasetReleaseId", ["datasetReleaseId"]),
 
   // Large provenance is read only by the license/provenance surface, never
-  // by ordinary release lookups. Legacy rows retain their old optional field.
+  // by ordinary release lookups. Rows carry a `storageId` file or inline `json`;
+  // both shapes are read.
   releaseManifests: defineTable({
     releaseId: v.id("datasetReleases"),
     json: v.optional(v.string()),
