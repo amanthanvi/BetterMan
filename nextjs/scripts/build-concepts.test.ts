@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -87,14 +98,24 @@ describe('build-concepts', () => {
       return { dir, out, files: () => readdirSync(path.dirname(out)) }
     }
 
+    // Stats the open file, not its path, so the tests never check a path and then use it.
+    function fdStat(file: string) {
+      const fd = openSync(file, 'r')
+      try {
+        return fstatSync(fd)
+      } finally {
+        closeSync(fd)
+      }
+    }
+
     it('does not touch a file that already holds exactly these bytes', () => {
       const { dir, out, files } = workDir()
       writeConcepts(out, dir)
       const old = new Date('2020-01-01T00:00:00Z')
       utimesSync(out, old, old)
-      const before = statSync(out)
+      const before = fdStat(out)
       writeConcepts(out, dir)
-      const after = statSync(out)
+      const after = fdStat(out)
       expect(after.ino).toBe(before.ino)
       expect(after.mtimeMs).toBe(old.getTime())
       expect(files()).toEqual(['out.json'])
@@ -103,10 +124,10 @@ describe('build-concepts', () => {
     it('replaces a stale file by renaming a finished one over it, leaving no temp file', () => {
       const { dir, out, files } = workDir()
       writeFileSync(out, '{"concepts":[]}\n')
-      const before = statSync(out)
+      const before = fdStat(out)
       writeConcepts(out, dir)
       expect(readFileSync(out, 'utf8')).toBe(serialize(buildConcepts(dir)))
-      expect(statSync(out).ino).not.toBe(before.ino)
+      expect(fdStat(out).ino).not.toBe(before.ino)
       expect(files()).toEqual(['out.json'])
     })
 
