@@ -50,7 +50,7 @@ awaits the document before returning its HTML. This trades earlier skeleton
 delivery for a stable first document paint; slow data reads can increase TTFB.
 The 100 ms gate, font preloads, font-display policy and CSP stay unchanged;
 there is no retry, sample rejection or higher allowance hiding a late paint.
-The [captured before/after samples](performance-budget-flake-evidence.json)
+The captured before/after samples (raw data: git history at b3852923, docs/performance-budget-flake-evidence.json)
 include two slow-mode reproductions, ten fixed-route samples at 16× CPU,
 delayed-font controls and five correctly failing client-only controls.
 

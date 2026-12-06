@@ -74,7 +74,7 @@ if __name__ == '__main__':
 | Pages with extracted cross-references | 1,693 | 928 |
 | Parse warnings | 0 | 0 |
 
-[Measured per-section totals and rendered-heading tallies](b31-ro-pl-rehearsal.json)
+Measured per-section totals and rendered-heading tallies (raw data: git history at b3852923, docs/roadmap/b31-ro-pl-rehearsal.json)
 are captured before closing each spool. Not every source has every section;
 these are coverage counts, not failures. Contents paths include duplicate
 providers and routes that the pipeline filters, so they need not equal pages

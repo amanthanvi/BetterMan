@@ -79,8 +79,7 @@ too and promotion needs `debian_full_promote` (or its variable) as well. The
 
 ## Measurements
 
-Measured 2026-10-30 against the pinned trixie Release. Raw numbers:
-[b3-translations-measurements.json](b3-translations-measurements.json).
+Measured 2026-10-30 against the pinned trixie Release. Raw numbers: raw data: git history at b3852923, docs/roadmap/b3-translations-measurements.json.
 
 Contents census (every translated path, including aliases and duplicates):
 

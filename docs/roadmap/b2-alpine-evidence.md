@@ -190,7 +190,7 @@ bootstrap workspace. Its saved release manifest contains the exact final lock,
 and its complete exported map equals the committed map. This proves cached bytes
 pass both integrity layers; the preceding bootstrap supplies the download evidence.
 
-[Final machine-readable report, including every recorded source/parse omission](b2-alpine-full-20261109.json).
+Final machine-readable report, including every recorded source/parse omission (raw data: git history at b3852923, docs/roadmap/b2-alpine-full-20261109.json).
 Local artifacts are `/tmp/betterman-alpine-final-20261109/{release.json,report.json,alpine-package-sha256.json}`.
 The release manifest is generated through the real publisher, not a parallel
 benchmark implementation. The local sink checks serialized page, package, alias
@@ -247,7 +247,7 @@ release). Production promotion is still a separate owner decision.
 ## Local measurements and full-run projection
 
 macOS arm64, Python 3.14.10, mandoc 1.14.6; two acquisition/parse workers; no uploads.
-[Machine-readable reports and exact package SHA256 selections](b2-alpine-measurements.json).
+Machine-readable reports and exact package SHA256 selections (raw data: git history at b3852923, docs/roadmap/b2-alpine-measurements.json).
 
 - Cold curated/origin audit: **94 selected / 95 acquired**, **134,758,733 verified
   archive bytes**, index **0.53 s**, acquisition/verification/extraction **6.76 s**,
@@ -317,7 +317,7 @@ capabilities before acquisition, reads verified Alpine notices, enables complete
 stored text, and publishes filename/control/data-hash/origin provenance. A no-upload
 publisher regression preserves a 1.1 MiB notice exactly and checks the exported pin.
 
-A [cached 200-package replay](b2-alpine-review-measurements.json) restored all
+A cached 200-package replay (raw data: git history at b3852923, docs/roadmap/b2-alpine-review-measurements.json) restored all
 **223 acquired archives**, parsed **3,315 pages / 1,817 aliases** in **28.56 s**
 with zero failures/unresolved, and exported **223 whole-file SHA256 proposals**
 bound to the original index-set identity. It transferred **zero bytes**; this is
@@ -325,7 +325,7 @@ checkpoint/export verification, not a new download-throughput measurement. The
 240/300-minute, under-6-GB full-run plan remains a staging projection. Local pin
 proposals stay ignored/uncommitted; they are not the lead's reviewed staging pins.
 
-Final main integration: see [combined evidence](b2-integration-evidence.md).
+Final main integration:
 1,020 ingestion / 3,287 Convex / 865 frontend / 127 ops / 13 workflow tests pass,
 with codegen no drift, pip dry-run and all guards. Production Next build and all
 17 man-query/short-URL E2E tests pass on the final stack. Prior native acquisition

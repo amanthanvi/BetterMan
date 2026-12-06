@@ -5,7 +5,7 @@ and the lead's real-package/virtual-name correction. The branch starts from
 main `2ad57b67` and rebased onto `ee20002b` after #447; ingest contract v6, the full-Debian hold, CAS/promotion checks,
 integrity checks, disk bounds and download scheduling are unchanged. No workflow
 was dispatched, no shared backend was contacted and no data was uploaded here.
-The [machine-readable audit](b1-debian-nc-owner-audit.json) retains every audited
+The machine-readable audit (raw data: git history at b3852923, docs/roadmap/b1-debian-nc-owner-audit.json) retains every audited
 package, full-catalog candidate set, command owner, alternatives offer and limit.
 
 ## Rehearsal evidence
