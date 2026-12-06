@@ -6,8 +6,9 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 
-// Advertised by GET /ingest/generated/contract. Keep aligned with
-// ingestion/ingestion/generated/store.py.
+// Advertised by GET /ingest/generated/contract. Client expected version is
+// GENERATED_CONTRACT_VERSION in ingestion/ingestion/generated/store.py;
+// scripts/check-keep-aligned.mjs fails when they diverge.
 export const GENERATED_CONTRACT_VERSION = 3;
 
 export const GENERATED_ROUTES = [
