@@ -32,7 +32,7 @@ const withOn = (on, jobs = 'jobs:\n  build:\n    runs-on: x\n') => `name: w\n${o
 const checks = (found) => found.map(({ check }) => check)
 
 test('reads job ids and custom names directly under jobs only', () => {
-  assert.deepEqual(parseJobs(workflow).map((job) => job.context), ['build', 'Lint code', 'unit'])
+  assert.deepEqual(parseJobs(workflow).jobs.map((job) => job.context), ['build', 'Lint code', 'unit'])
 })
 
 test('reads the top-level on: as a mapping, a list or a scalar', () => {
@@ -84,8 +84,8 @@ test('fails closed for an unreadable on: only when it holds the check, and ignor
   assert.deepEqual(missingRequiredChecks(rules('build'), [file('odd.yml', odd), file('w.yml', workflow)]), [])
 })
 
-test('does not count a matrix job without a name, a reusable workflow or an expression name as a producer', () => {
-  const jobs = `jobs:
+const matrixReason = 'a strategy: matrix, which appends " (<values>)" to the check name'
+const matrixJobs = `jobs:
   matrix:
     strategy:
       matrix:
@@ -104,21 +104,59 @@ test('does not count a matrix job without a name, a reusable workflow or an expr
   alias:
     name: &shared aliased
 `
-  assert.deepEqual(parseJobs(withOn('on: pull_request', jobs)).map((job) => [job.id, job.context, job.unresolved]), [
-    ['matrix', 'matrix', 'a matrix job without a name'],
-    ['named', 'static', ''],
+
+test('does not count a job with a matrix, a reusable workflow or an unreadable name as a producer', () => {
+  assert.deepEqual(parseJobs(withOn('on: pull_request', matrixJobs)).jobs.map((job) => [job.id, job.context, job.unresolved]), [
+    ['matrix', 'matrix', matrixReason],
+    ['named', 'static', matrixReason],
     ['reuse', 'reuse', 'a reusable workflow (uses:)'],
     ['dyn', 'build ${{ matrix.os }}', 'a name built from an expression'],
     ['quoted', 'quoted', 'a name it cannot read'],
     ['alias', 'alias', 'a name it cannot read'],
   ])
-  const found = missingRequiredChecks(rules('matrix (a)', 'reuse / inner', 'dyn', 'quoted', 'alias', 'static'), [file('w.yml', withOn('on: pull_request', jobs))])
-  assert.deepEqual(checks(found), ['matrix (a)', 'reuse / inner', 'dyn', 'quoted', 'alias'])
-  assert.match(found[0].reason, /"matrix" in w\.yml has a matrix job without a name, so its check names cannot be verified/)
+  const found = missingRequiredChecks(rules('matrix (a)', 'reuse / inner', 'dyn', 'quoted', 'alias', 'static', 'static (a)', 'named / x', 'named'), [file('w.yml', withOn('on: pull_request', matrixJobs))])
+  assert.deepEqual(checks(found), ['matrix (a)', 'reuse / inner', 'dyn', 'quoted', 'alias', 'static', 'static (a)', 'named / x', 'named'])
+  assert.match(found[0].reason, /"matrix" in w\.yml has a strategy: matrix.*so its check names cannot be verified/)
 })
 
-test('fails closed when a workflow declares jobs but none parse', () => {
-  assert.throws(() => missingRequiredChecks(rules('build'), [file('bad.yml', 'on: pull_request\njobs:\n\tbuild:\n')]), /bad\.yml declares jobs but none were parsed/)
+test('a matrix job with a static name emits "<name> (<values>)", never "<name>"', () => {
+  const jobs = 'jobs:\n  ci_contracts:\n    name: ci_contracts\n    strategy:\n      matrix:\n        shard: [1, 2]\n    runs-on: x\n'
+  const [found] = missingRequiredChecks(rules('ci_contracts'), [file('w.yml', withOn('on: pull_request', jobs))])
+  assert.match(found.reason, /"ci_contracts" in w\.yml has a strategy: matrix/)
+})
+
+test('a required check whose job gains a strategy: fails with the unresolved reason', () => {
+  const withStrategy = ci.replace(/^ {2}nextjs:\n/m, '  nextjs:\n    strategy:\n      matrix:\n        shard: [1, 2]\n')
+  assert.notEqual(withStrategy, ci)
+  const found = missingRequiredChecks(rules(...liveChecks), [file('ci.yml', withStrategy)])
+  assert.deepEqual(checks(found), ['nextjs'])
+  assert.match(found[0].reason, /"nextjs" in ci\.yml has a strategy: matrix/)
+})
+
+test('an indent-2 line that is not a job header ends the current job', () => {
+  const anchored = `${ci.trimEnd()}\n  smoke: &smoke_tpl\n    name: Smoke test\n    uses: ./.github/workflows/x.yml\n    strategy:\n      matrix: {}\n`
+  assert.deepEqual(missingRequiredChecks(rules(...liveChecks), [file('ci.yml', anchored)]), [])
+  const parsed = parseJobs(anchored)
+  assert.equal(parsed.unreadable, true)
+  assert.deepEqual(parsed.jobs.find((job) => job.id === 'e2e'), { id: 'e2e', context: 'e2e', unresolved: '' })
+  const [found] = missingRequiredChecks(rules('Smoke test'), [file('ci.yml', anchored)])
+  assert.match(found.reason, /no job produces it; these workflow files could not be fully read and might hold it: ci\.yml/)
+})
+
+test('a workflow with no readable jobs is ignored unless a required check has no other producer', () => {
+  const unreadable = [
+    file('four.yml', 'on: pull_request\njobs:\n    build:\n        runs-on: x\n'),
+    file('empty.yml', 'on: pull_request\njobs: {}\n'),
+    file('anchors.yml', 'on: pull_request\njobs:\n  one: &one\n    runs-on: x\n'),
+  ]
+  assert.deepEqual(missingRequiredChecks(rules('build'), [file('w.yml', workflow), ...unreadable]), [])
+  const [found] = missingRequiredChecks(rules('ghost'), [file('w.yml', workflow), ...unreadable])
+  assert.match(found.reason, /no job produces it; these workflow files could not be fully read and might hold it: four\.yml, empty\.yml, anchors\.yml/)
+})
+
+test('an unquoted name keeps a # that has no whitespace before it', () => {
+  const jobs = 'jobs:\n  c:\n    name: Build C# # shown\n  d:\n    name: Plain#2\n  e:\n    name: "Quoted # kept" # gone\n'
+  assert.deepEqual(parseJobs(withOn('on: pull_request', jobs)).jobs.map((job) => job.context), ['Build C#', 'Plain#2', 'Quoted # kept'])
 })
 
 test('fails closed on a malformed payload or an empty required list', () => {
@@ -135,7 +173,10 @@ test('fails closed when the ruleset returns no required status checks', () => {
 
 test('the six checks main requires all resolve to ci.yml and need it to run on pull requests', () => {
   const workflows = readWorkflows()
+  assert.ok(workflows.length >= 11)
   assert.deepEqual(missingRequiredChecks(rules(...liveChecks), workflows), [])
+  const extras = [file('four.yml', 'on: pull_request\njobs:\n    build:\n        runs-on: x\n'), file('empty.yml', 'on: push\njobs: {}\n'), file('anchored.yml', 'on: pull_request\njobs:\n  one: &one\n    name: e2e\n')]
+  assert.deepEqual(missingRequiredChecks(rules(...liveChecks), [...workflows, ...extras]), [])
   assert.deepEqual(checks(missingRequiredChecks(rules(...liveChecks), workflows.filter((entry) => entry.file !== 'ci.yml'))), liveChecks)
 })
 

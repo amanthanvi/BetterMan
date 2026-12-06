@@ -17,17 +17,19 @@ const noRequiredChecks = 'The ruleset protecting main returned no required statu
 //   are not understood (null).
 // - Job ids are keys at indent 2 under the top-level `jobs:`; a job's `name:`, `uses:`
 //   and `strategy:` are keys at indent 4. A check context is the job's `name` (quotes
-//   and a trailing comment stripped) or, without one, its id.
-// Anything the readers cannot resolve is never counted as producing a check; a job
-// they cannot resolve is marked `unresolved` with the reason, and a check that has
-// no resolved producer fails with that reason. Known limits, none present in ci.yml:
-// - A job-level `if:` that is never true on pull requests is not detected.
-// - A matrix job without `name:` (contexts `<id> (<matrix>)`), a job with `uses:`
-//   (reusable workflow, contexts named by the called workflow) and a name built from
-//   `${{ }}` or written as a quoted key, block scalar or alias are `unresolved`; a
-//   check is matched to them only by id or by the `<id> (` / `<id> / ` prefix.
-// - A job id written with an anchor or other unreadable form is not seen, so the
-//   check it would produce is reported as having no job.
+//   and a comment, which needs whitespace before `#`, stripped) or, without one, its id.
+//   Any other indent-2 line under `jobs:` (an anchored id, say) ends the current job and
+//   its lines belong to nothing.
+// Anything the readers cannot resolve is never counted as producing a check. A job with
+// a `strategy:` (GitHub appends " (<matrix values>)" to its name), a `uses:`, or a name
+// that is an expression, quoted key, block scalar or alias is `unresolved`; a check is
+// matched to it by id or name, alone or followed by " (" or " / ". A workflow whose
+// `on:` is unreadable, or whose jobs are missing or partly unreadable, is ignored
+// unless a required check has no other producer; that check's failure then says so
+// and lists the file. Limits, none present in ci.yml:
+// - `paths:`, `branches:`, `branches-ignore:` and `types:` under `pull_request:` and a
+//   job-level `if:` are not evaluated, so a job that a pull request can skip still counts.
+// - A job id written with an anchor or another unreadable form is not seen.
 export function workflowEvents(workflow) {
   const lines = workflow.split(/\r?\n/)
   const start = lines.findIndex((line) => /^(['"]?)on\1\s*:/.test(line))
@@ -62,24 +64,37 @@ export function workflowEvents(workflow) {
 export function parseJobs(workflow) {
   const jobs = []
   let inJobs = false
+  let current = null
+  let unreadable = false
   for (const line of workflow.split(/\r?\n/)) {
-    if (/^\S/.test(line) && !line.startsWith('#')) inJobs = /^jobs:\s*(#.*)?$/.test(line)
-    else if (!inJobs) continue
-    const id = line.match(/^ {2}(['"]?)([\w-]+)\1:\s*(#.*)?$/)
-    if (id) jobs.push({ id: id[2], name: undefined, reasons: [] })
-    const job = jobs.at(-1)
-    if (!job) continue
-    const name = line.match(/^ {4}name:\s*(?:"([^"]*)"|'([^']*)'|([^#'"\s&*|>][^#]*?))\s*(?:#.*)?$/)
-    if (name) job.name = name[1] ?? name[2] ?? name[3]
-    else if (/^ {4}['"]?name['"]?\s*:/.test(line)) job.reasons.push('a name it cannot read')
-    if (/^ {4}uses:/.test(line)) job.reasons.push('a reusable workflow (uses:)')
-    if (/^ {4}strategy:/.test(line)) job.strategy = true
+    if (/^\S/.test(line) && !line.startsWith('#')) {
+      inJobs = /^jobs:\s*(#.*)?$/.test(line)
+      current = null
+      continue
+    }
+    if (!inJobs || /^\s*(#.*)?$/.test(line)) continue
+    if (/^ {2}\S/.test(line)) {
+      const id = line.match(/^ {2}(['"]?)([\w-]+)\1:\s*(#.*)?$/)
+      current = id ? { id: id[2], name: undefined, reasons: [] } : null
+      if (current) jobs.push(current)
+      else unreadable = true
+      continue
+    }
+    if (!current) continue
+    const name = line.match(/^ {4}name:\s*(?:"([^"]*)"|'([^']*)'|([^\s#'"&*|>!][^\n]*?))\s*(?:\s#.*)?$/)
+    if (name) current.name = name[1] ?? name[2] ?? name[3]
+    else if (/^ {4}['"]?name['"]?\s*:/.test(line)) current.reasons.push('a name it cannot read')
+    if (/^ {4}uses:/.test(line)) current.reasons.push('a reusable workflow (uses:)')
+    if (/^ {4}strategy:/.test(line)) current.reasons.push('a strategy: matrix, which appends " (<values>)" to the check name')
   }
-  return jobs.map(({ id, name, reasons, strategy }) => {
-    if (name?.includes('${{')) reasons.push('a name built from an expression')
-    if (name === undefined && strategy) reasons.push('a matrix job without a name')
-    return { id, context: name ?? id, unresolved: [...new Set(reasons)].join(', ') }
-  })
+  const declared = /^jobs:/m.test(workflow)
+  return {
+    unreadable: unreadable || (declared && !jobs.length),
+    jobs: jobs.map(({ id, name, reasons }) => {
+      if (name?.includes('${{')) reasons.push('a name built from an expression')
+      return { id, context: name ?? id, unresolved: [...new Set(reasons)].join(', ') }
+    }),
+  }
 }
 
 function requiredContexts(rules) {
@@ -101,22 +116,21 @@ function requiredContexts(rules) {
 // `workflows` is `[{ file, text }]`. Returns `[{ check, reason }]` for each required
 // check that no job can produce on a pull request: the job must be resolved and its
 // workflow must have a `pull_request` or `pull_request_target` trigger. Throws on a
-// payload or workflow that cannot be read or that requires nothing, so a bad input
-// never passes.
+// payload that cannot be read or that requires nothing, so a bad input never passes.
 export function missingRequiredChecks(rules, workflows) {
   const required = requiredContexts(rules)
   const parsed = workflows.map(({ file, text }) => {
-    const jobs = parseJobs(text)
-    if (/^jobs:/m.test(text) && !jobs.length) throw new Error(`${file} declares jobs but none were parsed`)
+    const { jobs, unreadable } = parseJobs(text)
     const events = workflowEvents(text)
-    return { file, jobs, events, pullRequest: pullRequestEvents.some((event) => events?.has(event)) }
+    return { file, jobs, unreadable, events, pullRequest: pullRequestEvents.some((event) => events?.has(event)) }
   })
+  const unreadableFiles = parsed.filter(({ unreadable }) => unreadable).map(({ file }) => file)
   return required.flatMap((check) => {
     const reasons = []
     for (const { file, jobs, events, pullRequest } of parsed) {
       for (const job of jobs) {
         const matches = job.unresolved
-          ? check === job.id || check.startsWith(`${job.id} (`) || check.startsWith(`${job.id} / `)
+          ? [job.id, job.context].some((name) => check === name || check.startsWith(`${name} (`) || check.startsWith(`${name} / `))
           : job.context === check
         if (!matches) continue
         if (!events) reasons.push(`its job "${job.id}" is in ${file}, whose \`on:\` could not be read`)
@@ -125,7 +139,9 @@ export function missingRequiredChecks(rules, workflows) {
         else return []
       }
     }
-    return [{ check, reason: reasons.length ? reasons.join('; ') : 'no job produces it' }]
+    if (!reasons.length) reasons.push('no job produces it')
+    if (unreadableFiles.length) reasons.push(`these workflow files could not be fully read and might hold it: ${unreadableFiles.join(', ')}`)
+    return [{ check, reason: reasons.join('; ') }]
   })
 }
 
