@@ -135,7 +135,7 @@ pnpm ops:test
 ```
 
 The commands execute Python from `ingestion/`, so `../.local` denotes the repo's
-local artifact directory. Audit receipts allow interrupted runs to resume.
+local artifact directory.
 The completed run's reports, receipts, payload and check logs are retained in
 the ignored `.cache/b2/notice-page-audit-20261101/` directory. Stored extraction
 paths were updated and every retained file checked after moving the artifacts.
@@ -296,4 +296,4 @@ review reporting no P0/P1; no new independent review was run for this fix round.
 
 Reports and checksum-keyed receipts are under the ignored
 `.cache/b2/notice-page-fix-20261108/{debian,ubuntu}/` directories. Both source
-scan and measurement receipts are atomically written for resume.
+scan and measurement receipts were atomically written for resume.
