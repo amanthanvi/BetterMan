@@ -179,6 +179,7 @@ jobs:
           path: .perf-results/measurements.json
           if-no-files-found: ignore
 
+
   e2e:
     runs-on: ubuntu-latest
     # Covers a 15-minute prefetch plus the installer's retries (about 12 minutes).
