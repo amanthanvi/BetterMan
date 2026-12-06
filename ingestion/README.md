@@ -76,6 +76,8 @@ billing guarantee. See [the B1 scale boundaries](../docs/roadmap/b1-scale-eviden
 uv run python -m pytest tests/test_golden.py --update-golden
 ```
 
+Refresh with this focused command, then run `pnpm ingest:test`: in a full-suite `--update-golden` run, other tests can check the goldens before they are rewritten.
+
 The Next.js tests (`components/doc/DocRenderer.golden.test.tsx` and others) read `tests/fixtures/golden/` directly, so there is no second copy to sync.
 
 `definition-leading-text.1` covers inline content before paragraphs and nested
