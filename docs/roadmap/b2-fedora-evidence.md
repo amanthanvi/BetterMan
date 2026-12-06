@@ -1,9 +1,11 @@
 # B2 Fedora archive extraction
 
 Fedora family of #394. Full extraction is gated off by default, and production
-promotion still requires owner sign-off. B2 uses ingest contract **v8**, shared
-by all four families; the client preflight rejects v7 and v9 servers even with
-matching capabilities, and server promotion headers require exact v8 too.
+promotion still requires owner sign-off. B2 introduced ingest contract v8 for all
+four families. The client preflight and server promotion headers require an exact
+contract match; the current version is in `convex/ingestContract.ts` and
+`ingestion/ingestion/convex_client.py`. The measurement history is in git history
+at 19d20ea1, docs/roadmap/b2-fedora-evidence.md.
 
 ## Immutable inputs and extraction
 
@@ -21,7 +23,7 @@ explicitly chooses bundler 4.0.3-32.fc44, power_assert 3.0.1-32.fc44 and rake
 order never elects a version. All selected version/filename/digest tuples remain
 in the manifest. English public and OpenJDK manual roots select **9,970 packages,
 16,876,398,372 archive bytes**; the largest selected RPM is **548,552,750 bytes**.
-Runtime/include/license dependencies are additional; plan a 25% transfer allowance.
+Runtime/include/license dependencies are additional.
 
 Libarchive (`bsdtar`, `libarchive-tools` on the CI runner) converts each verified
 RPM payload to a tar stream. The shared store writes only hashed documentation
@@ -48,8 +50,8 @@ never reuse Debian's or Ubuntu's hold.
 
 ## Complete notices at scale
 
-The broader sample exposed OpenBao's **4,526,667-byte** notice, which cannot fit
-in a Convex document. `/ingest/licenses` stores notices over 512 KiB as complete
+A notice can exceed a Convex document: OpenBao's is **4,526,667 bytes**.
+`/ingest/licenses` stores notices over 512 KiB as complete
 JSON files and keeps a small release-owned row. Small notices retain their old
 shape. Declaration counts and replay counts still count one logical notice;
 failed/replayed uploads clean up unlinked files. Release pruning deletes its
@@ -65,10 +67,10 @@ creation. The full staging run must confirm that ceiling for the whole corpus.
 
 Not every Fedora package ships a standalone license copy. Same-source RPM
 siblings are searched, including RPM license roots and named notices in doc/lib
-roots. The broader sample verifies **172 notices**; **31** used package names lack
-standalone text and remain declared with `hasLicenseText: false`. Their expressions
-and source RPMs remain provenance in the manifest, not fabricated notice text.
-The machine-readable report lists every missing-text package. Existing URL grammar
+roots. A package with no reachable license file gets the pinned SPDX List text for
+its declared identifiers or a labelled "No license text is available" record; its
+expression and source RPM remain provenance in the manifest, never presented as
+notice text. Existing URL grammar
 also cannot represent Bash's `.` and `:` builtin manual names; those two sources
 are explicitly reported separately from resolvable-source failures.
 
@@ -85,8 +87,7 @@ persisted **`fedora-rpm-extraction`** releases in the transaction, even if a
 sibling family's authorization is true. Direct HTTP activation forces those
 permissions off. Index tiers are mandatory even with owner authorization; CAS
 and inspected release IDs remain enforced. Promotion-only recovery reports only
-an exact matching distro/release hold as a skip. There are 15 dispatch inputs,
-below GitHub's 25-input limit. No switches were enabled by this implementation.
+an exact matching distro/release hold as a skip.
 
 Staging storage measurement spend is approved (estimated $1.5-2/month per retained
 full release). Production promotion still requires owner sign-off.

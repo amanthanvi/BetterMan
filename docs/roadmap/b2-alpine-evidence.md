@@ -2,6 +2,8 @@
 
 Alpine family of #394. The shipped extractor reads Alpine's native APK format and
 is gated off by default. Production promotion still requires owner sign-off.
+The measurement history is in git history at 19d20ea1,
+docs/roadmap/b2-alpine-evidence.md.
 
 ## Pinned indexes and APK's native integrity chain
 
@@ -81,7 +83,10 @@ Refresh procedure (an explicit reviewed change, never runtime recovery):
    keeping command ownership, the 2% parse gate, the 8 MiB page gate, complete
    license preflight and serialization. It saves `release.json` (including the
    complete release manifest), `report.json` and `alpine-package-sha256.json`.
-   No Convex client is constructed; no upload or activation happens.
+   No Convex client is constructed; no upload or activation happens. Expect four
+   known parse failures, all inside the 2% gate: `salt(7)` in `salt-doc` and in
+   `salt-lts-doc` and `txr(1)` in `txr-doc` exceed the 8 MiB stored-page guard, and
+   `got(1)` hits host mandoc's `tag_put` assertion.
 4. Check the export's `releaseSha256`, every acquired package's native proof and
    exact filename, then commit the **complete** exported `packageSha256` map into
    the lock. Replay from a fresh workspace with that final lock, reusing only
@@ -95,7 +100,7 @@ archive and the reviewed refresh required; neither an updated mutable index nor
 new package bytes can enter ingestion automatically. Long-term reproducibility
 would require an owner-approved immutable mirror retaining the **verified full
 acquired set** (including notice/include dependencies), with its storage and
-retention policy reviewed separately. This PR does not introduce that service.
+retention policy reviewed separately.
 
 ## Selection and command attribution
 
@@ -130,8 +135,7 @@ Promotion independently requires `alpine_full_promote: true` or
 `BETTERMAN_ALPINE_FULL_PROMOTE=1`, plus `promote`. Both prod-pointer writers hold
 persisted **`alpine-apk-extraction`** transactionally. Other families' authorizations
 cannot lift it; direct HTTP activation forces it off. Mandatory index tiers and
-inspected-ID CAS remain in force. There are **19 workflow inputs**, below the
-25-input ceiling. No gate was enabled by implementation.
+inspected-ID CAS remain in force.
 
 Staging storage measurement spend is approved (estimated $1.5-2/month per retained
 release). Production promotion is still a separate owner decision.

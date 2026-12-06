@@ -3,11 +3,11 @@
 The limits B1 removed for full-corpus ingestion and how each is bounded now. They
 were exercised against an isolated local Convex deployment with a synthetic
 20,000-page corpus (`pnpm ingest:scale`); the measurements are in git history at
-19d20ea1 and are not a Debian throughput or billing guarantee.
+19d20ea1, docs/roadmap/b1-scale-evidence.md, and are not a Debian throughput or billing guarantee.
 
 ## Implemented boundaries
 
-| Blocker | PR 1 implementation and evidence |
+| Blocker | Implementation |
 | --- | --- |
 | >1 MiB release manifest / large per-query reads | Stored JSON file plus `releaseManifests`; only counts, digests and lifecycle state on `datasetReleases`. Optional cursor migration detaches existing inline manifests. A >2 MiB/20k-entry unit fixture preserves provenance and reclaims duplicate replay files. |
 | 8,192-element license array / 16k transaction writes | Creation commits at most 200-package batch digests, then uploads each separately. Missing, changed, duplicate, and replayed batches are checked. A 17,300-package declaration checks bounded digest fanout under 256 writes; actual 200/200/1-row uploads run under a 202-write limit. The local backend experiment uploads all 17,300 package declarations and notices. License listing paginates and pins one active release; Next caches bounded package pages and joins them for filtering; large provenance stays a separate JSON link. Above 5k packages the initial DOM renders 200 rows and offers more. |
@@ -18,4 +18,4 @@ were exercised against an isolated local Convex deployment with a synthetic
 | In-memory parsing | Temporary SQLite spool (8 MiB cache), lightweight route/package references, bounded parse futures, one-page link-resolution pass, disk-backed notices and two-pass license validation. A >128 MiB-body regression holds tracked Python peak below 12 MiB. |
 | 300-second activation wait | Short polls with a startup-validated 45-minute cap further bounded by remaining CI job time, server-owned cursor and 500-link batches. New `ingest:activate` resumes the same release without parsing/uploading; tests cover >300 seconds, canceled jobs, immutable seals, failed/excess declarations, and a three-failure stop/re-arm at the same cursor. |
 | 200-document prune transactions | Start at 1,000, maximum 2,000, ten shrinking attempts down to five. Existing durable pruning fence, active/rollback protection, and orphan-file separation retained. New declaration/manifest/shard rows are removed too. >16k-child restart and manifest-file cleanup regression. |
-| Contract/deployment ordering | TypeScript/Python contract version 2 and required function list agree; old/missing contracts still fail before writes. No shared deploy or migration run. |
+| Contract/deployment ordering | TypeScript and Python contract versions and the required function list agree; old/missing contracts still fail before writes. |

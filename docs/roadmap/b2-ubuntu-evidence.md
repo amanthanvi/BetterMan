@@ -1,10 +1,11 @@
 # B2 Ubuntu archive extraction
 
-Ubuntu family of #394. Full extraction is gated off by default. B2 uses ingest
-contract **v8**, shared by all four distro families, with exact-version preflight
-checks: both a v7 server and a v9 server are rejected even when they advertise all
-required fields, and promotion headers are fenced to v8 too. Acquisition
-capabilities remain an additional preflight requirement.
+Ubuntu family of #394. Full extraction is gated off by default. B2 introduced
+ingest contract v8 for all four distro families. Preflight and promotion headers
+require an exact contract match, with acquisition capabilities as an additional
+requirement; the current version is in `convex/ingestContract.ts` and
+`ingestion/ingestion/convex_client.py`. The measurement history is in git history
+at 19d20ea1, docs/roadmap/b2-ubuntu-evidence.md.
 
 ## Inputs and safety
 
@@ -33,6 +34,8 @@ client/server/documentation manuals; Groovy's first literal loop, Scala's
 literal slaves, IcedTea's tool loop and librarian-puppet's literal registration
 cover the remaining allowed paths. Unregistered Groovy pages stay excluded.
 The corresponding script fixtures are under `ingestion/tests/fixtures/ubuntu/`.
+Verbatim postinst fixtures are stored as deterministic gzip to preserve upstream
+trailing whitespace and script hashes while satisfying the PR whitespace guard.
 Kerberos's kadmin.local(8) includes the generic kadmin(1) path; the pinned
 krb5-user archive owns kadmin.mit(1), so an exact alias repair resolves it.
 OpenSSL's pinned archive has a stale `../libssl3/copyright` link; an exact
@@ -52,8 +55,7 @@ remain explicit providers. Debian's existing election is unchanged.
 All controls default off. `--ubuntu-full` selects native full extraction;
 otherwise curated Docker ingestion remains the default. Full imports refuse prod.
 Cron requires `BETTERMAN_UBUNTU_FULL=1`; manual dispatch requires `ubuntu_full:
-true`, independently of the cron variable. The workflow has room for separate
-family switches under GitHub's 25-input ceiling.
+true`, independently of the cron variable.
 
 Promotion requires `ubuntu_full_promote: true` or
 `BETTERMAN_UBUNTU_FULL_PROMOTE=1`, plus ordinary `promote` authorization. Both
@@ -67,7 +69,6 @@ recovery verifies the staging ID and reports an exact matching hold as a skip.
 Staging storage measurement is approved (estimated **$1.5-2/month per retained
 release**); production promotion still needs owner sign-off.
 
-Review follow-up: promotion omits `allowFullUbuntu` unless the exact-v8 backend
-advertises `ubuntu-deb-extraction`. An explicit full-Ubuntu authorization without
-that capability fails before source reads or writes, including sibling promotions.
-Workflow regressions exercise both advertised states for Ubuntu and Arch.
+Promotion omits `allowFullUbuntu` unless the backend advertises
+`ubuntu-deb-extraction`. An explicit full-Ubuntu authorization without that
+capability fails before source reads or writes, including sibling promotions.

@@ -15,9 +15,12 @@ that checks them follow.
 
 ### Why psql was missing
 
-The shared MAN_PATH filter excluded this root at catalog selection, extraction,
-and source enumeration. The static alternatives reader also cannot interpret
-this sourced `dpkg`/`sed` helper. The fix retains the actual versioned English
+The shared MAN_PATH filter excluded the versioned root
+`usr/share/postgresql/17/man/` (in `postgresql-client-17`) at catalog selection,
+extraction, and source enumeration. The static alternatives reader also cannot
+interpret the sourced `dpkg`/`sed` helper
+`/usr/share/postgresql-common/maintscripts-functions` (`_link_manpages`, in
+`postgresql-client-common`). The fix retains the actual versioned English
 manuals under their existing basenames, gated by per-package registration
 allowlists bound to the pinned archive hashes. This restores
 psql, pg_dump, pg_restore, createdb and the rest without inventing shell evaluation.
@@ -43,7 +46,9 @@ acquires every curated command's candidate owners and supported private roots,
 replays the real parser/aliases and exact publish gate, and verifies provider
 copyrights. The updated audit acquired 65 packages including dependencies and verified
 53 provider notices through the publish encoding/size check, with **zero parse
-failures and zero unresolved sources**.
+failures** and no unresolved source on a curated command route. The replay
+still reports seven unrelated `unresolvedSources` (listed in
+[b1-debian-nc-owner.md](b1-debian-nc-owner.md#reproduction)).
 This is a full catalog/curated-command audit, not a full 17,323-archive replay.
 
 **28 commands present:** groff, bash, ls, mount, find, grep, sed, gawk, curl,
@@ -89,8 +94,8 @@ section is preferred before suffixes, so `ls(1plan9)` cannot shadow the ownershi
 check for `ls(1)`. 9base's ls/grep/sed and make-guile's make fail wrong-owner
 regressions. Providers count only for virtual names: make-guile's
 `Provides: make` does not stand in for the real make package. The full curated/private/public-competitor audit verifies **53
-notices**, with **zero parse failures or unresolved sources** and no new command
-exclusions.
+notices**, with **zero parse failures**, no unresolved source on a curated
+command route and no new command exclusions.
 
 ### Archive acquisition
 
@@ -143,7 +148,7 @@ check; other distros continue. Empty switches are silently off; non-empty values
 other than exactly `1` warn. The owner can subsequently set
 `BETTERMAN_DEBIAN_FULL_PROMOTE=1` to authorize recurring promotion. The ops tests
 pin cron/dispatch × import on/off, independent controls, promotion hold/release
-and download-only isolation. No switch was enabled during this work.
+and download-only isolation.
 
 ## Immutable inputs
 
@@ -195,7 +200,8 @@ Lowercase `/man/ftp/1` follows the tnftp alias. `/man/FTP/1` selects the
 exact-case GNUstep real provider; `/man/ftp/1?pkg=ftp.app` also retains access.
 HTML, API, text and OG handlers preserve request case. Case-specific lookups
 use the existing provider index with a bounded 100-candidate prefix read;
-canonical lowercase page views retain their previous reads and cost. 
+canonical lowercase page views retain their previous reads and cost. The full
+Contents audit finds at most four owner/path combinations per collided route.
 
 G++ and vim-tiny own no manual files in the pinned Contents indexes. The full
 pipeline explicitly acquires their control scripts alongside the curated pass,
@@ -264,4 +270,4 @@ by the owner. An always-save step can preserve partial successes when that key
 has not yet been saved; it cannot update an existing immutable entry.
 An abrupt VM loss can prevent saving; this does not claim all 18+ GB survive a
 new runner. The download-only dispatch has no production environment or secrets,
-suppresses regular ingest/promote and was not run.
+suppresses regular ingest/promote.

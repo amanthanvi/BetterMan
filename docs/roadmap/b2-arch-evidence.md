@@ -1,8 +1,10 @@
 # B2 Arch archive extraction
 
 Arch family of #394. Full extraction is gated off by default, and production
-promotion still requires owner sign-off. B2 uses exact ingest contract v8
-across all four families.
+promotion still requires owner sign-off. B2 introduced ingest contract v8 for
+all four families; the current version is in `convex/ingestContract.ts` and
+`ingestion/ingestion/convex_client.py`. The measurement history is in git
+history at 19d20ea1, docs/roadmap/b2-arch-evidence.md.
 
 ## Pinned inputs and verification
 
@@ -35,6 +37,10 @@ must belong to the pinned Arch dependency/provider graph after the actual electi
 All **28** representative command owners pass; unrelated providers remain separate.
 Popularity provenance explicitly labels the pinned Debian exact-name proxy.
 
+The two `sourceTargets` entries in `ingestion/data/arch-20261001.json` repair
+four upstream `texlive-doc` Memoize `.so` stubs whose paths carry an erroneous
+`man1/doc/` component; arbitrary nested includes remain rejected.
+
 ## Oversized packages and disk
 
 Four selected archives exceed Debian's 1 GiB budget: CUDA **2.612 GB**, Intel
@@ -56,9 +62,9 @@ only a few manuals survive.
 Arch package-base siblings supply notices when appropriate. Declared SPDX texts
 can be read from the verified `licenses` archive, never the host filesystem.
 The curated sample verifies **29 notices**; grep/make/procps-ng's legacy GPL/GPL3
-labels have no matching standalone SPDX text in that pinned package, so those
-three are explicitly declared with `hasLicenseText: false`. No expression is
-presented as notice text. The family reuses Fedora's complete stored-notice path
+labels have no matching standalone SPDX text in that pinned package, so their
+records fall back to the pinned SPDX License List text or a labelled "No license
+text is available" record. No expression is presented as notice text. The family reuses Fedora's complete stored-notice path
 and 7 MiB encoded notice ceiling, checked before creating a release.
 
 All controls default off: `--arch-full`, cron `BETTERMAN_ARCH_FULL=1`, or manual
@@ -68,7 +74,7 @@ Promotion independently requires `arch_full_promote: true` or
 `BETTERMAN_ARCH_FULL_PROMOTE=1`, plus `promote`. Both prod-pointer writers hold
 persisted **`arch-pkg-extraction`** in the pointer transaction. Sibling authorization
 cannot lift it; HTTP activation always forces it off. Index tiers and inspected-ID
-CAS remain mandatory. The workflow now has **17** inputs, below GitHub's limit.
+CAS remain mandatory.
 
 Staging measurement spend is approved (estimated $1.5-2/month per retained full
 release). Production approval is a separate owner decision.

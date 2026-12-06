@@ -24,7 +24,9 @@ directory and cross-package links within the existing documentation roots keep
 their earlier behavior. Dangling notice-file links within those roots are also
 recorded after resolution (Fedora and Arch; Alpine has no file index and still
 fails closed); top-level directory aliases keep their existing fallback rules.
-Debian and Ubuntu copyright checks remain strict.
+The Arch audit of those links is in git history at 19d20ea1,
+docs/roadmap/b2-arch-missing-notice-evidence.md. Debian and Ubuntu copyright
+checks remain strict.
 
 A linked notice that resolves to empty or whitespace-only text records the original
 link and resolved target as a gap, then falls back to other notices or the
@@ -76,3 +78,7 @@ under `--max-old-space-size=64` used 66,330,730 bytes of heap plus ArrayBuffers
 MiB. That replay is not a Convex backend reproduction. Serving the page needs a
 separate change to the action's allocation or streaming path, or evidence from the
 real backend, before the guard is raised.
+
+The full Alpine import also exceeds the guard: `salt(7)` in `salt-doc` and in
+`salt-lts-doc`, and `txr(1)` in `txr-doc`. Those three, plus host mandoc's
+`tag_put` assertion on `got(1)`, are known parse failures inside the 2% gate.

@@ -45,6 +45,27 @@ the translated roots, with the same integrity guarantees:
 - The same 2% parse gate, copyright notice for every published package, and
   declared counts verified before activation.
 
+The translation CLI has no no-upload flag. The closest complete parser
+measurement calls `TranslationWorkspace.acquire()` and `parse_translation()` and
+never constructs `ConvexIngestClient`. It does not exercise release declaration,
+license collection, upload serialization, server acceptance or activation.
+Run it from `ingestion/` with `uv run python`, keeping the multiprocessing main
+guard:
+
+```python
+from pathlib import Path
+from ingestion.debian_translations import TranslationWorkspace, parse_translation
+from ingestion.ingest_runner import _PageSpool
+
+if __name__ == '__main__':
+    w = TranslationWorkspace(Path('/tmp/bm510-rehearsal'), locales=['ro', 'pl'])
+    w.acquire()
+    for lang in w.locales:
+        with _PageSpool(Path(f'/tmp/rehearsal-{lang}.sqlite3')) as spool:
+            aliases, failures, versions = parse_translation(w, lang, spool, workers=4)
+            print(lang, len(spool), len(aliases), failures, w.missing)
+```
+
 The roots are exactly `de fr es pt_BR ja ru ro pl`. Encoded duplicates
 (`fr.UTF-8`, `fr.ISO8859-1`, `de.UTF-8`, `ja.UTF-8`) hold 2–10 pages and are
 not read. Within a language, the most-installed package (popcon) owns a route,
@@ -59,6 +80,14 @@ their flag-shaped terms as before; the options heading also accepts the
 translated titles.
 
 ## Gates
+
+A catalog still marked `needs-review` holds its translated manuals back. The
+catalog's `meta.ts` is the status source for both the TypeScript gate
+(`nextjs/lib/i18n/gate.ts`) and `scripts/translation-workflow.py`, and a missing
+or ambiguous status fails closed. Schedules and `locale=all` skip held catalogs;
+an explicit single-locale dispatch may stage a held language, but both planning
+and promotion reject a held catalog. Held content URLs answer with a private `308`
+to the bare URL unless `BM_I18N_PREVIEW` names the locale.
 
 Off by default, mirroring the full-Debian switches:
 
@@ -214,40 +243,14 @@ the drift note are documented above.
 
 ## B3.1 go-live (#510)
 
-Romanian (`ro`, `usr/share/man/ro/`) and Polish (`pl`, `usr/share/man/pl/`)
-are supported by ingestion and complete, reviewed UI catalogs. The owner signed
-off on both catalogs, the measured staging costs and promotion on 2026-11-10.
-This PR makes both languages public; promotion follows merge. No production
-promotion or deployment was performed as part of this change.
-The local rehearsal evidence is in git history at 19d20ea1, docs/roadmap/b31-ro-pl-evidence.md.
+Romanian (`ro`, `usr/share/man/ro/`) and Polish (`pl`, `usr/share/man/pl/`) are
+supported by ingestion and have complete, reviewed UI catalogs, so all eight
+translated languages are public. Their rehearsal, measured staging releases and
+rollout notes are in git history at 19d20ea1, docs/roadmap/b3-translations.md and
+docs/roadmap/b31-ro-pl-evidence.md.
 
-Contract v10 extends the validated locale set; it changes no stored fields,
-public query arguments, return shapes or function names. Convex imports `LANGS`
-through `_locales.ts`, so the backend **must deploy v10 before the next ingest**.
-Deploy backend and v10 ingestion together: the v10 client refuses v9 before
-acquisition/writes, and v10 servers reject v9 release-contract POSTs. Pause older
-ingestion jobs during this rollout. The previous frontend remains compatible:
-its public queries, English defaults and six reviewed catalogs still work against
-the expanded backend; `convex:test` exercises existing callers without new
-arguments. This is source/local-test evidence, not a cloud compatibility probe.
-No deployment or workflow dispatch is part of step 1.
-
-### Measured staging releases (2026-11-10)
-
-Measured with `maintenance:measureReleaseBatch`, using B1's method: 10x logical
-JSON at $0.20/GB-month plus files at $0.03/GB-month, per retained release before
-included usage, excluding search, I/O, functions and backups. Both releases had
-**0 hard failures**. These are measured storage estimates, not invoices.
-
-| Language | Pages | Aliases | Docs | JSON | Files | Estimated monthly storage |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ro | 1,998 | 983 | 33,419 | 15.24 MB | 35.48 MB | about $0.032/month |
-| pl | 1,104 | 747 | 20,902 | 9.78 MB | 26.24 MB | about $0.020/month |
-
-Signed-off release IDs for promotion after merge:
-
-- ro: `2026-11-10T11:26:03Z+debian-ro+a662ce5fe254952f3aece17e7d64026f927b39e1+mandoc:host`
-- pl: `2026-11-10T11:36:18Z+debian-pl+a662ce5fe254952f3aece17e7d64026f927b39e1+mandoc:host`
-
-The original 9,552 translated pages plus 1,998 Romanian and 1,104 Polish pages
-make 12,654 (about 12,600) after promotion, across eight translated languages.
+Rollout rule: the backend must deploy before the next ingest, and backend and
+ingestion deploy together, because the client refuses an older server's contract
+before acquisition or writes (see `convex/ingestContract.ts`). Pause older
+ingestion jobs during such a rollout; the previous frontend stays compatible
+with a backend that only extends the validated locale set.

@@ -81,3 +81,8 @@ pnpm ingest:debian-benchmark --workdir ../.cache/debian/nc-owner-audit --package
 The workdir is relative to ingestion/. The command audit replaces the sample
 selection with catalog-derived candidates and never creates a Convex client.
 All archive bytes still bind to the pinned Release/Packages checksums.
+
+The replay reports seven expected, unrelated `unresolvedSources`: the four
+`emacs-{gtk,lucid,nox,pgtk}(1)` stubs refer to unavailable `emacs(1)`, and
+`lighttpd-{enable,disable}-mod(8)` plus `lighty-disable-mod(8)` refer to
+unavailable `lighty-enable-mod(8)`. None is a curated command route.
