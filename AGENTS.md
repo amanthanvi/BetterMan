@@ -26,6 +26,7 @@ Judgment calls CI cannot catch:
 | --- | --- |
 | Visual grammar (square corners; no enclosing borders/raised fills/shadows outside allowlisted overlays; tint only in BetterMan-voice; token colours; red never a fill; BM Text only) | `pnpm next:grammar` (`nextjs/scripts/check-visual-grammar.mjs`) |
 | Public Convex functions must not accept a caller-chosen dataset stage | `node scripts/check-convex-public-api.mjs` |
+| The `vercel` CLI stays out of the production dependency closure | `node scripts/check-vercel-prod-closure.mjs`, `scripts/check-vercel-prod-closure.test.mjs` |
 | Constants kept in both Python and Convex (generated contract version, option-row cap); generated-layer batch sizes come from the contract, not copies | `node scripts/check-keep-aligned.mjs`, `test_store_batch_sizes_follow_contract_limits` |
 | PR whitespace, test-config mixed with application code, Proof head SHA, perf-budget acknowledgement | `docs/agents/pr-guards.md` workflows |
 | Ingestion must match the deployed Convex ingest contract before writes | `GET /ingest/contract` → `ConvexContractError` |

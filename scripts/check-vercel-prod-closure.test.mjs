@@ -1,121 +1,115 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
-import { check, importerManifestPath, parseLock, snapshotKey } from './check-vercel-prod-closure.mjs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { check, runPnpm, vercelPaths } from './check-vercel-prod-closure.mjs'
 
-// A minimal v9 lockfile: importer `.` with `deps` as production dependencies and
-// vercel as a dev dependency, plus the given snapshot entries.
-const lock = (deps, snapshots, { version = "'9.0'", extra = '' } = {}) =>
-  `lockfileVersion: ${version}\n\nimporters:\n\n  .:\n    dependencies:\n${deps}\n    devDependencies:\n      vercel:\n        specifier: 1.0.0\n        version: 1.0.0\n${extra}\nsnapshots:\n\n${snapshots}\n  vercel@1.0.0: {}\n`
-const dep = (name, version = '1.0.0') => `      ${name}:\n        specifier: ^1.0.0\n        version: ${version}\n`
-const snap = (key, edges = {}, field = 'dependencies') =>
-  `  ${key}:\n${Object.keys(edges).length ? `    ${field}:\n${Object.entries(edges).map(([n, v]) => `      ${n}: ${v}\n`).join('')}` : ''}`.replace(/:\n$/, ': {}\n')
-const clean = { 'package.json': { devDependencies: { vercel: '1.0.0' } } }
+const ok = (value) => ({ code: 0, stdout: typeof value === 'string' ? value : JSON.stringify(value) })
+const found = (field = 'devDependencies', via = []) => [{ name: 'vercel', dependents: [via.reduceRight((inner, name) => ({ name, dependents: [inner] }), { name: 'root', depField: field })] }]
 
-test('passes when vercel is only a dev dependency', () => {
-  assert.deepEqual(check({ manifests: clean, lock: lock(dep('a'), `${snap('a@1.0.0', { b: '1.0.0' })}\n  b@1.0.0: {}\n`) }), [])
-})
-test('fails when vercel is moved into dependencies', () => {
-  const manifests = { 'package.json': { dependencies: { vercel: '1.0.0' } } }
-  assert.match(check({ manifests, lock: lock(dep('vercel'), '') })[0], /lists vercel in dependencies/)
-})
-test('fails when a production dependency pulls vercel in transitively', () => {
-  const snapshots = `${snap('a@1.0.0', { b: '1.0.0' }, 'optionalDependencies')}\n${snap('b@1.0.0', { vercel: '1.0.0' })}`
-  assert.match(check({ manifests: clean, lock: lock(dep('a'), snapshots) })[0], /a@1\.0\.0 > b@1\.0\.0 > vercel@1\.0\.0/)
-})
+// Decision logic with injected pnpm output: [frozen install, control query, production query].
+const decide = (...answers) => {
+  const calls = []
+  const run = async (args) => { calls.push(args); return answers[calls.length - 1] ?? ok([]) }
+  return check(run).then((errors) => ({ errors, calls }))
+}
 
-// Finding 1: aliased packages.
-test('snapshotKey keeps scoped names, peer suffixes and aliases apart', () => {
-  assert.equal(snapshotKey('a', '1.0.0'), 'a@1.0.0')
-  assert.equal(snapshotKey('a', "'1.0.0(peer@2.0.0)'"), 'a@1.0.0(peer@2.0.0)')
-  assert.equal(snapshotKey('@s/a', '1.0.0(@p/q@2.0.0)'), '@s/a@1.0.0(@p/q@2.0.0)')
-  assert.equal(snapshotKey('alias', 'real@1.0.0'), 'real@1.0.0')
-  assert.equal(snapshotKey('alias', '@s/real@1.0.0(peer@2.0.0)'), '@s/real@1.0.0(peer@2.0.0)')
-  assert.equal(snapshotKey('local', 'link:../local'), null)
+test('passes when only the positive control finds vercel', async () => {
+  const { errors, calls } = await decide(ok(''), ok(found()), ok([]))
+  assert.deepEqual(errors, [])
+  assert.deepEqual(calls.map((c) => c[0]), ['install', 'why', 'why'])
+  assert.ok(calls[2].includes('--prod') && !calls[1].includes('--prod'))
 })
-test('fails when a manifest aliases vercel under another name', () => {
-  const manifests = { 'package.json': { dependencies: { 'my-cli': 'npm:vercel@1.0.0' } } }
-  const errors = check({ manifests, lock: lock(dep('my-cli', 'vercel@1.0.0'), '') })
-  assert.match(errors[0], /lists vercel in dependencies as my-cli \(npm:vercel@1\.0\.0\)/)
-  assert.match(errors[1], /production closure: vercel@1\.0\.0/)
+test('reports each path when the production query finds vercel', async () => {
+  const { errors } = await decide(ok(''), ok(found()), ok(found('dependencies', ['mid', 'a'])))
+  assert.deepEqual(errors, ['vercel is in the production closure: root (dependencies) > a > mid > vercel'])
 })
-test('fails when a transitive dependency reaches vercel through an alias', () => {
-  const snapshots = `${snap('a@1.0.0', { 'b-alias': 'b@1.0.0(peer@2.0.0)' })}\n${snap('b@1.0.0(peer@2.0.0)', { vercel: '1.0.0' })}\n  peer@2.0.0: {}\n`
-  assert.match(check({ manifests: clean, lock: lock(dep('a'), snapshots) })[0], /a@1\.0\.0 > b@1\.0\.0\(peer@2\.0\.0\) > vercel@1\.0\.0/)
+test('ignores entries that are not named vercel', async () => {
+  const { errors } = await decide(ok(''), ok(found()), ok([{ name: 'vercel-helper', dependents: [{ name: 'root', depField: 'dependencies' }] }]))
+  assert.deepEqual(errors, [])
 })
-test('fails when an aliased package is vercel itself', () => {
-  const snapshots = snap('a@1.0.0', { cli: 'vercel@1.0.0' })
-  assert.match(check({ manifests: clean, lock: lock(dep('a'), snapshots) })[0], /a@1\.0\.0 > vercel@1\.0\.0/)
+test('fails when the positive control finds nothing', async () => {
+  const { errors, calls } = await decide(ok(''), ok([]), ok([]))
+  assert.match(errors[0], /positive control failed.*finds no vercel/)
+  assert.equal(calls.length, 2)
 })
-
-// Finding 2: fail closed.
-test('fails on an empty lockfile instead of passing', () => {
-  const errors = check({ manifests: { 'package.json': {} }, lock: '' })
-  assert.match(errors.join('\n'), /lockfileVersion/)
-  assert.match(errors.join('\n'), /no importers/)
-  assert.match(errors.join('\n'), /no snapshots/)
+test('fails when the lockfile is out of date or unreadable', async () => {
+  const { errors, calls } = await decide({ code: 1, stdout: '' })
+  assert.match(errors[0], /not up to date.*code 1/)
+  assert.equal(calls.length, 1)
 })
-test('fails when the importers or snapshots section is missing', () => {
-  const noSnapshots = "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      a:\n        version: 1.0.0\n"
-  const noImporters = "lockfileVersion: '9.0'\n\nsnapshots:\n\n  a@1.0.0: {}\n"
-  assert.match(check({ manifests: { 'package.json': {} }, lock: noSnapshots }).join('\n'), /no snapshots/)
-  assert.match(check({ manifests: { 'package.json': {} }, lock: noImporters }).join('\n'), /no importers/)
+test('fails on non-zero exit, empty or unparseable output from either query', async () => {
+  for (const bad of [{ code: 1, stdout: '[]' }, ok(''), ok('not json'), ok('{"a":1}')]) {
+    assert.match((await decide(ok(''), bad, ok([]))).errors[0], /positive control failed/)
+    assert.match((await decide(ok(''), ok(found()), bad)).errors[0], /production query failed/)
+  }
 })
-test('fails and names the key when an edge or importer dependency does not resolve', () => {
-  const edge = check({ manifests: clean, lock: lock(dep('a'), snap('a@1.0.0', { gone: '9.9.9' })) })
-  assert.match(edge.join('\n'), /does not resolve to a snapshot: a@1\.0\.0 > gone > gone@9\.9\.9/)
-  const root = check({ manifests: clean, lock: lock(dep('missing'), '') })
-  assert.match(root.join('\n'), /does not resolve to a snapshot: importer \. > missing > missing@1\.0\.0/)
-})
-test('fails on a lockfile version the parser was not written for', () => {
-  const errors = check({ manifests: clean, lock: lock(dep('a'), snap('a@1.0.0'), { version: "'10.0'" }) })
-  assert.match(errors.join('\n'), /lockfileVersion "10\.0" is not one this check was written for/)
+test('vercelPaths rejects untrusted output', () => {
+  assert.throws(() => vercelPaths({ code: 2, stdout: '[]' }), /code 2/)
+  assert.throws(() => vercelPaths(ok('')), /not JSON/)
+  assert.throws(() => vercelPaths(ok('{}')), /not a list/)
 })
 
-// Finding 3: manifests come from the importers; peerDependencies count.
-test('fails when an importer has no manifest provided', () => {
-  const two = lock(dep('a'), snap('a@1.0.0'), { extra: '\n  nextjs:\n    dependencies:\n      a:\n        specifier: ^1.0.0\n        version: 1.0.0\n' })
-  assert.deepEqual(parseLock(two).importers, ['.', 'nextjs'])
-  assert.match(check({ manifests: clean, lock: two })[0], /nextjs\/package\.json is missing for importer nextjs/)
-  assert.deepEqual(check({ manifests: { ...clean, 'nextjs/package.json': {} }, lock: two }), [])
-  assert.equal(importerManifestPath('.'), 'package.json')
-  assert.equal(importerManifestPath('nextjs'), 'nextjs/package.json')
+// Real pnpm against scratch workspaces. `file:` packages resolve offline.
+const root = mkdtempSync(join(tmpdir(), 'vercel-closure-'))
+after(() => rmSync(root, { recursive: true, force: true }))
+const packageManager = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).packageManager
+const json = (file, value) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, JSON.stringify(value)) }
+let n = 0
+async function scratch({ root: rootPkg, a = {}, extraFake = {}, lockfile = true }) {
+  const dir = join(root, `w${n++}`)
+  writeFileSync((mkdirSync(dir), join(dir, 'pnpm-workspace.yaml')), 'packages:\n  - packages/*\n')
+  json(join(dir, 'package.json'), { name: 'root', version: '1.0.0', private: true, packageManager, ...rootPkg })
+  json(join(dir, 'packages/a/package.json'), { name: 'a', version: '1.0.0', ...a })
+  json(join(dir, 'fake/vercel/package.json'), { name: 'vercel', version: '1.0.0' })
+  json(join(dir, 'fake/mid/package.json'), { name: 'mid', version: '1.0.0', dependencies: { vercel: 'file:../vercel' } })
+  for (const [name, pkg] of Object.entries(extraFake)) json(join(dir, `fake/${name}/package.json`), pkg)
+  if (lockfile) assert.equal((await runPnpm(['install', '--lockfile-only', '--offline', '--ignore-scripts'], dir)).code, 0)
+  return dir
+}
+const run = (dir) => (args) => runPnpm(args, dir)
+const V = 'file:./fake/vercel', VA = 'file:../../fake/vercel'
+
+test('real pnpm: dev dependency only passes', async () => {
+  assert.deepEqual(await check(run(await scratch({ root: { devDependencies: { vercel: V } } }))), [])
 })
-test('fails when a manifest lists vercel in peerDependencies', () => {
-  const manifests = { 'package.json': { peerDependencies: { vercel: '*' } } }
-  assert.match(check({ manifests, lock: lock(dep('a'), snap('a@1.0.0')) })[0], /lists vercel in peerDependencies/)
+test('real pnpm: direct production dependency of the root fails', async () => {
+  const errors = await check(run(await scratch({ root: { dependencies: { vercel: V } } })))
+  assert.deepEqual(errors, ['vercel is in the production closure: root (dependencies) > vercel'])
+})
+test('real pnpm: production dependency of a second workspace package fails', async () => {
+  const errors = await check(run(await scratch({ root: { devDependencies: { vercel: V } }, a: { dependencies: { vercel: VA } } })))
+  assert.deepEqual(errors, ['vercel is in the production closure: a (dependencies) > vercel'])
+})
+test('real pnpm: transitive production dependency fails', async () => {
+  const errors = await check(run(await scratch({ root: { devDependencies: { vercel: V } }, a: { dependencies: { mid: 'file:../../fake/mid' } } })))
+  assert.deepEqual(errors, ['vercel is in the production closure: a (dependencies) > mid > vercel'])
+})
+test('real pnpm: optional dependency fails', async () => {
+  const errors = await check(run(await scratch({ root: { devDependencies: { vercel: V } }, a: { optionalDependencies: { vercel: VA } } })))
+  assert.deepEqual(errors, ['vercel is in the production closure: a (optionalDependencies) > vercel'])
+})
+test('real pnpm: names that only contain vercel pass', async () => {
+  const lookalikes = { 'vercel-helper': { name: 'vercel-helper', version: '1.0.0' }, analytics: { name: '@vercel/analytics', version: '1.0.0' }, edge: { name: '@sentry/vercel-edge', version: '1.0.0' } }
+  const dependencies = { 'vercel-helper': 'file:./fake/vercel-helper', '@vercel/analytics': 'file:./fake/analytics', '@sentry/vercel-edge': 'file:./fake/edge' }
+  const extraFake = { 'vercel-helper': lookalikes['vercel-helper'], analytics: lookalikes.analytics, edge: lookalikes.edge }
+  assert.deepEqual(await check(run(await scratch({ root: { dependencies, devDependencies: { vercel: V } }, extraFake }))), [])
+})
+test('real pnpm: a lockfile older than the manifests fails', async () => {
+  const dir = await scratch({ root: { devDependencies: { vercel: V } } })
+  json(join(dir, 'package.json'), { name: 'root', version: '1.0.0', private: true, packageManager, dependencies: { vercel: V } })
+  assert.match((await check(run(dir)))[0], /not up to date/)
+})
+test('real pnpm: a missing lockfile fails', async () => {
+  assert.match((await check(run(await scratch({ root: { devDependencies: { vercel: V } }, lockfile: false }))))[0], /not up to date|could not read/)
+})
+test('real pnpm: a workspace without vercel fails the positive control', async () => {
+  assert.match((await check(run(await scratch({ root: {} }))))[0], /positive control failed/)
 })
 
-// Finding 4: line endings, quoting, lookalike names.
-test('reads a lockfile with CRLF line endings', () => {
-  const crlf = (s) => s.replace(/\n/g, '\r\n')
-  assert.deepEqual(check({ manifests: clean, lock: crlf(lock(dep('a'), snap('a@1.0.0'))) }), [])
-  const hit = crlf(lock(dep('a'), snap('a@1.0.0', { vercel: '1.0.0' })))
-  assert.match(check({ manifests: clean, lock: hit })[0], /a@1\.0\.0 > vercel@1\.0\.0/)
-})
-test('reads double-quoted keys and values', () => {
-  const quoted = `lockfileVersion: "9.0"\n\nimporters:\n\n  ".":\n    dependencies:\n      "a":\n        specifier: "^1.0.0"\n        version: "1.0.0"\n\nsnapshots:\n\n  "a@1.0.0":\n    dependencies:\n      "vercel": "1.0.0"\n\n  "vercel@1.0.0": {}\n`
-  assert.match(check({ manifests: clean, lock: quoted })[0], /a@1\.0\.0 > vercel@1\.0\.0/)
-})
-test('ignores names that only contain vercel', () => {
-  const names = ['@vercel/analytics', 'vercel-helper', '@sentry/vercel-edge']
-  const manifests = { 'package.json': { dependencies: Object.fromEntries(names.map((n) => [n, '1.0.0'])), optionalDependencies: { 'my-vercel': 'npm:vercel-helper@1.0.0' } } }
-  const snapshots = names.map((n) => snap(`${n}@1.0.0`)).join('\n')
-  assert.deepEqual(check({ manifests, lock: lock(names.map((n) => dep(n)).join(''), snapshots) }), [])
-})
-
-// Finding 5: every manifest field is covered.
-test('fails when a manifest lists vercel in optionalDependencies', () => {
-  const manifests = { 'package.json': { optionalDependencies: { vercel: '1.0.0' } } }
-  assert.match(check({ manifests, lock: lock(dep('a'), snap('a@1.0.0')) })[0], /lists vercel in optionalDependencies/)
-})
-
-test('passes on the real repo and its lockfile has no unresolved edges', () => {
-  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
-  const text = read('pnpm-lock.yaml')
-  const parsed = parseLock(text)
-  assert.deepEqual(parsed.unresolved, [])
-  assert.ok(parsed.importers.length > 0 && parsed.graph.size > 0)
-  const manifests = Object.fromEntries(parsed.importers.map((i) => [importerManifestPath(i), JSON.parse(read(importerManifestPath(i)))]))
-  assert.deepEqual(check({ manifests, lock: text }), [])
+test('real repo: passes, and the control still finds vercel as a dev dependency', async () => {
+  assert.deepEqual(await check(), [])
+  const control = vercelPaths(await runPnpm(['why', 'vercel', '-r', '--json', '--depth', '1000']))
+  assert.ok(control.some((p) => p.endsWith('(devDependencies) > vercel')), control.join('\n'))
 })
