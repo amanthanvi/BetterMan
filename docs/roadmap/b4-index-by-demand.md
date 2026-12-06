@@ -191,47 +191,16 @@ pnpm ingest:popularity-report --indexes ../.cache/debian/b4-indexes --output ../
 ```
 
 It uses B1's catalog downloader and digest checks, downloads metadata only and
-never reads/writes Convex or downloads package archives. With the checked-in
-popcon pin, this run measured:
+never reads/writes Convex or downloads package archives. The last run (checked-in
+popcon pin, full Debian English Contents routes) put 57,935 of 142,930 normalized
+routes (40.53%, aliases included) in the indexable tier; the per-corpus table is in
+git history at 19d20ea1. B1's actual election, alias concentration and parse
+rejections change the canonical ratio, so inspect the actual scored declaration
+before promotion. This is not an SEO quality guarantee or a cloud billing benchmark.
 
-| Corpus | Indexable | Total | Interpretation |
-| --- | ---: | ---: | --- |
-| Curated Debian explicit-package Contents fixture | 4,003 | 4,003 | All qualify; includes aliases, excludes dependency packages |
-| Full Debian English Contents routes | 57,935 | 142,930 | 40.53% of normalized routes, aliases included |
-| Projected 115,000 canonical-page release | about 46,614 | 115,000 | Route-fraction projection, not a canonical-page measurement |
+## Promotion gate and contract
 
-The curated fixture uses `FULL_PACKAGE_SET_DEBIAN`'s explicit binary names.
-It is not the live ~4,700-page release: dependencies and extracted aliases differ.
-The full estimate elects the most-installed package for collisions. B1's actual
-election, alias concentration and parse rejections can change the canonical
-ratio, so inspect the actual scored declaration before promotion. This is not an
-SEO quality guarantee or a cloud billing benchmark.
-A separate 115,000-page synthetic test yields 38,334 tier members with dense
-10,000/10,000/10,000/8,334 leaf assignments and 76,666 zero assignments.
-
-## Delivery state
-
-The lead's rollout correction preserves legacy indexability and moves the hard
-safety gate to full-Debian promotion. Revision checks and the final head are
-recorded in the PR. On main d7bca515, validation passed: 3,277 Convex tests
-and typecheck; 945 ingestion tests and lint; 689 Next unit tests, lint, grammar
-and production build; 172 browser tests plus the separately executed text
-promotion/rollback test; 126 ops tests; and an isolated Python 3.14 pip dry-run.
-The text race is skipped only in the ordinary suite because it changes local
-release pointers, then run by itself with the dedicated local backend.
-Convex codegen is regenerated and checked against the committed generated files.
-Performance passed at 4 calls / 26 documents / 1 storage read for both the
-original manual and provider default, and 4 / 11 / 1 for the alternate. No budgets,
-runner configuration or shared infrastructure are changed. The local backend
-uses isolated ports 3416/3417.
-
-### Merge dependencies
-
-Rebased onto main d7bca515, including [#443](https://github.com/amanthanvi/BetterMan/pull/443),
-#444's hydration signal, #449's plain server HTML man renderer and #450's
-In brief/options changes, plus #451's composer/previews/tables. Contract **v7**
-carries both the complete B4 upload
-payload and #443's fixed-staging promotion-source read, `expectedDatasetReleaseId`
+Contract **v7** carries both the complete B4 upload payload and #443's fixed-staging promotion-source read, `expectedDatasetReleaseId`
 CAS map, `expected_release_ids` dispatch behavior and exact-version promotion
 header fence. Version 6 promotion requests are rejected before pointer writes.
 The B4 tier-required workflow skip applies only after source verification and
@@ -244,18 +213,3 @@ Batch promotion skips that distro and can promote eligible siblings, while a
 CAS mismatch still rolls back all writes. The workflow validates the skipped
 distro and release ID before reporting success; the older 409 response remains
 supported during deployment skew.
-
-#442's generated-layer and `refresh_page` changes are retained. B4 uses #449's
-Pages Router `ManHeadTags`/`isIndexable` hook and preserves its release-key checks
-for pages, aliases, misses and name resolution. No deleted App Router man page
-is restored. #450 and #451 are retained with their fixtures; robots and cache
-isolation remain intact. The B1 ingestion/packaging fixes, Next.js 16.4.3,
-#457 generated-code guard, #462 text isolation and #463 provider switch are retained.
-The owner lifted the post-November-1-run merge gate on 2026-10-31.
-
-Implementation and tests cover scoring, raw-count thresholds, section suffixes,
-exact package proxies, generated selection, sitemap filtering,
-HTML robots and alternate headers. Required checks and final head/PR evidence
-are reported in the PR; independent review, CI completion and merge belong to
-the lead. Production configuration/data were not changed and no workflows were
-dispatched.

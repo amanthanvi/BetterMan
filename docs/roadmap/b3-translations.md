@@ -77,43 +77,13 @@ carry the persisted `deb-extraction` identity, so the full-Debian hold applies
 too and promotion needs `debian_full_promote` (or its variable) as well. The
 `update-translations` workflow shares the `update-dataset` concurrency group.
 
-## Measurements
+## Sample quality
 
-Measured 2026-10-30 against the pinned trixie Release. Raw numbers: raw data: git history at b3852923, docs/roadmap/b3-translations-measurements.json.
-
-Contents census (every translated path, including aliases and duplicates):
-
-| Language | Paths | Packages | Archive download |
-| --- | ---: | ---: | ---: |
-| fr | 3,683 | 197 | 267 MB |
-| ja | 3,544 | 73 | 104 MB |
-| de | 3,408 | 174 | 401 MB |
-| ru | 2,358 | 80 | 179 MB |
-| es | 1,347 | 117 | 202 MB |
-| pt-BR | 604 | 69 | 173 MB |
-
-Bounded sample: 12 packages per language (the two man-pages-l10n packages
-first, then a stable hash order), parsed and published to a loopback Convex
-deployment (staging) with a one-off script (since removed), then measured with the
-same per-table footprint as B1. The projection scales each sample by projected pages over sampled pages.
-
-| Language | Sample pages / aliases | Parse failures | Projected pages | Projected docs | Logical JSON | Files |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| de | 1,702 / 924 | 0 | 2,204 | 36,422 | 17.8 MB | 46.7 MB |
-| fr | 1,652 / 1,361 | 0 | 2,017 | 35,243 | 17.1 MB | 42.5 MB |
-| ja | 1,809 / 1,336 | 0 | 2,036 | 36,979 | 18.3 MB | 45.7 MB |
-| ru | 1,147 / 1,019 | 0 | 1,248 | 20,853 | 12.3 MB | 26.1 MB |
-| es | 663 / 432 | 0 | 814 | 10,383 | 7.0 MB | 11.9 MB |
-| pt-BR | 284 / 154 | 0 | 391 | 5,400 | 5.0 MB | 5.7 MB |
-| **Total** | | | **8,710** | **145,280** | **77.4 MB** | **178.6 MB** |
-
-Against B1's full-Debian English projection (1.55 million documents,
-0.762 GB JSON, 1.882 GB files) the six languages add about 9–10% on each axis.
-With B1's method (a 10x logical-JSON allowance for indexes and encoding at
-$0.20/GB-month, plus files at $0.03/GB-month) that is about **$0.16/month** for
-one retained release of all six languages, before included usage and excluding
-search, I/O, functions and backups. Retention multiplies it. This is a
-planning number, not an invoice.
+The 2026-10-30 measurements against the pinned trixie Release (Contents census,
+12-package samples per language, storage projection of about $0.16/month for one
+retained release of all six languages) are in git history at 19d20ea1,
+docs/roadmap/b3-translations.md; the raw numbers are in git history at b3852923,
+docs/roadmap/b3-translations-measurements.json.
 
 Quality in the sample: descriptions were found for 98–100% of pages, synopses
 for 73–87%. `documentedVersion` was found for 79–97% of pages except Japanese
@@ -249,7 +219,7 @@ are supported by ingestion and complete, reviewed UI catalogs. The owner signed
 off on both catalogs, the measured staging costs and promotion on 2026-11-10.
 This PR makes both languages public; promotion follows merge. No production
 promotion or deployment was performed as part of this change.
-See [the local rehearsal evidence](b31-ro-pl-evidence.md).
+The local rehearsal evidence is in git history at 19d20ea1, docs/roadmap/b31-ro-pl-evidence.md.
 
 Contract v10 extends the validated locale set; it changes no stored fields,
 public query arguments, return shapes or function names. Convex imports `LANGS`

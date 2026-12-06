@@ -62,7 +62,7 @@ It uploads 20,000 pages and declares/uploads notices for 17,300 packages, then
 activates only its local fixture. It refuses to replace an unrelated local
 Debian pointer. The report is `.perf-results/ingest-scale.json`; `--output` can
 select another path. Measurements are synthetic, not a Debian throughput or
-billing guarantee. See [PR 1 evidence](../docs/roadmap/b1-scale-evidence.md).
+billing guarantee. See [the B1 scale boundaries](../docs/roadmap/b1-scale-evidence.md).
 
 ## Parser fixtures
 
@@ -188,8 +188,8 @@ not bound AST expansion. Contract v9 is unchanged.
 
 `pnpm ingest:full-benchmark` accepts repeated `--package <name>` arguments for
 exact pinned-package rehearsals. See the [staging-failure audit](
-../docs/ingestion-notice-page-audit.md) for the notice-link and page-size
-measurements and limits.
+../docs/ingestion-notice-page-audit.md) for the notice-link rules and the
+page-size guard.
 
 `git-commit.1` was captured from
 <https://manpages.debian.org/trixie/git-man/git-commit.1.en.gz> (Git 2.47.3).
@@ -274,7 +274,7 @@ over one language root (`usr/share/man/<lang>/`) and publishes it as that
 locale's Debian release, to staging only. It is off by default: the separate
 `update-translations` workflow needs `BETTERMAN_DEBIAN_TRANSLATIONS=1` or its
 `debian_translations` input, and promotion needs its own authorization plus the
-Convex translated-release hold. Details and measurements: `docs/roadmap/b3-translations.md`.
+Convex translated-release hold. Details: `docs/roadmap/b3-translations.md`.
 
 `data/debian-trixie.json` pins snapshot, suite/component/architecture and the
 Release SHA256. Verified Release SHA256/size entries bind Contents-all,
@@ -353,8 +353,7 @@ includes are refused before spawning mandoc. Regression tests independently
 check the empty cwd/parent sentinel and the request checks. The current cached
 2,000-package audit rejects **0/13,243** renderable owner sources, and the expanded
 provider/dependency audit rejects **0/13,423**. The full parser replay also has
-zero failures; sqlite3, nomarch, mjpegtools and tio all render. See the evidence
-and full Contents case-collision report.
+zero failures; sqlite3, nomarch, mjpegtools and tio all render.
 
 Bare `.so` stubs and manual symlinks/hardlinks whose target has another route
 register redirect aliases. They create no duplicate canonical page or search
@@ -394,8 +393,8 @@ group under the existing election policy; the OpenBSD preference breaks only
 remaining ties. Full imports therefore require netcat-traditional for canonical
 `nc(1)`, while retaining netcat-openbsd and ncat as explicit alternate providers.
 This is a full-archive expectation, not permission for any package that Provides
-netcat. The [full-competitor audit](../docs/roadmap/b1-debian-nc-owner.md) records
-all curated owner differences and the second staging rehearsal.
+netcat. The [owner audit](../docs/roadmap/b1-debian-nc-owner.md) records
+all curated owner differences.
 
 ### Acquisition checkpoints and runner measurements
 
@@ -487,7 +486,7 @@ mode for 2,000 packages in a separate job with no production environment or Conv
 secrets. It suppresses normal ingest/promotion regardless of their default inputs.
 It is prepared for an owner-authorized runner measurement and **was not run**:
 runner measurements count as shared execution. The [evidence document](../docs/roadmap/b1-debian-evidence.md)
-contains local results, audit dispositions and projections.
+contains the audit dispositions, defaults and runner budget.
 
 Contract **v8** retains the merged v4 license batches, extractor provenance,
 packed signatures, symbols and optional-argument metadata with real/alias
@@ -548,7 +547,7 @@ pnpm ingest:full-benchmark --distro ubuntu --workdir ../.cache/b2/ubuntu-audit -
 Use `--packages 200` without `--curated` for a deterministic package sample.
 The curated mode discovers competitors using the complete verified Contents
 and checks elected command owners, aliases and notices before reporting success.
-See [Ubuntu evidence and runner projections](../docs/roadmap/b2-ubuntu-evidence.md).
+See [Ubuntu inputs, gates and owner boundary](../docs/roadmap/b2-ubuntu-evidence.md).
 
 ## Full Fedora from archives (B2)
 
@@ -573,7 +572,7 @@ pnpm ingest:full-benchmark --distro fedora --workdir ../.cache/b2/fedora-audit -
 pnpm ingest:full-benchmark --distro fedora --workdir ../.cache/b2/fedora-sample --packages 200
 ```
 
-[Evidence, exact selections, limits and projections](../docs/roadmap/b2-fedora-evidence.md).
+[Fedora inputs, notices and gates](../docs/roadmap/b2-fedora-evidence.md).
 The lead dispatches staging measurement after merge; no implementation run
 changes shared data, enables variables or authorizes promotion.
 
@@ -598,7 +597,7 @@ pnpm ingest:full-benchmark --distro arch --workdir ../.cache/b2/arch-audit --pac
 pnpm ingest:full-benchmark --distro arch --workdir ../.cache/b2/arch-largest --packages 1 --largest
 ```
 
-[Arch evidence, exact selections and projections](../docs/roadmap/b2-arch-evidence.md).
+[Arch inputs, limits and gates](../docs/roadmap/b2-arch-evidence.md).
 
 ## Full Alpine from archives (B2)
 
@@ -654,6 +653,6 @@ gates, licenses, serialized page payloads and release manifest. It writes
 `release.json`, `report.json` and the Alpine pin proposal in the workdir without
 constructing a Convex client, uploading, or activating a release.
 
-[Alpine evidence, checksum semantics and limits](../docs/roadmap/b2-alpine-evidence.md).
+[Alpine checksum semantics, pin refresh and limits](../docs/roadmap/b2-alpine-evidence.md).
 The lead dispatches staging measurement after merge; production still needs
 owner sign-off.

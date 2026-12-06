@@ -1,11 +1,8 @@
 # B2 Arch archive extraction
 
-Arch family of #394, stacked on Fedora #470 / Ubuntu #467 / pending v7 #445.
-B2 uses exact v8 across all four families; translations follow as v9.
-Merge/deploy after #445's November 1 window. No shared data, configuration,
-secret or repository-variable change, workflow dispatch or merge occurred.
-The lead supplies independent review and staging measurement after merge;
-production promotion still requires owner sign-off.
+Arch family of #394. Full extraction is gated off by default, and production
+promotion still requires owner sign-off. B2 uses exact ingest contract v8
+across all four families.
 
 ## Pinned inputs and verification
 
@@ -52,7 +49,7 @@ free-space reserve** plus absolute workflow deadline remain enforced.
 Metadata pairs are bounded and streamed. Full archive binaries/PDFs are traversed
 as compressed streams, not installed or written to disk. The tar reader still
 must traverse unrelated data, so large bundle extraction time matters even when
-only a few manuals survive. The largest-archive rehearsal below tests this path.
+only a few manuals survive.
 
 ## Notices, gates and owner boundary
 
@@ -74,77 +71,4 @@ cannot lift it; HTTP activation always forces it off. Index tiers and inspected-
 CAS remain mandatory. The workflow now has **17** inputs, below GitHub's limit.
 
 Staging measurement spend is approved (estimated $1.5-2/month per retained full
-release). These local rehearsals do not establish cloud completion, storage cost
-or production approval.
-
-## Local measurements and projection
-
-macOS arm64, Python 3.14.10, mandoc 1.14.6, two parse/acquisition workers except
-serialized oversized archives. Index downloads were acquired once and reused
-with checksum verification for the local runs.
-
-The cold curated audit selected **31 packages / 33 acquired**, transferring
-**170,330,327 bytes in 24.35 s**. Index parsing **8.18 s**, document parsing
-**68.09 s**, notice collection **0.95 s**; **6,842 pages / 7,484 aliases**, no parse
-failures, unsupported routes or unresolved sources. Sources **23.94 MB**, spool
-**204.29 MB**, parent/child RSS **400/199 MB**. The exact selected package digests
-and owner map are recorded in the machine-readable report.
-
-Byte scaling the curated acquisition projects about **44 minutes locally**;
-source-row scaling parsing projects about **6 minutes locally**. For CI, provision
-**270/300 minutes**: 5 setup/index, 135 acquisition (about 3x), 30 source prep/parse,
-45 upload/declarations, 45 staged activation, 10 contingency. These are projections,
-not a full rehearsal; the largest-archive measurement and the lead's staging run
-must validate the package mix and mirror speed. Retained-source/spool ratios are
-under 2 GiB combined for this route count; with cache, one oversized archive,
-metadata and setup, plan for **under 10 GB incremental disk**. Hard bounds and
-free-space checks remain fail closed if reality exceeds that estimate.
-
-The largest-bundle rehearsal fetched **3,291,530,869 bytes including dependencies**
-and acquired/extracted them in **198.76 s**. It initially found four upstream
-Memoize stubs with an erroneous `man1/doc/` component. Two exact pinned source
-targets now repair those four aliases; arbitrary nested includes remain rejected.
-The original report is retained separately from the correction, with no claim
-that its parse was clean. A replay reused verified extraction receipts (no second
-3.29 GB transfer) in a separate copied workspace and parsed **7,135 pages /
-7,540 aliases** in **69.59 s**, with **zero parse failures or
-unresolved sources**. Its cache acquisition is **0.00 s**. Retained
-sources were **33.50 MB**, spool **210.73 MB**, and the
-largest notice **3,292,032 bytes**, validated through the stored-notice
-path. The 270-minute/under-10-GB runner plan above stays conservative.
-
-Raw reports, selections, package hashes and owner map (raw data: git history at b3852923, docs/roadmap/b2-arch-measurements.json)
-record each pin-file digest, distinguishing the original pinned-index acquisition
-from the later exact include repair. The index/package hashes did not change.
-
-Validation: `pnpm ingest:lint`; **990 ingestion tests**; **126 ops tests**;
-explicit dataset/deploy workflow tests (**12 passed**); Convex typecheck and
-**3,285 tests**; isolated local codegen on 3432/3433 with no generated drift;
-Python 3.14 pip install dry-run; frontend lint, grammar and **692 tests**.
-The oversized-archive concurrency test proves large archives do not overlap;
-the include regression proves only an exact pinned malformed target is repaired.
-PR whitespace, mixed-config, performance-policy, public-API and Proof guards run
-on the committed family diff. No full cloud import or promotion was attempted.
-
-Review trace: Arch package and files-database parsers run only after whole-file
-SHA256 verification. A malformed unverified response is rejected before tar
-parsing; it cannot escape the fallback callback as Alpine previously did.
-
-## CDN-first review follow-up
-
-A separate empty cache and fresh indexes acquired **33 packages / 170,330,327
-bytes in 20.49 s**, versus the original archive-only 24.35 s. Index acquisition/
-parsing took **20.36 s**, parsing **68.86 s**; **6,842 pages / 7,484 aliases**,
-all 28 owners, zero failures/unresolved. Fourteen package versions were absent
-from the current CDN and fell back on HTTP 404. All three current files databases
-differed in size from the immutable pins (two short bodies, one oversize), so they
-also fell back and verified against the original digests. These are bounded reason
-tags, not response text. See cold report (raw data: git history at b3852923, docs/roadmap/b2-arch-cdn-measurements.json).
-
-Byte-scaled acquisition now projects **37.01 minutes locally** (including the
-package fallbacks), about **111 minutes at 3x**, within the retained 135-minute
-acquisition allowance. Keep the **270/300-minute, under-10-GB** full CI plan;
-this sample improves its margin without claiming full cloud completion. Future
-CDN retention and mirror throughput can change the fallback mix. Arch parser
-regressions cover both CDN and fallback integrity, corrupt-cache replacement,
-all HTTP status classes through the shared downloader, and bounded reasons.
+release). Production approval is a separate owner decision.
