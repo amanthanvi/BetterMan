@@ -32,9 +32,10 @@ Every page upload writes its `derivedPageInputs` row, ready or unavailable, in t
 same mutation that inserts the page. The builder creates an unavailable row for a
 page that has none and never downloads stored content to recover options. The one-time
 signature migration for releases that predate upload-time signatures
-(`derivedSignatures`) finished and was removed; its `derivedSignatureBackfills`,
-`derivedSignatureFailures` and `derivedLegacySignatures` rows remain and are deleted
-with release children and the orphan cache sweep.
+(`derivedSignatures`) finished and was removed. Its rows remain:
+`derivedSignatureBackfills` and `derivedSignatureFailures` rows are deleted with
+their release's children when it is pruned, and `derivedLegacySignatures` rows by
+the orphan cache sweep.
 
 Do not activate a release created before 2026-10-28 that never completed that
 migration (two sealed production releases, macOS 2026-10-18 and FreeBSD
