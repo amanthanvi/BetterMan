@@ -26,7 +26,6 @@ import type * as _optionFlags from "../_optionFlags.js";
 import type * as _providers from "../_providers.js";
 import type * as _relatedLinks from "../_relatedLinks.js";
 import type * as _releaseChildren from "../_releaseChildren.js";
-import type * as _releaseIntegrity from "../_releaseIntegrity.js";
 import type * as _releaseLookups from "../_releaseLookups.js";
 import type * as _releaseManifest from "../_releaseManifest.js";
 import type * as _searchTypos from "../_searchTypos.js";
@@ -81,7 +80,6 @@ declare const fullApi: ApiFromModules<{
   _providers: typeof _providers;
   _relatedLinks: typeof _relatedLinks;
   _releaseChildren: typeof _releaseChildren;
-  _releaseIntegrity: typeof _releaseIntegrity;
   _releaseLookups: typeof _releaseLookups;
   _releaseManifest: typeof _releaseManifest;
   _searchTypos: typeof _searchTypos;
