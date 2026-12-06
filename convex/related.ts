@@ -128,17 +128,18 @@ export const backfillActiveReleases = internalMutation({
         const release = await ctx.db.get(pointer.releaseId);
         if (!release) throw new Error("RELEASE_NOT_FOUND");
         if (release.pruning) throw new Error("RELEASE_PRUNING");
+        // ingest.createRelease declares every manifest. An undeclared active
+        // release predates that contract and has no verifier: stop the deploy
+        // rather than seal or hydrate a release nothing can prove complete.
+        // This runs before the stopped check so a stopped batch cannot hide it.
+        if (release.manifestBasis !== "declared") {
+          throw new Error(`RELEASE_MANIFEST_UNDECLARED: ${release.datasetReleaseId} (${stage}/${distro})`);
+        }
         // A terminal batch is an operator repair, not a reason to roll back
         // scheduling for every other distro in this deployment transaction.
         if (await backfillStopped(ctx, release)) {
           stopped.push({ datasetReleaseId: release.datasetReleaseId, distro: release.distro, error: "RELATED_METADATA_BACKFILL_FAILED" });
           continue;
-        }
-        // ingest.createRelease declares every manifest. An undeclared active
-        // release predates that contract and has no verifier: stop the deploy
-        // rather than seal or hydrate a release nothing can prove complete.
-        if (release.manifestBasis !== "declared") {
-          throw new Error(`RELEASE_MANIFEST_UNDECLARED: ${release.datasetReleaseId} (${stage}/${distro})`);
         }
         await verifyDeclaredManifest(ctx, release);
         if (!release.sealed) await ctx.db.patch(release._id, { sealed: true });

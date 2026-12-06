@@ -70,6 +70,11 @@ it("stops after three deliberately injected duplicate-route failures, and re-arm
     scheduled: 1, skipped: 0, stopped: [{ datasetReleaseId: "failed", distro: "debian", error: "RELATED_METADATA_BACKFILL_FAILED" }],
   });
   expect(await t.run((ctx) => ctx.db.get(releaseId))).toEqual(stopped);
+  // An undeclared manifest outranks a stopped batch: the deploy must still fail.
+  await t.run((ctx) => ctx.db.patch(releaseId, { manifestBasis: undefined }));
+  await expect(t.mutation(internal.related.backfillActiveReleases, {})).rejects.toThrow("RELEASE_MANIFEST_UNDECLARED: failed (prod/debian)");
+  await t.run((ctx) => ctx.db.patch(releaseId, { manifestBasis: stopped!.manifestBasis }));
+  expect(await t.run((ctx) => ctx.db.get(releaseId))).toEqual(stopped);
   expect((await t.query(internal.related.activeMetadataStatus, {})).releases).toEqual(expect.arrayContaining([
     expect.objectContaining({ datasetReleaseId: "failed", backfillStopped: true, complete: false }),
     expect.objectContaining({ datasetReleaseId: "healthy", backfillStopped: false }),

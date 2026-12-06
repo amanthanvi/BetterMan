@@ -32,9 +32,17 @@ Every page upload writes its `derivedPageInputs` row, ready or unavailable, in t
 same mutation that inserts the page. The builder creates an unavailable row for a
 page that has none and never downloads stored content to recover options. The one-time
 signature migration for releases that predate upload-time signatures
-(`derivedSignatures`) finished and was removed; its `derivedSignatureBackfills`
-and `derivedLegacySignatures` rows remain and are deleted with release children
-and the orphan cache sweep.
+(`derivedSignatures`) finished and was removed; its `derivedSignatureBackfills`,
+`derivedSignatureFailures` and `derivedLegacySignatures` rows remain and are deleted
+with release children and the orphan cache sweep.
+
+Do not activate a release created before 2026-10-28 that never completed that
+migration (two sealed production releases, macOS 2026-10-18 and FreeBSD
+2026-10-19, never did). Each of its pages gets an unavailable input
+(`OPTION_SIGNATURE_UNAVAILABLE`), so the distro's derived rows are discarded, its
+portability cell reads input-unavailable on shared pages of the other distros,
+`derived:status` stays unhealthy and the hourly cron keeps retrying until a newer
+release is activated.
 
 Unknown historical extraction never creates version marks. An unmatched flag in
 an incompletely known historical parse is unknown, not proof of absence.
@@ -113,7 +121,7 @@ rebuild. Repairs retry failed names, not all 141k pages. A signature refresh
 readiness rather than otherwise valid promotion.
 
 Pins and operational progress live in separate status tables. Required release,
-pending scan/migration and ready-summary references prevent pruning even after a
+pending scan and ready-summary references prevent pruning even after a
 lease expires. Pins transfer/release as ownership changes. Unservable rows cannot
 pin an old release indefinitely through A → B → C or rollback. A predecessor
 still required by the active release remains intentionally pinned. The inactive
