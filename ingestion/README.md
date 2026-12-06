@@ -73,10 +73,10 @@ billing guarantee. See [the B1 scale boundaries](../docs/roadmap/b1-scale-eviden
 `tests/fixtures/roff/` holds roff sources captured from Debian trixie plus one mdoc page from macOS. `tests/test_golden.py` renders each with the host `mandoc` and compares the parsed result to `tests/fixtures/golden/`. After a deliberate parser change:
 
 ```bash
-uv run python -m pytest tests/test_golden.py --update-golden
+uv run python -m pytest --no-cov tests/test_golden.py --update-golden
 ```
 
-Refresh with this focused command, then run `pnpm ingest:test`: in a full-suite `--update-golden` run, other tests can check the goldens before they are rewritten.
+Refresh with this focused command, then run `pnpm ingest:test`: in a full-suite `--update-golden` run, other tests can check the goldens before they are rewritten. `--no-cov` is there because one test file alone cannot meet the coverage floor, so the command would exit 1 after writing the goldens.
 
 The Next.js tests (`components/doc/DocRenderer.golden.test.tsx` and others) read `tests/fixtures/golden/` directly, so there is no second copy to sync.
 
