@@ -29,7 +29,6 @@ const TEST = /\.(test|spec)\.(tsx|ts)$/
 // Things that float above the document may carry an edge, a raised fill and a shadow.
 export const OVERLAY_FILES = new Set([
   'components/ui/Dialog.tsx',
-  'components/ui/Drawer.tsx',
   'components/ui/Kbd.tsx',
   'components/palette/CommandPalette.tsx',
   'components/shell/AppShell.tsx', // skip link

@@ -158,7 +158,7 @@ export const rebuildActive = internalMutation({
   handler: (ctx, args) => scheduleDerivedBuild(ctx, args.locale ?? "en", args.force ?? false),
 });
 
-// A completed one-time signature repair invalidates alias consumers without rescanning bodies/pages.
+// A repaired page signature invalidates alias consumers without rescanning bodies/pages.
 export async function scheduleDerivedSignatureRefresh(ctx: MutationCtx, releaseId: Id<"datasetReleases">) {
   const release = await ctx.db.get(releaseId);
   if (!release || release.pruning) return false;

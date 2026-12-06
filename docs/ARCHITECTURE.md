@@ -38,7 +38,7 @@ Caching one layer down still applies everywhere: `nextjs/lib/api.ts` wraps each 
 
 ## Data
 
-`ingestion/` runs `mandoc -Thtml` on each page and converts the HTML into the document model in `ingestion/ingestion/doc_model.py`. The TypeScript mirror is `nextjs/lib/docModel.ts`. Golden fixtures in both packages keep them aligned.
+`ingestion/` runs `mandoc -Thtml` on each page and converts the HTML into the document model in `ingestion/ingestion/doc_model.py`. The TypeScript mirror is `nextjs/lib/docModel.ts`. The golden fixtures in `ingestion/tests/fixtures/golden` keep them aligned; the Next.js tests read them in place.
 
 A `.so` include stub is recorded as an alias rather than a page; its URL permanently redirects to the target. Pages where mandoc reported warnings carry a `hasParseWarnings` flag that the page renders as a one-line note.
 
@@ -92,8 +92,7 @@ Legacy releases without original alias declarations are not assumed complete by 
 
 ## Derived corpus metadata
 
-Uploads persist versioned option signatures; a separate hourly migration bootstraps
-legacy inputs once per exact stored source. After prod pointers change, B7 scans
+Uploads persist versioned option signatures with each page. After prod pointers change, B7 scans
 only changed releases in bounded mutation batches and reuses unchanged dependency
 fingerprints. Compact sidecars hold portability, variants, version marks, rankings,
 backlinks and families. Matching old summaries remain available with explicit

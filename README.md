@@ -111,6 +111,7 @@ BETTERMAN_E2E_SEED=1 CONVEX_INGEST_SECRET=dev \
 | | `pnpm next:test` | Unit tests (Vitest) |
 | | `pnpm next:e2e` | End-to-end tests (Playwright, app must be on port 3000) |
 | | `pnpm next:build` | Production build |
+| | `pnpm concepts:build` | Compiles the gitignored `nextjs/lib/concepts.generated.json`; a fresh clone needs it before a bare `tsc`, an editor's TypeScript server, or a bare `vitest` |
 | Convex | `pnpm convex:check` | Validates schema and functions |
 | | `pnpm convex:test` / `pnpm convex:typecheck` | Integration tests and type checks |
 | | `pnpm convex:related-check` | Confirms active releases are verified, sealed and complete (needs a deploy key) |

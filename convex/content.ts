@@ -7,15 +7,10 @@ import { DEFAULT_LOCALE, isContentLocale } from "./_locales";
 import { pageTranslationDrift } from "./translationDrift";
 import {
   action,
-  internalAction,
-  internalMutation,
   internalQuery,
-  type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { requireMutableBlob, requireMutablePage } from "./_releaseIntegrity";
-import { serializeStoredPayload, storedPayloadDigest } from "./_storedPayload";
 import { briefFromRecord } from "./_generatedLayer";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -33,8 +28,6 @@ import {
   PUBLIC_DATASET_STAGE,
 } from "./lib";
 import {
-  CONTENT_KINDS,
-  contentFieldsChars,
   readAllContentBlobFields,
   readAllManPageContentFields,
   type StoredContentFields,
@@ -46,69 +39,6 @@ import {
   resolvePageByName,
   variantsForPage,
 } from "./_releaseLookups";
-
-type StorageMigrationTarget = "blobs" | "contents";
-type BlobStorageMigrationItem = {
-  blobId: Id<"manPageContentBlobs">;
-  contentSha256: string;
-  fields: StoredContentFields;
-  legacyChars: number;
-};
-type PageContentStorageMigrationItem = {
-  contentId: Id<"manPageContents">;
-  pageId: Id<"manPages">;
-  contentSha256: string | null;
-  fields: StoredContentFields;
-  legacyChars: number;
-};
-type StorageMigrationBatchResult = {
-  target: StorageMigrationTarget;
-  dryRun: boolean;
-  limit: number;
-  scanned: number;
-  candidates: number;
-  stored: number;
-  deletedChunks: number;
-  alreadyStored: number;
-  usingBlob: number;
-  emptyLegacy: number;
-  isDone: boolean;
-  continueCursor: string;
-  chars: {
-    legacy: number;
-    storagePayload: number;
-    estimatedDatabaseCharsRemoved: number;
-  };
-};
-
-const DEFAULT_STORAGE_MIGRATION_LIMIT = 5;
-const MAX_STORAGE_MIGRATION_LIMIT = 25;
-
-function bounded(value: number | undefined, fallback: number, max: number): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.max(1, Math.min(Math.floor(value), max));
-}
-
-function storagePayload(args: {
-  contentSha256: string | null;
-  content: ManPageContentPayload;
-}): Blob {
-  return new Blob([serializeStoredPayload(args.contentSha256, args.content)], { type: "application/json" });
-}
-
-async function requireMatchingStorage(
-  ctx: MutationCtx,
-  storageId: Id<"_storage">,
-  contentSha256: string | null,
-  fields: StoredContentFields,
-) {
-  const payload = serializeStoredPayload(contentSha256, storedFieldsToPayload(fields));
-  const metadata = await ctx.db.system.get(storageId);
-  if (!metadata || metadata.size !== new TextEncoder().encode(payload).length ||
-      metadata.sha256 !== await storedPayloadDigest(payload)) {
-    throw new Error("CONTENT_STORAGE_PAYLOAD_MISMATCH");
-  }
-}
 
 function nullToUndefined(value: string | null | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -153,42 +83,6 @@ async function readStoredContent(
   }
 }
 
-async function deleteContentBlobChunks(ctx: MutationCtx, blobId: Id<"manPageContentBlobs">) {
-  let deleted = 0;
-  for (const kind of CONTENT_KINDS) {
-    const chunks = await ctx.db
-      .query("manPageContentBlobChunks")
-      .withIndex("by_blobId_and_kind_and_chunkIndex", (q) =>
-        q.eq("blobId", blobId).eq("kind", kind),
-      )
-      .take(201);
-    if (chunks.length > 200) throw new Error("CONTENT_CHUNK_LIMIT");
-    for (const chunk of chunks) {
-      await ctx.db.delete(chunk._id);
-      deleted += 1;
-    }
-  }
-  return deleted;
-}
-
-async function deleteContentChunks(ctx: MutationCtx, contentId: Id<"manPageContents">) {
-  let deleted = 0;
-  for (const kind of CONTENT_KINDS) {
-    const chunks = await ctx.db
-      .query("manPageContentChunks")
-      .withIndex("by_contentId_and_kind_and_chunkIndex", (q) =>
-        q.eq("contentId", contentId).eq("kind", kind),
-      )
-      .take(201);
-    if (chunks.length > 200) throw new Error("CONTENT_CHUNK_LIMIT");
-    for (const chunk of chunks) {
-      await ctx.db.delete(chunk._id);
-      deleted += 1;
-    }
-  }
-  return deleted;
-}
-
 export async function contentPointer(ctx: QueryCtx, pageId: Id<"manPages">) {
   const content = await ctx.db
     .query("manPageContents")
@@ -212,243 +106,6 @@ export async function contentPointer(ctx: QueryCtx, pageId: Id<"manPages">) {
 
   return { storageId: null, fields: await readAllManPageContentFields(ctx, content) };
 }
-
-export const readContentBlobStorageMigrationBatch = internalQuery({
-  args: {
-    cursor: v.union(v.string(), v.null()),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const limit = bounded(args.limit, DEFAULT_STORAGE_MIGRATION_LIMIT, MAX_STORAGE_MIGRATION_LIMIT);
-    const result = await ctx.db
-      .query("manPageContentBlobs")
-      .paginate({ cursor: args.cursor, numItems: limit });
-
-    const items = [];
-    let alreadyStored = 0;
-    let emptyLegacy = 0;
-    for (const blob of result.page) {
-      if (blob.storageId) {
-        alreadyStored += 1;
-        continue;
-      }
-      const fields = await readAllContentBlobFields(ctx, blob, true);
-      const legacyChars = contentFieldsChars(fields);
-      if (!legacyChars) {
-        emptyLegacy += 1;
-        continue;
-      }
-      items.push({
-        blobId: blob._id,
-        contentSha256: blob.contentSha256,
-        fields,
-        legacyChars,
-      });
-    }
-
-    return {
-      target: "blobs" as const,
-      limit,
-      scanned: result.page.length,
-      alreadyStored,
-      emptyLegacy,
-      items,
-      isDone: result.isDone,
-      continueCursor: result.continueCursor,
-    };
-  },
-});
-
-export const readPageContentStorageMigrationBatch = internalQuery({
-  args: {
-    cursor: v.union(v.string(), v.null()),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const limit = bounded(args.limit, DEFAULT_STORAGE_MIGRATION_LIMIT, MAX_STORAGE_MIGRATION_LIMIT);
-    const result = await ctx.db
-      .query("manPageContents")
-      .withIndex("by_blobId", (q) => q.eq("blobId", undefined))
-      .paginate({ cursor: args.cursor, numItems: limit });
-
-    const items = [];
-    let alreadyStored = 0;
-    let usingBlob = 0;
-    let emptyLegacy = 0;
-    for (const content of result.page) {
-      if (content.blobId) {
-        usingBlob += 1;
-        continue;
-      }
-      if (content.storageId) {
-        alreadyStored += 1;
-        continue;
-      }
-      const fields = await readAllManPageContentFields(ctx, content, true);
-      const legacyChars = contentFieldsChars(fields);
-      if (!legacyChars) {
-        emptyLegacy += 1;
-        continue;
-      }
-      items.push({
-        contentId: content._id,
-        pageId: content.pageId,
-        contentSha256: content.contentSha256 ?? null,
-        fields,
-        legacyChars,
-      });
-    }
-
-    return {
-      target: "contents" as const,
-      limit,
-      scanned: result.page.length,
-      alreadyStored,
-      usingBlob,
-      emptyLegacy,
-      items,
-      isDone: result.isDone,
-      continueCursor: result.continueCursor,
-    };
-  },
-});
-
-export const markContentBlobStored = internalMutation({
-  args: {
-    blobId: v.id("manPageContentBlobs"),
-    contentSha256: v.string(),
-    storageId: v.id("_storage"),
-  },
-  handler: async (ctx, args) => {
-    const blob = await ctx.db.get(args.blobId);
-    if (!blob) throw new Error("CONTENT_BLOB_NOT_FOUND");
-    await requireMutableBlob(ctx, args.blobId);
-    if (blob.storageId) throw new Error("CONTENT_ALREADY_STORED");
-    if (blob.contentSha256 !== args.contentSha256) {
-      throw new Error("CONTENT_SHA_MISMATCH");
-    }
-
-    await requireMatchingStorage(ctx, args.storageId, blob.contentSha256,
-      await readAllContentBlobFields(ctx, blob, true));
-
-    const deletedChunks = await deleteContentBlobChunks(ctx, args.blobId);
-    await ctx.db.patch(args.blobId, {
-      storageId: args.storageId,
-      docJson: undefined,
-      synopsisJson: undefined,
-      optionsJson: undefined,
-      seeAlsoJson: undefined,
-    });
-
-    return { deletedChunks };
-  },
-});
-
-export const markPageContentStored = internalMutation({
-  args: {
-    contentId: v.id("manPageContents"),
-    storageId: v.id("_storage"),
-  },
-  handler: async (ctx, args) => {
-    const content = await ctx.db.get(args.contentId);
-    if (!content) throw new Error("PAGE_CONTENT_NOT_FOUND");
-    await requireMutablePage(ctx, content.pageId);
-    if (content.blobId) throw new Error("REFUSING_DIRECT_STORAGE_FOR_BLOB_CONTENT");
-    if (content.storageId) throw new Error("CONTENT_ALREADY_STORED");
-
-    await requireMatchingStorage(ctx, args.storageId, content.contentSha256 ?? null,
-      await readAllManPageContentFields(ctx, content, true));
-
-    const deletedChunks = await deleteContentChunks(ctx, args.contentId);
-    await ctx.db.patch(args.contentId, {
-      storageId: args.storageId,
-      docJson: undefined,
-      synopsisJson: undefined,
-      optionsJson: undefined,
-      seeAlsoJson: undefined,
-    });
-
-    return { deletedChunks };
-  },
-});
-
-export const migrateContentToStorageBatch = internalAction({
-  args: {
-    target: v.union(v.literal("blobs"), v.literal("contents")),
-    cursor: v.union(v.string(), v.null()),
-    limit: v.optional(v.number()),
-    dryRun: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args): Promise<StorageMigrationBatchResult> => {
-    const dryRun = args.dryRun ?? false;
-    const target = args.target as StorageMigrationTarget;
-    const queryArgs = { cursor: args.cursor, limit: args.limit };
-    const batch =
-      target === "blobs"
-        ? await ctx.runQuery(internal.content.readContentBlobStorageMigrationBatch, queryArgs)
-        : await ctx.runQuery(internal.content.readPageContentStorageMigrationBatch, queryArgs);
-
-    let stored = 0;
-    let legacyChars = 0;
-    let storageChars = 0;
-    let deletedChunks = 0;
-
-    for (const item of batch.items) {
-      legacyChars += item.legacyChars;
-      const content = storedFieldsToPayload(item.fields);
-      const payload = storagePayload({
-        contentSha256: item.contentSha256,
-        content,
-      });
-      storageChars += payload.size;
-
-      if (dryRun) continue;
-      const storageId = await ctx.storage.store(payload);
-      try {
-        if (target === "blobs") {
-          const blobItem = item as BlobStorageMigrationItem;
-          const result = await ctx.runMutation(internal.content.markContentBlobStored, {
-            blobId: blobItem.blobId,
-            contentSha256: blobItem.contentSha256,
-            storageId,
-          });
-          deletedChunks += result.deletedChunks;
-        } else {
-          const contentItem = item as PageContentStorageMigrationItem;
-          const result = await ctx.runMutation(internal.content.markPageContentStored, {
-            contentId: contentItem.contentId,
-            storageId,
-          });
-          deletedChunks += result.deletedChunks;
-        }
-        stored += 1;
-      } catch (error) {
-        await ctx.storage.delete(storageId);
-        throw error;
-      }
-    }
-
-    return {
-      target,
-      dryRun,
-      limit: batch.limit,
-      scanned: batch.scanned,
-      candidates: batch.items.length,
-      stored,
-      deletedChunks,
-      alreadyStored: batch.alreadyStored,
-      usingBlob: "usingBlob" in batch ? batch.usingBlob : 0,
-      emptyLegacy: batch.emptyLegacy,
-      isDone: batch.isDone,
-      continueCursor: batch.continueCursor,
-      chars: {
-        legacy: legacyChars,
-        storagePayload: storageChars,
-        estimatedDatabaseCharsRemoved: legacyChars,
-      },
-    };
-  },
-});
 
 /** All package choices for this route, from the same release as the document. */
 async function providerChoices(ctx: QueryCtx, release: Doc<"datasetReleases">,

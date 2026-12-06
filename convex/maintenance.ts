@@ -3,27 +3,11 @@ import { LICENSE_CONTENT_TYPE, MANIFEST_CONTENT_TYPE, MANIFEST_ORPHAN_MIN_AGE_MS
 import { RELEASE_CHILD_TABLES, releaseChildRows, type ReleaseChildTable } from "./_releaseChildren";
 import { distroValidator } from "./schema";
 import { pageUploadProgress } from "./_releaseManifest";
-import { requireMutableRelease } from "./_releaseIntegrity";
-import { serializeStoredPayload, storedPayloadDigest } from "./_storedPayload";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
-  compactManPageSearchText,
   DATASET_STAGES,
-  MAX_SEARCH_TEXT_CHARS,
-  MAX_SNIPPET_TEXT_CHARS,
-  truncateText,
 } from "./lib";
-import {
-  CONTENT_KINDS,
-  type ContentField,
-  type ContentJsonKind,
-  contentChunks,
-  contentFieldsChars,
-  readContentBlobField,
-  readManPageContentFieldList,
-  splitContentFields,
-} from "./_legacyContent";
 
 const DEFAULT_RELEASE_LIMIT = 5;
 const MAX_RELEASE_LIMIT = 10;
@@ -31,11 +15,6 @@ const DEFAULT_CHILD_SAMPLE_LIMIT = 5;
 const MAX_CHILD_SAMPLE_LIMIT = 10;
 const DEFAULT_DELETE_LIMIT = 1000;
 const MAX_DELETE_LIMIT = 2000;
-const DEFAULT_COMPACT_LIMIT = 10;
-const MAX_COMPACT_LIMIT = 25;
-const DEFAULT_CONTENT_DEDUPE_LIMIT = 5;
-const MAX_CONTENT_DEDUPE_LIMIT = 25;
-const MAX_LEGACY_BLOB_CANDIDATES = 25;
 const DEFAULT_ORPHAN_BLOB_LIMIT = 25;
 const MAX_ORPHAN_BLOB_LIMIT = 100;
 const DEFAULT_STORAGE_STATS_LIMIT = 25;
@@ -144,124 +123,6 @@ export const STORAGE_STATS_FIELDS: { [T in StorageStatsTable]: Array<Extract<key
 function bounded(value: number | undefined, fallback: number, max: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.max(1, Math.min(Math.floor(value), max));
-}
-
-async function insertContentBlobChunks(
-  ctx: MutationCtx,
-  args: {
-    blobId: Id<"manPageContentBlobs">;
-    contentSha256: string;
-    kind: ContentJsonKind;
-    value: string;
-  },
-) {
-  const chunks = contentChunks(args.value);
-  for (const [chunkIndex, chunk] of chunks.entries()) {
-    await ctx.db.insert("manPageContentBlobChunks", {
-      blobId: args.blobId,
-      contentSha256: args.contentSha256,
-      kind: args.kind,
-      chunkIndex,
-      chunk,
-    });
-  }
-}
-
-async function findReusableContentBlob(
-  ctx: MutationCtx,
-  args: {
-    contentSha256: string;
-    contentFields: ContentField[];
-  },
-  knownMissingDigests?: ReadonlySet<string>,
-): Promise<{ blobId: Id<"manPageContentBlobs"> | null; contentDigest: string }> {
-  const fields = Object.fromEntries(args.contentFields.map(({ kind, value }) => [kind, value]));
-  const contentDigest = await storedPayloadDigest(serializeStoredPayload(args.contentSha256, fields));
-  if (knownMissingDigests?.has(contentDigest)) return { blobId: null, contentDigest };
-  const existing = await ctx.db
-    .query("manPageContentBlobs")
-    .withIndex("by_contentDigest", (q) => q.eq("contentDigest", contentDigest))
-    .first();
-  if (existing) {
-    // Stored payloads require action-side byte validation before migration.
-    if (existing.storageId) throw new Error("CONTENT_STORAGE_VALIDATION_REQUIRED");
-    if (existing.contentSha256 !== args.contentSha256) throw new Error("CONTENT_PAYLOAD_MISMATCH");
-    for (const kind of CONTENT_KINDS) {
-      const actual = await readContentBlobField(ctx, existing, kind, true);
-      if ((actual ?? undefined) !== fields[kind]) {
-        throw new Error("CONTENT_PAYLOAD_MISMATCH");
-      }
-    }
-    return { blobId: existing._id, contentDigest };
-  }
-
-  // Legacy candidates have no payload identity. Reuse only proven equal bytes;
-  // a bounded miss creates a new blob without modifying any historical blob.
-  const legacyCandidates = await ctx.db.query("manPageContentBlobs")
-    .withIndex("by_contentSha256", (q) => q.eq("contentSha256", args.contentSha256))
-    .take(MAX_LEGACY_BLOB_CANDIDATES);
-  for (const candidate of legacyCandidates) {
-    if (candidate.contentDigest !== undefined || candidate.storageId) continue;
-    let matches = true;
-    for (const kind of CONTENT_KINDS) {
-      const actual = await readContentBlobField(ctx, candidate, kind, true);
-      if ((actual ?? undefined) !== fields[kind]) {
-        matches = false;
-        break;
-      }
-    }
-    if (matches) return { blobId: candidate._id, contentDigest };
-  }
-  return { blobId: null, contentDigest };
-}
-
-async function findOrCreateContentBlob(
-  ctx: MutationCtx,
-  args: { contentSha256: string; contentFields: ContentField[] },
-): Promise<{ blobId: Id<"manPageContentBlobs">; created: boolean }> {
-  const { blobId: existingId, contentDigest } = await findReusableContentBlob(ctx, args);
-  if (existingId) return { blobId: existingId, created: false };
-  const { inlinePayload, chunkedFields } = splitContentFields(args.contentFields);
-  const blobId = await ctx.db.insert("manPageContentBlobs", {
-    contentSha256: args.contentSha256,
-    contentDigest,
-    ...inlinePayload,
-  });
-
-  for (const field of chunkedFields) {
-    await insertContentBlobChunks(ctx, {
-      blobId,
-      contentSha256: args.contentSha256,
-      kind: field.kind,
-      value: field.value,
-    });
-  }
-
-  return { blobId, created: true };
-}
-
-async function deleteLegacyContentChunks(ctx: MutationCtx, pageId: Id<"manPages">): Promise<number> {
-  const chunks = await ctx.db
-    .query("manPageContentChunks")
-    .withIndex("by_pageId_and_kind_and_chunkIndex", (q) => q.eq("pageId", pageId))
-    .take(101);
-  if (chunks.length > 100) throw new Error("CONTENT_CHUNK_LIMIT");
-  for (const chunk of chunks) await ctx.db.delete(chunk._id);
-  return chunks.length;
-}
-
-function removeLegacyContentPatch(args: {
-  contentSha256: string;
-  blobId: Id<"manPageContentBlobs">;
-}) {
-  return {
-    contentSha256: args.contentSha256,
-    blobId: args.blobId,
-    docJson: undefined,
-    synopsisJson: undefined,
-    optionsJson: undefined,
-    seeAlsoJson: undefined,
-  };
 }
 
 async function isActiveRelease(
@@ -542,71 +403,6 @@ export const deleteInactiveReleaseBatch = internalMutation({
   },
 });
 
-export const compactSearchDocumentsBatch = internalMutation({
-  args: {
-    datasetReleaseId: v.string(),
-    cursor: v.union(v.string(), v.null()),
-    limit: v.optional(v.number()),
-    dryRun: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    const release = await releaseByDatasetReleaseId(ctx, args.datasetReleaseId);
-    if (!release) throw new Error("RELEASE_NOT_FOUND");
-    if (!args.dryRun) await requireMutableRelease(ctx, release);
-
-    const limit = bounded(args.limit, DEFAULT_COMPACT_LIMIT, MAX_COMPACT_LIMIT);
-    const result = await ctx.db
-      .query("manPageSearchDocuments")
-      .withIndex("by_releaseId_and_nameNorm", (q) => q.eq("releaseId", release._id))
-      .paginate({ cursor: args.cursor, numItems: limit });
-
-    let compacted = 0;
-    let searchCharsBefore = 0;
-    let searchCharsAfter = 0;
-    let snippetCharsBefore = 0;
-    let snippetCharsAfter = 0;
-
-    for (const doc of result.page) {
-      const nextSearchText = compactManPageSearchText(doc);
-      const nextSnippetText = truncateText(doc.snippetText, MAX_SNIPPET_TEXT_CHARS);
-      searchCharsBefore += doc.searchText.length;
-      searchCharsAfter += nextSearchText.length;
-      snippetCharsBefore += doc.snippetText.length;
-      snippetCharsAfter += nextSnippetText.length;
-
-      if (nextSearchText === doc.searchText && nextSnippetText === doc.snippetText) continue;
-      compacted += 1;
-      if (!args.dryRun) {
-        await ctx.db.patch(doc._id, {
-          searchText: nextSearchText,
-          snippetText: nextSnippetText,
-        });
-      }
-    }
-
-    return {
-      datasetReleaseId: release.datasetReleaseId,
-      releaseId: release._id,
-      dryRun: args.dryRun ?? false,
-      limit,
-      scanned: result.page.length,
-      compacted,
-      isDone: result.isDone,
-      continueCursor: result.continueCursor,
-      caps: {
-        searchText: MAX_SEARCH_TEXT_CHARS,
-        snippetText: MAX_SNIPPET_TEXT_CHARS,
-      },
-      chars: {
-        searchBefore: searchCharsBefore,
-        searchAfter: searchCharsAfter,
-        snippetBefore: snippetCharsBefore,
-        snippetAfter: snippetCharsAfter,
-      },
-    };
-  },
-});
-
 export const estimateStorageStatsBatch = internalQuery({
   args: {
     table: storageStatsTableValidator,
@@ -645,125 +441,6 @@ export const estimateStorageStatsBatch = internalQuery({
       maxByField,
       isDone: result.isDone,
       continueCursor: result.continueCursor,
-    };
-  },
-});
-
-export const dedupePageContentBatch = internalMutation({
-  args: {
-    datasetReleaseId: v.string(),
-    cursor: v.union(v.string(), v.null()),
-    limit: v.optional(v.number()),
-    dryRun: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    const release = await releaseByDatasetReleaseId(ctx, args.datasetReleaseId);
-    if (!release) throw new Error("RELEASE_NOT_FOUND");
-
-    const dryRun = args.dryRun ?? false;
-    if (!dryRun) await requireMutableRelease(ctx, release);
-    const limit = bounded(args.limit, DEFAULT_CONTENT_DEDUPE_LIMIT, MAX_CONTENT_DEDUPE_LIMIT);
-    const result = await ctx.db
-      .query("manPages")
-      .withIndex("by_releaseId_and_externalId", (q) => q.eq("releaseId", release._id))
-      .paginate({ cursor: args.cursor, numItems: limit });
-
-    let duplicateCandidates = 0;
-    let alreadyDeduped = 0;
-    let skippedUnique = 0;
-    let missingContent = 0;
-    let migrated = 0;
-    let blobCreates = 0;
-    let legacyCharsRemoved = 0;
-    let blobCharsCreated = 0;
-    let legacyChunksDeleted = 0;
-    const previewDigests = new Set<string>();
-
-    for (const page of result.page) {
-      const duplicateSample = await ctx.db
-        .query("manPages")
-        .withIndex("by_contentSha256", (q) => q.eq("contentSha256", page.contentSha256))
-        .take(2);
-      if (duplicateSample.length < 2) {
-        skippedUnique += 1;
-        continue;
-      }
-      duplicateCandidates += 1;
-
-      const content = await ctx.db
-        .query("manPageContents")
-        .withIndex("by_pageId", (q) => q.eq("pageId", page._id))
-        .unique();
-      if (!content) {
-        missingContent += 1;
-        continue;
-      }
-      if (content.blobId) {
-        alreadyDeduped += 1;
-        continue;
-      }
-      if (content.storageId && !dryRun) throw new Error("CONTENT_STORAGE_VALIDATION_REQUIRED");
-
-      const fields = await readManPageContentFieldList(ctx, content);
-      const legacyChars = contentFieldsChars(fields);
-      if (!legacyChars) {
-        missingContent += 1;
-        continue;
-      }
-
-      legacyCharsRemoved += legacyChars;
-
-      if (dryRun) {
-        const existing = await findReusableContentBlob(ctx, {
-          contentSha256: page.contentSha256, contentFields: fields,
-        }, previewDigests);
-        if (!existing.blobId && !previewDigests.has(existing.contentDigest)) {
-          blobCharsCreated += legacyChars;
-          previewDigests.add(existing.contentDigest);
-        }
-        migrated += 1;
-        continue;
-      }
-
-      const blob = await findOrCreateContentBlob(ctx, {
-        contentSha256: page.contentSha256,
-        contentFields: fields,
-      });
-      if (blob.created) {
-        blobCreates += 1;
-        blobCharsCreated += legacyChars;
-      }
-      legacyChunksDeleted += await deleteLegacyContentChunks(ctx, page._id);
-      await ctx.db.patch(
-        content._id,
-        removeLegacyContentPatch({
-          contentSha256: page.contentSha256,
-          blobId: blob.blobId,
-        }),
-      );
-      migrated += 1;
-    }
-
-    return {
-      datasetReleaseId: release.datasetReleaseId,
-      releaseId: release._id,
-      dryRun,
-      limit,
-      scanned: result.page.length,
-      duplicateCandidates,
-      migrated,
-      alreadyDeduped,
-      skippedUnique,
-      missingContent,
-      blobCreates,
-      legacyChunksDeleted,
-      isDone: result.isDone,
-      continueCursor: result.continueCursor,
-      chars: {
-        legacyRemoved: legacyCharsRemoved,
-        blobCreated: blobCharsCreated,
-        estimatedNetSaved: legacyCharsRemoved - blobCharsCreated,
-      },
     };
   },
 });
