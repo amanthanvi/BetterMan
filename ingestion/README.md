@@ -16,7 +16,8 @@ Optional: `BETTERMAN_INGEST_WORKERS` sets the number of parse processes, clamped
 
 ## Large releases and recovery
 
-Ingest contract **7** must be deployed before this client writes. Release
+The deployed ingest contract must match the client's `REQUIRED_SCHEMA_VERSION`
+(`ingestion/ingestion/convex_client.py`) before this client writes. Release
 provenance is a JSON file in Convex storage, referenced from `releaseManifests`;
 page views read only the small release row. Page-upload counters use 16 shards;
 sealing folds their per-section counts in one bounded verification transaction,
@@ -62,7 +63,7 @@ It uploads 20,000 pages and declares/uploads notices for 17,300 packages, then
 activates only its local fixture. It refuses to replace an unrelated local
 Debian pointer. The report is `.perf-results/ingest-scale.json`; `--output` can
 select another path. Measurements are synthetic, not a Debian throughput or
-billing guarantee. See [PR 1 evidence](../docs/roadmap/b1-scale-evidence.md).
+billing guarantee. See [the B1 scale boundaries](../docs/roadmap/b1-scale-evidence.md).
 
 ## Parser fixtures
 
@@ -148,8 +149,12 @@ Fedora also resolves RPM-marked license files and named license documents in
 mixed-case package names. Python's RPM license lives under `/usr/lib[64]`.
 Arch resolves declared SPDX licenses; Alpine installs `spdx-licenses-text` and
 resolves declarations from `/usr/share/spdx/text` because many `-doc` packages
-ship no license copy. Packages without discoverable license text remain declared
-with `hasLicenseText: false`; license expressions alone are not published as text.
+ship no license copy. In these curated imports, packages without discoverable
+license text remain declared with `hasLicenseText: false`. Full-archive imports
+instead attach the standard text for the declared identifiers (from the verified
+distro license package where available, else the pinned SPDX License List), or a
+labelled "No license text is available for this package." record when no
+identifier matches. License expressions alone are never published as notice text.
 
 License records are size-checked before creating a release or uploading pages.
 The encoded stored record must fit below Convex's 1 MiB limit with 1 KiB reserved
@@ -184,12 +189,12 @@ parse gate; it never reaches the upload retry loop, and content is never
 truncated. This is a conservative ingestion budget for the storage HTTP action's
 64 MiB RAM, not Convex's 1 MiB document limit (page content lives in file storage).
 It applies to Debian, Ubuntu and translations too: a 16 MiB roff-source cap does
-not bound AST expansion. Contract v9 is unchanged.
+not bound AST expansion.
 
 `pnpm ingest:full-benchmark` accepts repeated `--package <name>` arguments for
 exact pinned-package rehearsals. See the [staging-failure audit](
-../docs/ingestion-notice-page-audit.md) for the notice-link and page-size
-measurements and limits.
+../docs/ingestion-notice-page-audit.md) for the notice-link rules and the
+page-size guard.
 
 `git-commit.1` was captured from
 <https://manpages.debian.org/trixie/git-man/git-commit.1.en.gz> (Git 2.47.3).
@@ -269,12 +274,12 @@ raw values are never printed.
 
 ### Translated manuals (#395)
 
-`--debian-translation <de|fr|es|pt-BR|ja|ru>` runs the same archive pipeline
+`--debian-translation <de|fr|es|pt-BR|ja|ru|ro|pl>` runs the same archive pipeline
 over one language root (`usr/share/man/<lang>/`) and publishes it as that
 locale's Debian release, to staging only. It is off by default: the separate
 `update-translations` workflow needs `BETTERMAN_DEBIAN_TRANSLATIONS=1` or its
 `debian_translations` input, and promotion needs its own authorization plus the
-Convex translated-release hold. Details and measurements: `docs/roadmap/b3-translations.md`.
+Convex translated-release hold. Details: `docs/roadmap/b3-translations.md`.
 
 `data/debian-trixie.json` pins snapshot, suite/component/architecture and the
 Release SHA256. Verified Release SHA256/size entries bind Contents-all,
@@ -353,8 +358,7 @@ includes are refused before spawning mandoc. Regression tests independently
 check the empty cwd/parent sentinel and the request checks. The current cached
 2,000-package audit rejects **0/13,243** renderable owner sources, and the expanded
 provider/dependency audit rejects **0/13,423**. The full parser replay also has
-zero failures; sqlite3, nomarch, mjpegtools and tio all render. See the evidence
-and full Contents case-collision report.
+zero failures; sqlite3, nomarch, mjpegtools and tio all render.
 
 Bare `.so` stubs and manual symlinks/hardlinks whose target has another route
 register redirect aliases. They create no duplicate canonical page or search
@@ -394,8 +398,8 @@ group under the existing election policy; the OpenBSD preference breaks only
 remaining ties. Full imports therefore require netcat-traditional for canonical
 `nc(1)`, while retaining netcat-openbsd and ncat as explicit alternate providers.
 This is a full-archive expectation, not permission for any package that Provides
-netcat. The [full-competitor audit](../docs/roadmap/b1-debian-nc-owner.md) records
-all curated owner differences and the second staging rehearsal.
+netcat. The [owner audit](../docs/roadmap/b1-debian-nc-owner.md) records
+all curated owner differences.
 
 ### Acquisition checkpoints and runner measurements
 
@@ -461,7 +465,7 @@ this worktree's matching loopback Convex configuration, refuses deploy keys, and
 writes `local-upload.json`; never point it at a shared backend. `--download-only`
 cannot be combined with upload and never creates a Convex client.
 `--audit-alternatives` extends the fixed sample with the competing providers
-listed in the evidence, elects routes, and audits renderable sources against the
+named in `audit_alternatives` (`ingestion/scripts/check_debian_archives.py`), elects routes, and audits renderable sources against the
 roff checks. It also performs no Convex writes and records every rejection.
 
 `--audit-command-pages` scans complete verified Contents and Packages metadata,
@@ -485,9 +489,8 @@ pages, aliases, licenses and activation emit phase timings for runner audits.
 The workflow's `debian_download_only: true` dispatch runs that acquisition-only
 mode for 2,000 packages in a separate job with no production environment or Convex
 secrets. It suppresses normal ingest/promotion regardless of their default inputs.
-It is prepared for an owner-authorized runner measurement and **was not run**:
-runner measurements count as shared execution. The [evidence document](../docs/roadmap/b1-debian-evidence.md)
-contains local results, audit dispositions and projections.
+Runner measurements count as shared execution and need owner authorization. The [evidence document](../docs/roadmap/b1-debian-evidence.md)
+contains the audit dispositions, defaults and runner budget.
 
 Contract **v8** retains the merged v4 license batches, extractor provenance,
 packed signatures, symbols and optional-argument metadata with real/alias
@@ -533,11 +536,9 @@ Cron opt-in: `BETTERMAN_UBUNTU_FULL=1`. Dispatch opt-in: `ubuntu_full: true`.
 Both default off. Promotion independently requires `ubuntu_full_promote: true`
 or `BETTERMAN_UBUNTU_FULL_PROMOTE=1`, plus `promote: true`; persisted
 `ubuntu-deb-extraction` is held server-side otherwise. HTTP activation cannot
-bypass it, and unscored full releases cannot promote. B2 uses v8 after #445's
-pending v7 deployment; all four B2 families share that one bump. Clients reject
-both v7 and v9 servers before writes, and promotion requires the exact v8 header.
-The translations stack follows as v9. No shared workflow is dispatched
-by implementation work.
+bypass it, and unscored full releases cannot promote. B2 introduced v8 for all
+four families. Clients reject any other server contract before writes, and
+promotion requires the exact header.
 
 No-upload rehearsal, with a fresh explicit workdir (relative to ingestion/):
 
@@ -548,7 +549,7 @@ pnpm ingest:full-benchmark --distro ubuntu --workdir ../.cache/b2/ubuntu-audit -
 Use `--packages 200` without `--curated` for a deterministic package sample.
 The curated mode discovers competitors using the complete verified Contents
 and checks elected command owners, aliases and notices before reporting success.
-See [Ubuntu evidence and runner projections](../docs/roadmap/b2-ubuntu-evidence.md).
+See [Ubuntu inputs, gates and owner boundary](../docs/roadmap/b2-ubuntu-evidence.md).
 
 ## Full Fedora from archives (B2)
 
@@ -573,9 +574,7 @@ pnpm ingest:full-benchmark --distro fedora --workdir ../.cache/b2/fedora-audit -
 pnpm ingest:full-benchmark --distro fedora --workdir ../.cache/b2/fedora-sample --packages 200
 ```
 
-[Evidence, exact selections, limits and projections](../docs/roadmap/b2-fedora-evidence.md).
-The lead dispatches staging measurement after merge; no implementation run
-changes shared data, enables variables or authorizes promotion.
+[Fedora inputs, notices and gates](../docs/roadmap/b2-fedora-evidence.md).
 
 ## Full Arch from archives (B2)
 
@@ -591,14 +590,14 @@ the retained archive cache stays at 2 GiB. Other families retain their own limit
 Cron opt-in is `BETTERMAN_ARCH_FULL=1`; manual opt-in is `arch_full: true`.
 Promotion independently requires `arch_full_promote: true` or
 `BETTERMAN_ARCH_FULL_PROMOTE=1`. All default off; persisted `arch-pkg-extraction`,
-index tiers and CAS enforce the server hold. The lead measures staging after merge.
+index tiers and CAS enforce the server hold.
 
 ```bash
 pnpm ingest:full-benchmark --distro arch --workdir ../.cache/b2/arch-audit --packages 50 --curated
 pnpm ingest:full-benchmark --distro arch --workdir ../.cache/b2/arch-largest --packages 1 --largest
 ```
 
-[Arch evidence, exact selections and projections](../docs/roadmap/b2-arch-evidence.md).
+[Arch inputs, limits and gates](../docs/roadmap/b2-arch-evidence.md).
 
 ## Full Alpine from archives (B2)
 
@@ -628,7 +627,8 @@ also write it under their workdir. It never rewrites the checked-in lock.
 The lead must verify its index-set `releaseSha256`, review the acquisition, then
 commit the complete `packageSha256` map into `ingestion/data/alpine-v3.23.json`.
 The November 9 refresh commits the map exported by a complete native-verified
-local rehearsal; its provenance and review procedure are in the Alpine evidence.
+local rehearsal. The refresh procedure is in the Alpine evidence; the rehearsal's
+provenance is in git history at 19d20ea1, docs/roadmap/b2-alpine-evidence.md.
 **Once the field is present, pins are required**: missing selected, runtime or later-discovered
 packages fail closed. Both native integrity and whole-file SHA256 are checked on
 new downloads and cache hits. Restored extraction receipts cannot override a
@@ -652,8 +652,10 @@ pnpm ingest:full-benchmark --distro alpine --workdir ../.cache/b2/alpine-full --
 `--full` exercises the actual publisher with a local sink, including command/parse
 gates, licenses, serialized page payloads and release manifest. It writes
 `release.json`, `report.json` and the Alpine pin proposal in the workdir without
-constructing a Convex client, uploading, or activating a release.
+constructing a Convex client, uploading, or activating a release. `--full` works
+for all four B2 distros (Ubuntu, Fedora, Arch, Alpine) and applies the publisher's
+2% parse gate. Pointing it at a `--workdir` created with `--packages N` fails with
+"Workspace was created for a different sample limit"; use a fresh workdir.
 
-[Alpine evidence, checksum semantics and limits](../docs/roadmap/b2-alpine-evidence.md).
-The lead dispatches staging measurement after merge; production still needs
-owner sign-off.
+[Alpine checksum semantics, pin refresh and limits](../docs/roadmap/b2-alpine-evidence.md).
+Production still needs owner sign-off.
