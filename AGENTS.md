@@ -29,6 +29,7 @@ Judgment calls CI cannot catch:
 | The `vercel` CLI stays out of the production dependency closure (asked of pnpm on a temporary copy, never written to the repo; retire it with the dev dependency) | `node scripts/check-vercel-prod-closure.mjs`, `scripts/check-vercel-prod-closure.test.mjs` |
 | Constants kept in both Python and Convex (generated contract version, option-row cap); generated-layer batch sizes come from the contract, not copies | `node scripts/check-keep-aligned.mjs`, `test_store_batch_sizes_follow_contract_limits` |
 | PR whitespace, test-config mixed with application code, Proof head SHA, perf-budget acknowledgement | `docs/agents/pr-guards.md` workflows |
+| Every status check the `main` ruleset requires has a CI job in a workflow triggered by `pull_request` | `node scripts/check-required-checks.mjs`, run by `.github/workflows/required-checks.yml` |
 | Ingestion must match the deployed Convex ingest contract before writes | `GET /ingest/contract` → `ConvexContractError` |
 | Accessible names and `data-bm-*` hooks in `DESIGN.md` | `nextjs/e2e/` |
 | Language list copies (`TRANSLATION_ROOTS`, workflow `LOCALES`, CLI `--debian-translation` choices, man-client bundles) | `test_all_translation_language_copies_match_b9`, `nextjs/scripts/build-man-client.test.ts` |

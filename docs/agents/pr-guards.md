@@ -1,8 +1,9 @@
 # Pull request guards
 
-`.github/workflows/pr-diff-guards.yml` and `.github/workflows/pr-proof.yml`
-check every pull request. Both listen for `edited`: correcting the Proof or
-Budget section reruns the relevant body checks without another commit.
+`.github/workflows/pr-diff-guards.yml`, `.github/workflows/pr-proof.yml` and
+`.github/workflows/required-checks.yml` check every pull request. The first
+two listen for `edited`: correcting the Proof or Budget section reruns the
+relevant body checks without another commit.
 
 ## Whitespace
 
@@ -102,3 +103,68 @@ The SHA is `github.event.pull_request.head.sha`. After another commit, update th
 
 0123456789abcdef0123456789abcdef01234567
 ```
+
+## Required checks without a job
+
+`scripts/check-required-checks.mjs` reads the rules that apply to `main`
+(`GET /repos/{repo}/rules/branches/main`) and fails when a required status
+check name is not produced by a job that runs on pull requests.
+
+It does not prevent anything. The ruleset on `main` has no bypass actors, so a
+pull request that deletes or renames a required job cannot merge anyway:
+GitHub shows the check as expected and waits for a run that never comes. The
+guard turns that silent wait into a failed check that names the missing check
+and says why; update the `fleet-merge-gate` ruleset first, then merge.
+
+A job counts only if it is in a `.github/workflows/*.yml` or `*.yaml` file whose
+top-level `on:` has a `pull_request` or `pull_request_target` trigger (mapping,
+list or scalar form). A job's check name is its `name:` if set, else its id.
+Dropping `pull_request:` from `ci.yml` is reported the same way.
+
+It runs from its own workflow, `.github/workflows/required-checks.yml`, on
+pull requests and pushes to `main`, so it still runs when a pull request
+breaks `ci.yml`: removes its `pull_request:` trigger or deletes a job there,
+including `ci_contracts`. The job, `required_checks`, is not itself a required
+check, so an outage of the rules API shows red but does not block merging. Not
+covered: a pull request that deletes or disables the guard's own workflow.
+
+The check fails closed. A `200` response with no rules, or with no
+`required_status_checks` rule, fails with a message that the ruleset returned
+no required checks: the ruleset may be disabled, in evaluate mode, or no longer
+target `main`. A redirect fails, as does a network error, timeout (10 s),
+non-200 status, invalid JSON or non-array payload, each after three attempts.
+
+The read needs no extra permission: the repository is public, so the endpoint
+answers without authentication. The workflow grants only `contents: read`, for
+checkout, and the step sends the job's `GITHUB_TOKEN` only to avoid the shared
+unauthenticated rate limit. A fork pull request's
+read-only token is enough. The token is never put in an error message.
+
+The workflow reader is a narrow line parser, not YAML (2-space indentation, no
+parser dependency). Documented limits. `ci.yml` has one of these today, a
+job-level `if:` on `dependency_review` that skips pushes and not pull requests,
+and none of the others:
+
+- Filters are not evaluated: `paths:`, `branches:`, `branches-ignore:` and
+  `types:` under `pull_request:`, and a job-level `if:`. A required job behind
+  one of them still counts, although a pull request that skips it would wait
+  for the check forever.
+- A job with `strategy:` (GitHub names its checks `<name> (<matrix values>)`,
+  even when `name:` is set), a job with `uses:` (a reusable workflow), and a
+  name built from `${{ }}` or written as a quoted key, block scalar or alias are
+  not resolved. Such a job never counts as a producer, so a required check that
+  only it could produce fails and says why.
+- A job id written with an anchor or another unreadable form is not seen, and
+  the lines under it belong to no job.
+- A line at indent 0 or 2 inside a multi-line quoted string or flow collection
+  of a job ends that job early, so a later `name:`, `strategy:` or `uses:` on
+  it is not read.
+- A workflow whose `on:` cannot be read (a one-line mapping, a multi-line flow
+  list) is ignored unless it holds a job that matches a required check with no
+  other producer, which then fails. A workflow whose jobs cannot be read (4-space indentation,
+  `jobs: {}`, an unreadable job id) is ignored unless a required check has no
+  other producer; that check's failure then lists the files that could not be
+  read.
+
+Run it locally with
+`GITHUB_REPOSITORY=amanthanvi/BetterMan node scripts/check-required-checks.mjs`.
