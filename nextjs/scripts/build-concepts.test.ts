@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { Concept, ConceptBlock } from '../lib/concepts'
-import { buildConcepts, serialize, writeConcepts } from './build-concepts.mjs'
+import { OUTPUT_FILE, buildConcepts, serialize, writeConcepts } from './build-concepts.mjs'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -49,7 +50,6 @@ describe('build-concepts', () => {
     const a = build({ 'a.md': concept('a'), 'b.md': concept('b') })
     const b = build({ 'b.md': concept('b'), 'a.md': concept('a') })
     expect(serialize(a)).toBe(serialize(b))
-    expect(serialize(buildConcepts())).toBe(serialize(buildConcepts()))
   })
 
   it('writes the gitignored data file as the serialized build, ending in one newline', () => {
@@ -62,6 +62,75 @@ describe('build-concepts', () => {
     expect(text).toBe(serialize(buildConcepts(dir)))
     expect(text.endsWith('}\n')).toBe(true)
     expect(JSON.parse(text).concepts.map((c: Concept) => c.slug)).toEqual(['example'])
+  })
+
+  it('leaves the data file on disk equal to a fresh build of content/concepts', () => {
+    // pretest and prelint write it. A bare or watching vitest against a stale or missing file fails here: run `pnpm concepts:build`.
+    expect(readFileSync(OUTPUT_FILE, 'utf8')).toBe(serialize(buildConcepts()))
+  })
+
+  it('pins the compiled output of the published explainers', () => {
+    // A changed hash in a pull request means the published concept data changed: review the diff of
+    // content/concepts and the parser. To update: `pnpm concepts:build`, then
+    // `shasum -a 256 nextjs/lib/concepts.generated.json`, and paste the digest here.
+    const sha256 = createHash('sha256').update(serialize(buildConcepts())).digest('hex')
+    expect(sha256).toBe('7a2f62cb4fdaac53f974a33ded555d42a2d847afd42d089195e0c8dde5ab5ce6')
+  })
+
+  describe('writeConcepts', () => {
+    function workDir(text = concept('example')) {
+      const dir = mkdtempSync(path.join(tmpdir(), 'bm-concepts-'))
+      dirs.push(dir)
+      writeFileSync(path.join(dir, 'example.md'), text)
+      const out = path.join(dir, 'out', 'out.json')
+      mkdirSync(path.dirname(out))
+      return { dir, out, files: () => readdirSync(path.dirname(out)) }
+    }
+
+    it('does not touch a file that already holds exactly these bytes', () => {
+      const { dir, out, files } = workDir()
+      writeConcepts(out, dir)
+      const old = new Date('2020-01-01T00:00:00Z')
+      utimesSync(out, old, old)
+      const before = statSync(out)
+      writeConcepts(out, dir)
+      const after = statSync(out)
+      expect(after.ino).toBe(before.ino)
+      expect(after.mtimeMs).toBe(old.getTime())
+      expect(files()).toEqual(['out.json'])
+    })
+
+    it('replaces a stale file by renaming a finished one over it, leaving no temp file', () => {
+      const { dir, out, files } = workDir()
+      writeFileSync(out, '{"concepts":[]}\n')
+      const before = statSync(out)
+      writeConcepts(out, dir)
+      expect(readFileSync(out, 'utf8')).toBe(serialize(buildConcepts(dir)))
+      expect(statSync(out).ino).not.toBe(before.ino)
+      expect(files()).toEqual(['out.json'])
+    })
+
+    it('creates a missing file', () => {
+      const { dir, out, files } = workDir()
+      writeConcepts(out, dir)
+      expect(readFileSync(out, 'utf8')).toBe(serialize(buildConcepts(dir)))
+      expect(files()).toEqual(['out.json'])
+    })
+
+    it('leaves an existing file untouched and no temp file when the build fails', () => {
+      const { dir, out, files } = workDir(concept('wrong'))
+      writeFileSync(out, 'previous\n')
+      expect(() => writeConcepts(out, dir)).toThrow('must match the file name')
+      expect(readFileSync(out, 'utf8')).toBe('previous\n')
+      expect(files()).toEqual(['out.json'])
+    })
+
+    it('removes its temp file when the write cannot complete', () => {
+      const { dir, out, files } = workDir()
+      mkdirSync(out) // a directory in the way: the final rename fails after the temp file is written
+      expect(() => writeConcepts(out, dir)).toThrow()
+      expect(files()).toEqual(['out.json'])
+    })
   })
 
   it('stops with the file name when a source breaks the rules, so a build never ships half the data', () => {

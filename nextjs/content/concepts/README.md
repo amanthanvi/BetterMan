@@ -12,6 +12,8 @@ which the app bundles at build time. That file is gitignored: `pnpm next:test`,
 `pnpm next:lint`, `next build` and `next dev` regenerate it (`pretest`, `prelint`,
 `next.config.ts`), and `pnpm concepts:build` does it by hand, for example before
 `tsc` or a bare `vitest`. A file that breaks the rules below stops each of them.
+`next dev` and `test:watch` compile the concepts once, at startup: after editing a
+concept file, run `pnpm concepts:build` (or restart them) to see the change.
 
 ## Review and publishing
 

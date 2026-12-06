@@ -4,7 +4,8 @@
 // shows a concept needs no read beyond the code. The JSON is gitignored: package.json
 // (pretest, prelint) and next.config.ts (build, dev) regenerate it.
 // Format and review flow: content/concepts/README.md.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -211,8 +212,25 @@ export function serialize(data) {
   return `${JSON.stringify(data, null, 1)}\n`
 }
 
+// Next calls the config function a second time without awaiting it (validateTurboNextConfig), and
+// `next dev` may run beside `pnpm next:test`, so a writer must never leave a truncated file for a
+// reader: skip identical content (no mtime change, no watcher event), else rename a finished file over it.
+// The temp name ends in .tmp and starts with a dot, so *.json imports, eslint and the .gitignore pattern skip it.
 export function writeConcepts(outFile = OUTPUT_FILE, dir = CONTENT_DIR) {
-  writeFileSync(outFile, serialize(buildConcepts(dir)))
+  const text = serialize(buildConcepts(dir))
+  try {
+    if (readFileSync(outFile, 'utf8') === text) return outFile
+  } catch {
+    // Missing or unreadable: write it.
+  }
+  const tmp = path.join(path.dirname(outFile), `.${path.basename(outFile, '.json')}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`)
+  try {
+    writeFileSync(tmp, text)
+    renameSync(tmp, outFile)
+  } catch (error) {
+    rmSync(tmp, { force: true })
+    throw error
+  }
   return outFile
 }
 

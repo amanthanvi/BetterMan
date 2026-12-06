@@ -42,3 +42,4 @@ venv/
 
 # Compiled from nextjs/content/concepts (nextjs/scripts/build-concepts.mjs)
 /nextjs/lib/concepts.generated.json
+/nextjs/lib/.concepts.generated.*.tmp
