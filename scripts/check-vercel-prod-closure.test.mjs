@@ -102,7 +102,6 @@ async function scratch({ root: rootPkg, a = {}, extraFake = {}, lockfile = true 
   return dir
 }
 const pnpm = async (dir, ...args) => assert.equal((await runPnpm([...args, ...STORE], dir)).code, 0, args.join(' '))
-const REPO = fileURLToPath(new URL('..', import.meta.url))
 const rootPackage = (extra) => ({ name: 'root', version: '1.0.0', private: true, packageManager, ...extra })
 const V = 'file:./fake/vercel', VA = 'file:../../fake/vercel'
 const verdict = (dir) => check(runPnpm, dir)
