@@ -8,25 +8,28 @@
 //   1. `pnpm install --frozen-lockfile --lockfile-only --offline`: the lockfile
 //      matches every workspace manifest. Without this a stale lockfile would
 //      hide a new production dependency.
-//   2. `pnpm --config.lockfile-only=true why vercel --prod -r --json`: lists every
+//   2. Positive control: `pnpm --config.lockfile-only=true why vercel -r --json`
+//      (no `--prod`) must find vercel
+//      (a dev dependency today). An empty answer means the query no longer
+//      works, so the check fails instead of passing on silence. If vercel was
+//      removed as a dev dependency on purpose, update or retire this check in
+//      the same pull request.
+//   3. The same query with `--prod` lists every
 //      path from a workspace project's `dependencies` or `optionalDependencies`
 //      (peers pnpm auto-installs included) to a package named vercel, however it
 //      is aliased. Empty means the closure is clean. `why` reads
 //      `node_modules/.pnpm/lock.yaml` in preference to `pnpm-lock.yaml` when it
 //      exists; the copy has none, and the config forces `pnpm-lock.yaml` anyway.
-//   3. Positive control: the same query without `--prod` must still find vercel
-//      (a dev dependency today). An empty answer means the query no longer
-//      works, so the check fails instead of passing on silence. If vercel was
-//      removed as a dev dependency on purpose, update or retire this check in
-//      the same pull request.
 //
 // Any non-zero exit, empty or unparseable output is a failure. The message names
 // pnpm's `ERR_PNPM_*` code and the first lines of its stderr.
 //
 // Not covered: a package that ships vercel inside its own tarball
-// (`bundledDependencies`) never appears in the lockfile graph. A workspace that
-// depends on a `file:` or `link:` directory outside the copied manifests fails
-// step 1 instead of being checked.
+// (`bundledDependencies`) never appears in the lockfile graph. A `link:`
+// dependency on a directory that is not a workspace project has no entry in the
+// lockfile graph either, so vercel reached through one passes unseen. A `file:`
+// dependency is judged by what the lockfile recorded for it, not by its
+// directory today. The repository has no `link:` or `file:` dependency.
 import { execFile } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
