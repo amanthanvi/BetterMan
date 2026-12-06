@@ -1,22 +1,17 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 
 import type { ReadingPreferences } from '../../lib/readingPrefs'
 import {
   DEFAULT_PREFS,
   READING_PREFS_STORAGE_KEY,
   getStoredReadingPrefs,
-  resetReadingPrefs,
   restoreReadingPrefs,
-  setReadingPrefs,
 } from '../../lib/readingPrefs'
 
 type ReadingPrefsContextValue = {
   prefs: ReadingPreferences
-  setPrefs: (prefs: ReadingPreferences) => void
-  updatePrefs: (partial: Partial<Omit<ReadingPreferences, 'version'>>) => void
-  reset: () => void
 }
 
 const ReadingPrefsContext = createContext<ReadingPrefsContextValue | null>(null)
@@ -39,24 +34,6 @@ export function ReadingPrefsProvider({
   // Start from the server's cookie value so hydration matches the body attributes.
   const [prefs, setPrefsState] = useState<ReadingPreferences>(initialPrefs)
 
-  const setPrefs = useCallback((next: ReadingPreferences) => {
-    setPrefsState(next)
-    setReadingPrefs(next)
-  }, [])
-
-  const updatePrefs = useCallback((partial: Partial<Omit<ReadingPreferences, 'version'>>) => {
-    setPrefsState((prev) => {
-      const next = { ...prev, ...partial, version: 1 } as ReadingPreferences
-      setReadingPrefs(next)
-      return next
-    })
-  }, [])
-
-  const reset = useCallback(() => {
-    setPrefsState(DEFAULT_PREFS)
-    resetReadingPrefs()
-  }, [])
-
   useEffect(() => {
     applyToBody(prefs)
   }, [prefs])
@@ -74,7 +51,7 @@ export function ReadingPrefsProvider({
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  const value = useMemo(() => ({ prefs, setPrefs, updatePrefs, reset }), [prefs, reset, setPrefs, updatePrefs])
+  const value = useMemo(() => ({ prefs }), [prefs])
   return <ReadingPrefsContext.Provider value={value}>{children}</ReadingPrefsContext.Provider>
 }
 

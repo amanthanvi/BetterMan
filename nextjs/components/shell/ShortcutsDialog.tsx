@@ -14,14 +14,12 @@ function shortcutGroupId(id: string): string {
 export function ShortcutsDialog({
   open,
   onOpenChange,
-  isManPage,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  isManPage: boolean
 }) {
   const t = useT()
-  const groups = shortcutGroups(isManPage)
+  const groups = shortcutGroups(false)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} label={t('Keyboard shortcuts')}>

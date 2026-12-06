@@ -10,7 +10,7 @@ import { OptionsTable } from './OptionsTable'
 import { collectBlockIds, optionRowIds } from './optionAnchors'
 import { tServer } from '../../lib/i18n/testing'
 
-const dir = join(__dirname, '../doc/__fixtures__')
+const dir = join(__dirname, '../../../ingestion/tests/fixtures/golden')
 const goldens = readdirSync(dir)
   .filter((f) => f.endsWith('.json'))
   .map((file) => ({ file, golden: JSON.parse(readFileSync(join(dir, file), 'utf8')) }))

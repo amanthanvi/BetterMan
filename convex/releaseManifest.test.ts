@@ -2,7 +2,6 @@
 import { convexTest, type TestConvex } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { internal } from "./_generated/api";
-import { startLegacyManifestVerification } from "./manifest";
 import { serializeStoredPayload, storedPayloadDigest } from "./_storedPayload";
 import schema from "./schema";
 
@@ -196,60 +195,21 @@ describe("content-addressed blob identity", () => {
   });
 });
 
-describe("legacy manifest diagnostics", () => {
-  it.each([0, 1])("never promotes observed alias count %s into a verified manifest", async (aliasCount) => {
-    vi.useFakeTimers();
+describe("undeclared manifests", () => {
+  it("fails closed on an active release without a declared manifest", async () => {
     const t = convexTest(schema, modules);
-    const { releaseId } = await t.mutation(internal.ingest.createRelease, { ...declaration(), aliasCount });
+    const { releaseId } = await t.mutation(internal.ingest.createRelease, declaration());
     await upload(t, "inline");
-    if (aliasCount) await t.mutation(internal.ingest.insertAliases, { datasetReleaseId: "candidate", aliases: [alias] });
     await t.run(async (ctx) => {
       await ctx.db.patch(releaseId, { manifestBasis: undefined, aliasCount: undefined, licenseCount: undefined });
       await ctx.db.insert("activeReleases", { ...activation(), releaseId, distro: "debian", locale: "en" });
     });
-    await t.mutation(internal.related.backfillActiveReleases, {});
-    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-    expect(await t.run((ctx) => ctx.db.get(releaseId))).toMatchObject({
-      sealed: true, manifestVerified: false, manifestError: "LEGACY_ALIAS_EXPECTATION_UNKNOWN", uploadedAliasCount: aliasCount,
-      manifestVerification: { phase: "complete" },
-    });
+    await expect(t.mutation(internal.related.backfillActiveReleases, {})).rejects.toThrow("RELEASE_MANIFEST_UNDECLARED: candidate (prod/debian)");
+    const release = await t.run((ctx) => ctx.db.get(releaseId));
+    expect(release?.sealed).not.toBe(true);
+    expect(release?.manifestVerified).not.toBe(true);
+    expect(await t.run((ctx) => ctx.db.system.query("_scheduled_functions").take(1))).toEqual([]);
     expect(await t.query(internal.related.activeMetadataStatus, {})).toMatchObject({ complete: false, releases: [{ manifestVerified: false }] });
-    await expect(t.mutation(internal.ingest.promoteActiveReleases, { fromStage: "prod", toStage: "staging", distros: ["debian"], activatedAt: activation().activatedAt })).rejects.toThrow("RELEASE_MANIFEST_UNVERIFIED");
-  });
-
-  it("keeps scan cursors and counters server-owned and bounds legacy pages to 100 per batch", async () => {
-    vi.useFakeTimers();
-    const t = convexTest(schema, modules);
-    const { releaseId } = await t.mutation(internal.ingest.createRelease, {
-      ...declaration(), pageCount: 105, sectionTotals: [{ section: "1", total: 105 }],
-    });
-    await upload(t, "inline", Array.from({ length: 105 }, (_, i) => page(`page-${i}`)));
-    await t.run(async (ctx) => {
-      await ctx.db.patch(releaseId, { manifestBasis: undefined, aliasCount: undefined });
-      const release = await ctx.db.get(releaseId);
-      if (!release) throw new Error("missing fixture release");
-      await startLegacyManifestVerification(ctx, release);
-      const started = await ctx.db.get(releaseId);
-      if (started?.manifestVerification?.jobId) await ctx.scheduler.cancel(started.manifestVerification.jobId);
-    });
-    await expect(t.mutation(internal.manifest.verifyLegacyBatch, { releaseId, cursor: "forged", pageCount: 105 } as never)).rejects.toThrow();
-    expect(await t.mutation(internal.manifest.verifyLegacyBatch, { releaseId })).toEqual({ status: "pending" });
-    expect(await t.run((ctx) => ctx.db.get(releaseId))).toMatchObject({ manifestVerification: { phase: "pages", pageCount: 100 } });
-    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-    expect(await t.run((ctx) => ctx.db.get(releaseId))).toMatchObject({ manifestVerified: false, manifestVerification: { phase: "complete", pageCount: 105 } });
-  });
-
-  it("records a legacy count mismatch without making an active release ready", async () => {
-    vi.useFakeTimers();
-    const t = convexTest(schema, modules);
-    const { releaseId } = await t.mutation(internal.ingest.createRelease, declaration());
-    await t.run(async (ctx) => {
-      await ctx.db.patch(releaseId, { manifestBasis: undefined });
-      await ctx.db.insert("activeReleases", { ...activation(), releaseId, distro: "debian", locale: "en" });
-    });
-    await t.mutation(internal.related.backfillActiveReleases, {});
-    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-    expect(await t.run((ctx) => ctx.db.get(releaseId))).toMatchObject({ manifestVerified: false, manifestError: "LEGACY_PAGE_COUNT_MISMATCH" });
-    expect(await t.mutation(internal.manifest.verifyLegacyBatch, { releaseId })).toEqual({ status: "failed" });
+    await expect(t.mutation(internal.ingest.activateRelease, activation())).rejects.toThrow("RELEASE_MANIFEST_UNVERIFIED");
   });
 });

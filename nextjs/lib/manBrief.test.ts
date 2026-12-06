@@ -8,7 +8,7 @@ import { briefFlagGroups, definitionHeadings, isModeHeading } from './manBrief'
 
 // The parser's golden fixtures: real manuals, as ingestion turns them into the document model.
 function fixture(name: string): { blocks: BlockNode[]; options: OptionItem[] } {
-  const raw = JSON.parse(readFileSync(join(__dirname, '../components/doc/__fixtures__', name), 'utf8')) as { doc: { blocks: BlockNode[] }; options?: OptionItem[] }
+  const raw = JSON.parse(readFileSync(join(__dirname, '../../ingestion/tests/fixtures/golden', name), 'utf8')) as { doc: { blocks: BlockNode[] }; options?: OptionItem[] }
   return { blocks: raw.doc.blocks, options: raw.options ?? [] }
 }
 

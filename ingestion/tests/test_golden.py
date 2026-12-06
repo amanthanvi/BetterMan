@@ -5,9 +5,8 @@ parsed. The result must match `fixtures/golden/<file>.json`. Regenerate with:
 
     uv run python -m pytest tests/test_golden.py --update-golden
 
-The same JSON files are copied into `nextjs/components/doc/__fixtures__` and
-rendered by the Next.js golden test, so both sides of the document model are
-checked against one artifact.
+The Next.js tests read these same JSON files in place, so both sides of the
+document model are checked against one artifact.
 """
 
 from __future__ import annotations
