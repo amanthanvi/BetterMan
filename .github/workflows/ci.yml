@@ -202,8 +202,6 @@ jobs:
           cache-to: type=gha,mode=max,scope=betterman-nextjs
 
   e2e:
-    needs:
-      - nextjs
     runs-on: ubuntu-latest
     # Covers a 15-minute prefetch plus the installer's retries (about 12 minutes).
     timeout-minutes: 30
