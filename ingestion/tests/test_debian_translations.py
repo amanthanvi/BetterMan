@@ -630,6 +630,15 @@ def test_all_translation_language_copies_match_b9():
                 assert set(options) - {"all"} == expected, (name, match[1])
                 checked.append((name, match[1]))
     assert ("update-translations", "locale") in checked
+    man_client = (repo / "nextjs/scripts/build-man-client.mjs").read_text()
+    assert "translatedLangsFromLocales" in man_client, (
+        "build-man-client.mjs must call translatedLangsFromLocales(root) so a new LANGS "
+        "entry gets a man-client bundle; do not reintroduce const TRANSLATED = [...]"
+    )
+    assert not re.search(r"const TRANSLATED = \[[^\]]*['\"]de['\"]", man_client), (
+        "build-man-client.mjs must not copy the language list; read LANGS via "
+        "translatedLangsFromLocales (see docs/i18n.md)"
+    )
 
 
 @pytest.mark.skipif(shutil.which("mandoc") is None, reason="needs mandoc")

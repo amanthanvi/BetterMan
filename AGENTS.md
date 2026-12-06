@@ -30,7 +30,7 @@ Judgment calls CI cannot catch:
 | PR whitespace, test-config mixed with application code, Proof head SHA, perf-budget acknowledgement | `docs/agents/pr-guards.md` workflows |
 | Ingestion must match the deployed Convex ingest contract before writes | `GET /ingest/contract` → `ConvexContractError` |
 | Accessible names and `data-bm-*` hooks in `DESIGN.md` | `nextjs/e2e/` |
-| Language list copies (`TRANSLATION_ROOTS`, workflow `LOCALES`, CLI `--debian-translation` choices) | `test_all_translation_language_copies_match_b9` |
+| Language list copies (`TRANSLATION_ROOTS`, workflow `LOCALES`, CLI `--debian-translation` choices, man-client bundles) | `test_all_translation_language_copies_match_b9`, `nextjs/scripts/build-man-client.test.ts` |
 
 Do not restate a row from this table in always-on prose. When a new check lands, add its row in the same change and delete any duplicate rule sentence.
 
