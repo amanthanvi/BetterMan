@@ -12,8 +12,8 @@ prepared but was not executed. PR #436 remains draft, rebased onto main
 and B5 #430. Ingest contract v5 retains every v4 field and adds providers;
 the independent generated-layer contract remains v2.
 
-[Machine-readable measurements](b1-debian-measurements.json) and the fixed
-[2,000-package selection](b1-debian-sample-selection.json) make the runs inspectable.
+Machine-readable measurements (raw data: git history at b3852923, docs/roadmap/b1-debian-measurements.json) and the fixed
+2,000-package selection (raw data: git history at b3852923, docs/roadmap/b1-debian-sample-selection.json) make the runs inspectable.
 The historical cold acquisition, previous-policy local storage probe and current
 parser/provider audits are recorded separately. Archive sample measurements are
 from correction head `196639a1aaad31a18eb80b0a8272dd9ed4fbae2a`; the v5 rebase's
@@ -28,7 +28,7 @@ ran main `614714a6` with contract v5. This correction rebased onto main
 landed. No workflow was dispatched, no shared
 Convex backend was contacted, and no production secret, variable, data or
 infrastructure changed. All new archive work below is local and no-upload.
-The [recovery artifact](b1-debian-recovery.json) records the full command audit,
+The recovery artifact (raw data: git history at b3852923, docs/roadmap/b1-debian-recovery.json) records the full command audit,
 archive/script hashes, selections and measurements.
 
 ### Why psql was missing
@@ -87,7 +87,7 @@ This is a full catalog/curated-command audit, not a full 17,323-archive replay.
 wget, ssh_config, rsync, nc, tar, systemd, vim, less, git, make, nginx,
 apache2, openssl (1ssl), python3, perl, ip, ps, psql and mysql.
 
-The nc owner and historical `nc_openbsd` entries in `b1-debian-measurements.json` are superseded by [b1-debian-nc-owner.md](b1-debian-nc-owner.md); JSON retains the original measurements without comment fields.
+The nc owner and historical `nc_openbsd` entries in the measurements dump (raw data: git history at b3852923, docs/roadmap/b1-debian-measurements.json) are superseded by [b1-debian-nc-owner.md](b1-debian-nc-owner.md); that JSON retains the original measurements without comment fields.
 
 **Every exclusion:** gcc(1) is in `gcc-14-doc` in non-free; gdb(1) is in
 `gdb-doc` in non-free. Both remain outside the selected main component and keep
@@ -348,7 +348,7 @@ Both complete, Release-verified Contents-all and Contents-amd64 indexes contain
 case spellings**. This is a full index audit, not a sample or an archive-content
 comparison; links/stubs can make two names refer to the same text. Architecture
 repetitions and compression variants are deduplicated by route/spelling.
-All routes, paths and owners are in [the collision report](b1-debian-case-collisions.json).
+All routes, paths and owners are in the collision report (raw data: git history at b3852923, docs/roadmap/b1-debian-case-collisions.json).
 
 | Normalized route | Original spellings | Packages |
 | --- | --- | --- |

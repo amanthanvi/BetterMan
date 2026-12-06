@@ -73,7 +73,7 @@ merge; these local measurements do not establish cloud completion.
 
 ## Local measurements
 
-[Machine-readable curated audit](b2-ubuntu-measurements.json), macOS arm64,
+Machine-readable curated audit (raw data: git history at b3852923, docs/roadmap/b2-ubuntu-measurements.json), macOS arm64,
 Python 3.14.10, mandoc 1.14.6, two acquisition/parse workers, fresh archive cache:
 
 - 51 selected packages plus dependencies: **62 acquired**, **137,856,328 bytes**.
@@ -95,7 +95,7 @@ The source/spool ratios project roughly 0.35 GB retained sources and 3-5 GB spoo
 with cache, in-flight archives and metadata, plan for **under 10 GB** incremental
 disk. Quotas and free-space checks fail closed if that projection is exceeded.
 
-A broader [deterministic 200-package sample](b2-ubuntu-sample.json) acquired
+A broader deterministic 200-package sample (raw data: git history at b3852923, docs/roadmap/b2-ubuntu-sample.json) acquired
 **242 packages / 574,932,022 bytes** cold in **23.40 s**, parsed **5,311 pages /
 6,708 aliases** in **49.98 s**, and exposed the one Kerberos include fixed above.
 A corrected replay against the same cached archives acquired the additional

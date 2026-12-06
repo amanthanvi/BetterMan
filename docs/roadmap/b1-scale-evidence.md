@@ -21,7 +21,7 @@ and real-package throughput remain outside this evidence.
 
 ## Local measurements
 
-Raw reproducible values are in [b1-scale-measurements.json](b1-scale-measurements.json).
+Raw reproducible values: raw data: git history at b3852923, docs/roadmap/b1-scale-measurements.json.
 The fixture has 20,000 English pages, four references and one option flag per page,
 and declarations plus nonblank synthetic notices for 17,300 packages. It includes
 `foo::bar(3)`, a >1 MiB provenance manifest, and a section past 19,000 pages.

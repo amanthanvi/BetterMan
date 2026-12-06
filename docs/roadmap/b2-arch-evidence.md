@@ -113,7 +113,7 @@ sources were **33.50 MB**, spool **210.73 MB**, and the
 largest notice **3,292,032 bytes**, validated through the stored-notice
 path. The 270-minute/under-10-GB runner plan above stays conservative.
 
-[Raw reports, selections, package hashes and owner map](b2-arch-measurements.json)
+Raw reports, selections, package hashes and owner map (raw data: git history at b3852923, docs/roadmap/b2-arch-measurements.json)
 record each pin-file digest, distinguishing the original pinned-index acquisition
 from the later exact include repair. The index/package hashes did not change.
 
@@ -139,7 +139,7 @@ all 28 owners, zero failures/unresolved. Fourteen package versions were absent
 from the current CDN and fell back on HTTP 404. All three current files databases
 differed in size from the immutable pins (two short bodies, one oversize), so they
 also fell back and verified against the original digests. These are bounded reason
-tags, not response text. See [cold report](b2-arch-cdn-measurements.json).
+tags, not response text. See cold report (raw data: git history at b3852923, docs/roadmap/b2-arch-cdn-measurements.json).
 
 Byte-scaled acquisition now projects **37.01 minutes locally** (including the
 package fallbacks), about **111 minutes at 3x**, within the retained 135-minute
