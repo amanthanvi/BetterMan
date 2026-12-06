@@ -77,7 +77,11 @@ The Next.js tests (`components/doc/DocRenderer.golden.test.tsx` and others) read
 
 `definition-leading-text.1` covers inline content before paragraphs and nested
 blocks, including prose before a single-line code example. `find-name.1` is an
-excerpt from Debian's find(1). The tar and ssh_config goldens retain their opening
+excerpt from Debian's find(1). `bash.1` and `curl.1` under `tests/fixtures/roff/`
+are excerpts of the upstream pages, with the kept line ranges recorded in
+`tests/test_golden.py`; page-scale behaviour (hundreds of options, one list of
+more than 50 items, option lists after hundreds of blocks, two-digit duplicate
+anchor suffixes) is covered by synthetic tests in `tests/test_mandoc_parser.py`. The tar and ssh_config goldens retain their opening
 archive/TAPE and ForwardAgent explanations. `tests/test_definition_content.py`
 checks every roff fixture against its rendered source: each `<dd>` opening must
 survive in the matching definition body (or the visible page body for converted
