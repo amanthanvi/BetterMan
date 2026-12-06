@@ -1,8 +1,8 @@
 /**
  * Renders the parser goldens through DocRenderer.
  *
- * The JSON under `__fixtures__` is copied verbatim from
- * `ingestion/tests/fixtures/golden`. If the Python document model changes
+ * The JSON is read in place from `ingestion/tests/fixtures/golden`, the same
+ * files the Python parser tests check. If the Python document model changes
  * shape, this test fails to type-check or render before anything ships.
  */
 import { readdirSync, readFileSync } from 'node:fs'
@@ -25,7 +25,7 @@ type Golden =
       doc: { toc: TocItem[]; blocks: BlockNode[] }
     }
 
-const dir = join(__dirname, '__fixtures__')
+const dir = join(__dirname, '../../../ingestion/tests/fixtures/golden')
 const files = readdirSync(dir).filter((f) => f.endsWith('.json'))
 
 const BLOCK_TYPES = new Set([

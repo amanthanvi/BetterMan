@@ -383,16 +383,14 @@ describe("release sealing", () => {
     expect(await t.mutation(internal.related.backfillActiveReleases, {})).toEqual({ scheduled: 0, skipped: 14, stopped: [] });
   });
 
-  it("does not declare a completed but unsealed legacy release ready", async () => {
-    vi.useFakeTimers();
+  it("does not declare a completed but unsealed undeclared release ready", async () => {
     const t = convexTest(schema, modules);
     const { releaseId } = await t.mutation(internal.ingest.createRelease, releaseInput("legacy", "debian", 1));
     await write(t, "inline", "legacy", "page");
     await t.run((ctx) => ctx.db.patch(releaseId, { relatedMetadataCompletedVersion: 1, manifestBasis: undefined, aliasCount: undefined }));
     await pointRelease(t, releaseId, "prod");
     expect((await t.query(internal.related.activeMetadataStatus, {})).complete).toBe(false);
-    expect(await t.mutation(internal.related.backfillActiveReleases, {})).toEqual({ scheduled: 1, skipped: 0, stopped: [] });
-    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    await expect(t.mutation(internal.related.backfillActiveReleases, {})).rejects.toThrow("RELEASE_MANIFEST_UNDECLARED");
     expect((await t.query(internal.related.activeMetadataStatus, {})).complete).toBe(false);
   });
 

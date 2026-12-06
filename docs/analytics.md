@@ -24,8 +24,8 @@ script, view and event routes, which an enabled project serves; a value already
 in the environment wins. Tracking starts on the first production deploy built
 after enablement. A deployment built before
 enablement needs a redeploy; changing runtime configuration alone is insufficient.
-Previews (whose events would also be billed), local runs, CI/E2E and the Docker
-image emit no analytics script or bootstrap. Do not supply production
+Previews (whose events would also be billed), local runs and CI/E2E emit no
+analytics script or bootstrap. Do not supply production
 environment/configuration outside a Vercel production deployment.
 
 The fixed inline bootstrap lives in `<head>`, reads the configured script source

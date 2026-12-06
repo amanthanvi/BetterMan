@@ -32,6 +32,17 @@ The job is not `continue-on-error`. A failed deployment or verification leaves t
 
 After an automatic Convex deployment, `related:backfillActiveReleases` validates
 active release manifests and schedules bounded hydration batches where needed.
+An active release without a declared manifest stops the whole call with
+`RELEASE_MANIFEST_UNDECLARED` and its ID; nothing verifies such a release, so
+replace its pointer with a declared release rather than retrying.
+Follow [bad ingestion release](bad-ingestion-release.md) to do it, for example
+`pnpm ingest:activate --release-id <declared-id> --stage staging`; a full-archive
+distro's prod pointer changes only through the held promotion path described there.
+When this error stops the deploy, the Convex functions are already deployed, but
+the steps after it in `.github/workflows/deploy.yml` (the task-phrase backfill,
+`pnpm convex:related-check` and the Vercel deploy) have not run. The error names
+only the first undeclared release it meets, so if staging and prod point at the
+same one, replace both pointers.
 A release stopped after three failed attempts is returned in `stopped` with its
 ID and distro; healthy releases still schedule in the same transaction.
 `pnpm convex:related-check` detects `backfillStopped` immediately and fails with
@@ -143,7 +154,7 @@ Prefer the workflow with a known-good Git SHA when possible so the production ar
 
 Vercel bills Build CPU minutes for every deployment it builds or finalizes: build time plus build-cache upload, rounded up to a whole minute, times the machine's vCPUs. Production is built in GitHub Actions, so BetterMan keeps Vercel's builders idle:
 
-- `nextjs/vercel.json` sets `git.deploymentEnabled: false`. A commit that carries this file creates no Git deployment, on `main` or any branch; `scripts/vercel-config.test.mjs` keeps it that way. A branch cut before #502 still builds a preview on each push until it is rebased. Previously every merge built twice (a Git production build that was never promoted, because the project does not auto-assign domains, then the workflow's prebuilt deploy), and every branch push built a preview. A preview has no Convex URL, so its man pages and API answer 500/503; CI's `nextjs`, `container_build` and `e2e` jobs are the pre-merge check, and the staged deployment's smoke checks above are the pre-promotion one.
+- `nextjs/vercel.json` sets `git.deploymentEnabled: false`. A commit that carries this file creates no Git deployment, on `main` or any branch; `scripts/vercel-config.test.mjs` keeps it that way. A branch cut before #502 still builds a preview on each push until it is rebased. Previously every merge built twice (a Git production build that was never promoted, because the project does not auto-assign domains, then the workflow's prebuilt deploy), and every branch push built a preview. A preview has no Convex URL, so its man pages and API answer 500/503; CI's `nextjs` and `e2e` jobs are the pre-merge check, and the staged deployment's smoke checks above are the pre-promotion one.
 - The project uses a fixed Standard build machine with on-demand concurrent builds off. Vercel bills Standard builds only when Elastic machines or on-demand concurrency are enabled. The team has one concurrent build slot (`concurrentBuilds: 1`), so a second build queues instead of running alongside. On 2026-11-05 a lone prebuilt upload recorded 4 CPU minutes and billed $0. With Elastic, the 15-second upload from `scripts/deploy-vercel.sh` billed 4 CPU minutes. **Prioritize production builds** stays on, so the production upload goes first in that queue. These are project settings, not repository files: if Build CPU minutes reappear on the usage page, check **Settings → Build and Deployment**.
 - The project is excluded from Observability Plus. Sentry reports errors, and base observability keeps one day of runtime logs. `abuse-scraping.md` explains how to re-include the project during an incident.
 - Preview and canceled deployments expire after a day, and production and errored ones after 30 days. Vercel always keeps the last 10 deployments created, the last 20 Ready production deployments (the rollback targets) and the last 20 Ready non-production deployments. It also keeps the latest preview of each active Git branch, and re-evaluating a deployment after an exception ends can take up to 30 days, so storage falls more slowly than the policy suggests. Vercel typically marks expired deployments for deletion within 48 hours; storage stops billing once they are deleted.

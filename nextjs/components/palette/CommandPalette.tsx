@@ -13,11 +13,9 @@ import { useFocusTrap } from '../../lib/useFocusTrap'
 import { manPageHref, withDistro, type Distro } from '../../lib/distro'
 import { useBodyScrollLock } from '../../lib/useBodyScrollLock'
 import { isTypingTarget } from '../../lib/dom'
-import { getScrollBehavior } from '../../lib/scroll'
 import { useDistro } from '../state/distro'
 import { useLang } from '../state/lang'
 import { useTheme } from '../state/theme'
-import { useToc } from '../state/toc'
 import { Kbd } from '../ui/Kbd'
 import { parsePaletteInput, parseSearchText } from '../../lib/paletteInput'
 import type { ClientT } from '../../lib/i18n/server'
@@ -50,13 +48,6 @@ type PaletteItem =
       id: string
       query: string
       distro?: Distro
-      run: () => void
-    }
-  | {
-      kind: 'heading'
-      id: string
-      title: string
-      level: number
       run: () => void
     }
 
@@ -132,8 +123,6 @@ function itemLabel(item: PaletteItem, t: ClientT) {
       return t('Search: {query}', { query: item.query })
     case 'page':
       return `${item.name}(${item.section})`
-    case 'heading':
-      return item.title
   }
 }
 
@@ -158,7 +147,6 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const distro = useDistro()
   const { t, tn, urlLang } = useLang()
   const theme = useTheme()
-  const toc = useToc()
 
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -335,22 +323,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       return baseActions.filter((a) => a.label.toLowerCase().includes(q))
     }
 
-    if (parsed.mode === 'headings') {
-      const q = parsed.text.trim().toLowerCase()
-      const matches = (q ? toc.items.filter((t) => t.title.toLowerCase().includes(q)) : toc.items).slice(0, 30)
-      return matches.map((t) => ({
-        kind: 'heading',
-        id: `heading:${t.id}`,
-        title: t.title,
-        level: t.level,
-        run: () => {
-          const behavior = getScrollBehavior()
-          document.getElementById(t.id)?.scrollIntoView({ behavior, block: 'start' })
-          window.location.hash = t.id
-          close()
-        },
-      }))
-    }
+    // A man page's headings are the man page script's palette; no App Router page has any.
+    if (parsed.mode === 'headings') return []
 
     const q = parsed.text.trim()
     if (!q) {
@@ -497,11 +471,6 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                         <>
                           <span aria-hidden="true">&gt; </span>
                           {item.label}
-                        </>
-                      ) : item.kind === 'heading' ? (
-                        <>
-                          <span aria-hidden="true"># </span>
-                          {item.title}
                         </>
                       ) : (
                         itemLabel(item, t)

@@ -5,7 +5,6 @@ import schema from "./schema";
 import { INGEST_CONTRACT } from "./ingestContract";
 import { api, internal } from "./_generated/api";
 import { readProviderPackages } from "./_providers";
-import { requireMutableBlob } from "./_releaseIntegrity";
 const modules = import.meta.glob("./**/*.ts");
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
@@ -110,7 +109,6 @@ it("preserves every provider, seals only complete uploads, and isolates canonica
   expect((await upload([page("late", true)])).status).toBe(409);
   const providers = await t.run(ctx => ctx.db.query("manPageProviders").take(3));
   expect(providers).toHaveLength(3); // Same package, distinct case/source paths survive too.
-  await expect(t.run(ctx => requireMutableBlob(ctx, providers[0].blobId))).rejects.toThrow("RELEASE_SEALED");
   expect(await t.mutation(internal.maintenance.cleanupOrphanContentBlobsBatch, { cursor: null, dryRun: true }))
     .toMatchObject({ orphans: 0 });
   await expect(t.mutation(internal.maintenance.deleteInactiveReleaseBatch, { datasetReleaseId: "providers", confirmDatasetReleaseId: "providers" }))

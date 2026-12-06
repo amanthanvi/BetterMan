@@ -133,23 +133,3 @@ export async function readAllManPageContentFields(
   );
   return Object.fromEntries(entries) as StoredContentFields;
 }
-
-export async function readManPageContentFieldList(
-  ctx: DbCtx,
-  content: Doc<"manPageContents">,
-): Promise<ContentField[]> {
-  const fields = await readAllManPageContentFields(ctx, content, true);
-  return CONTENT_KINDS.map((kind) => ({
-    kind,
-    value: fields[kind] ?? undefined,
-  }));
-}
-
-export function contentFieldsChars(
-  fields: StoredContentFields | ContentField[],
-): number {
-  if (Array.isArray(fields)) {
-    return fields.reduce((total, field) => total + (field.value?.length ?? 0), 0);
-  }
-  return CONTENT_KINDS.reduce((total, kind) => total + (fields[kind]?.length ?? 0), 0);
-}

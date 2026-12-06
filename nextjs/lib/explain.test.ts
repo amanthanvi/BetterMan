@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-// Copies of docs/examples/explain-*.json: the container build copies only convex/ and nextjs/.
+// The examples docs/explain-contract.md links to.
 import archive from './__fixtures__/explain-archive.json'
 import pipeline from './__fixtures__/explain-pipeline.json'
 import type { Explanation } from '../../convex/explain'

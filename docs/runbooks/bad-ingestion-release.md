@@ -16,6 +16,7 @@
 - Re-run ingestion with fixes; validate on staging first.
 - If the previous release lacks its original alias declaration, do not infer completeness from the aliases currently stored. Recover original ingestion evidence and validate it explicitly, or re-ingest under a new release ID. Keep the current data available until a verified replacement is ready.
 - Rollback targets must still exist. `prune-releases` retains the newest verified inactive release per distro by default (`keep_per_distro`); raise it before pruning if a longer rollback window is wanted.
+- Do not roll back to a release created before 2026-10-28, when upload-time option signatures shipped; prune such releases instead. Activating one that never completed the removed signature backfill leaves every page of that distro with an unavailable option input, which removes that distro's derived data, marks its portability cell input-unavailable on shared pages of the other distros, keeps `derived:status` unhealthy and makes the hourly derived cron retry. Activating a newer release heals it.
 
 ## Manual rollback command
 
