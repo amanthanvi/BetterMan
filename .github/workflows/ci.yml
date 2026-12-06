@@ -44,6 +44,11 @@ jobs:
       - name: Check bounded OSV exceptions
         run: node scripts/check-osv-exceptions.mjs
 
+      - name: Check required status checks have jobs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-required-checks.mjs
+
       - name: Check public Convex release isolation
         run: node scripts/check-convex-public-api.mjs
 

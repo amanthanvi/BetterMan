@@ -102,3 +102,21 @@ The SHA is `github.event.pull_request.head.sha`. After another commit, update th
 
 0123456789abcdef0123456789abcdef01234567
 ```
+
+## Required checks without a job
+
+`scripts/check-required-checks.mjs`, a step of the `ci_contracts` job, reads the
+rules that apply to `main` (`GET /repos/{repo}/rules/branches/main`) and fails
+when a required status check name is not produced by any job in
+`.github/workflows/*.yml`. A job's check name is its `name:` if set, else its
+id. A pull request that deletes or renames a required job therefore fails and
+names the check; update the `fleet-merge-gate` ruleset first, then merge.
+
+The read needs no extra permission: the repository is public, so the endpoint
+answers without authentication, and the step sends the job's `GITHUB_TOKEN`
+only to avoid the shared unauthenticated rate limit. A fork pull request's
+read-only token is enough. A network error, timeout (10 s) or non-200 response
+fails the step after three attempts. The workflow parser is a narrow line
+reader (2-space indentation; `${{ }}` and matrix names are not resolved), and
+it fails if a workflow declares jobs but none parse. Run it locally with
+`GITHUB_REPOSITORY=amanthanvi/BetterMan node scripts/check-required-checks.mjs`.
