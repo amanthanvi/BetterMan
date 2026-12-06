@@ -2,8 +2,10 @@
 
 Run `pnpm explain:record-gnu` from this worktree to regenerate
 `convex/fixtures/explain-differential.json`. Docker is required only for this
-manual recording; CI replays the committed expectations through the public
-Convex explain query. The generator and ordered-case SHA-256 hashes prevent a
+manual recording; CI replays the committed expectations through the explain
+query's handler for every line, and through the public Convex explain query for
+a sample that covers every distinct read, token kind, relation and diagnostic.
+The generator and ordered-case SHA-256 hashes prevent a
 changed generator from silently reusing old truth bits.
 
 `cases.mjs` enumerates ordered wrapper chains through depth three across every
