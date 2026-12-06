@@ -661,3 +661,54 @@ def test_cross_reference_links_keep_visible_boundary_whitespace() -> None:
     links = [inline for inline in parsed.doc.blocks[0].inlines if inline.type == "link"]
     assert len(links) == 4
     assert all(link.href == "/man/tar/1" for link in links)
+
+
+def _option_dl(start: int, count: int) -> str:
+    items = "".join(
+        f'<dt id="opt-{n}"><b>--opt-{n}</b></dt><dd>Option number {n}.</dd>'
+        for n in range(start, start + count)
+    )
+    return f"<dl>{items}</dl>"
+
+
+def test_options_are_not_capped_at_two_hundred_across_many_lists() -> None:
+    lists = "".join(_option_dl(start, 45) for start in range(0, 270, 45))
+    parsed = parse_mandoc_html(f'<div class="manual-text"><h1>OPTIONS</h1>{lists}</div>')
+    flags = [option.flags for option in parsed.options or []]
+    assert flags == [f"--opt-{n}" for n in range(270)]
+
+
+def test_one_option_list_is_not_capped_at_fifty_items() -> None:
+    parsed = parse_mandoc_html(
+        f'<div class="manual-text"><h1>OPTIONS</h1>{_option_dl(0, 88)}</div>'
+    )
+    flags = [option.flags for option in parsed.options or []]
+    assert flags == [f"--opt-{n}" for n in range(88)]
+    assert [option.anchorId for option in parsed.options or []][-1] == "opt-87"
+
+
+def test_option_lists_after_many_top_level_blocks_are_still_extracted() -> None:
+    # Heading, 525 filler paragraphs, then the two option lists at indices 526 and 527.
+    filler = "".join(f"<p>Filler paragraph {n}.</p>" for n in range(525))
+    parsed = parse_mandoc_html(
+        f'<div class="manual-text"><h1>DESCRIPTION</h1>{filler}'
+        f"{_option_dl(0, 3)}{_option_dl(3, 2)}</div>"
+    )
+    assert len(parsed.doc.blocks) == 528
+    assert [option.flags for option in parsed.options or []] == [f"--opt-{n}" for n in range(5)]
+
+
+def test_many_punctuation_terms_keep_unique_ids_and_do_not_poison_a_later_bare_option() -> None:
+    # 52 punctuation terms (the full bash.1 reached def-52), then the real bare `--` at def-53.
+    marks = ("!;:,.?~^%#@&" * 5)[:52]
+    terms = "".join(f"<dt>{mark}</dt><dd>Mark {n}.</dd>" for n, mark in enumerate(marks))
+    parsed = parse_mandoc_html(
+        '<div class="manual-text"><h1>DESCRIPTION</h1>'
+        f'<dl>{terms}<dt><code class="Fl">--</code></dt><dd>End of options.</dd></dl></div>'
+    )
+    ids = [item.id for item in parsed.doc.blocks[1].items]
+    assert ids == ["def", *(f"def-{n}" for n in range(2, 54))]
+    assert len(set(ids)) == len(ids) == 53
+    assert [(option.flags, option.anchorId) for option in parsed.options or []] == [
+        ("--", "def-53")
+    ]
