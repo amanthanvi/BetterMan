@@ -203,6 +203,35 @@ test('a changed package.json test script is test-runner config', () => {
   assert.equal(evaluateMix({ paths: ['package.json', 'convex/http.ts'] }).ok, true)
 })
 
+test('pre and post hooks of test scripts are test-runner config', () => {
+  const json = (scripts) => JSON.stringify({ scripts })
+  const base = { test: 'vitest run', e2e: 'playwright test', build: 'next build' }
+  // Hooks that pnpm runs around a test script. pretest:watch and posttest are
+  // the bare and colon-suffixed forms the old pattern missed; prenext:test was
+  // already matched through its namespace.
+  for (const key of ['pretest', 'posttest', 'pretest:watch', 'pree2e', 'poste2e', 'prenext:test']) {
+    const withHook = { ...base, [key]: 'node scripts/build-concepts.mjs' }
+    assert.equal(packageJsonTestScriptsChanged(json(base), json(withHook)), true, `added ${key}`)
+    assert.equal(packageJsonTestScriptsChanged(json(withHook), json(base)), true, `removed ${key}`)
+    assert.equal(
+      packageJsonTestScriptsChanged(json(withHook), json({ ...base, [key]: 'node scripts/other.mjs' })),
+      true,
+      `edited ${key}`,
+    )
+  }
+  // Lifecycle hooks that are not test scripts, and names that only look like one.
+  for (const key of ['prebuild', 'prepare', 'postinstall', 'prelint', 'preview', 'pretty', 'prettier:check', 'pretest-data']) {
+    const withHook = { ...base, [key]: 'node scripts/build-concepts.mjs' }
+    assert.equal(packageJsonTestScriptsChanged(json(base), json(withHook)), false, `added ${key}`)
+    assert.equal(packageJsonTestScriptsChanged(json(withHook), json(base)), false, `removed ${key}`)
+    assert.equal(
+      packageJsonTestScriptsChanged(json(withHook), json({ ...base, [key]: 'node scripts/other.mjs' })),
+      false,
+      `edited ${key}`,
+    )
+  }
+})
+
 test('a test-script edit in nextjs/package.json is not application code', () => {
   assert.equal(isApplicationCode('nextjs/package.json'), false)
   assert.equal(isApplicationCode('nextjs/pyproject.toml'), false)
