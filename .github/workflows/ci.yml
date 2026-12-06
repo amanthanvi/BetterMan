@@ -202,7 +202,7 @@ jobs:
 
       - uses: ./.github/actions/setup-playwright
 
-      - name: Provision local Convex + seed E2E data
+      - name: Provision local Convex, build Next.js and seed E2E data
         env:
           CONVEX_AGENT_MODE: anonymous
           BETTERMAN_E2E_SEED: "1"
@@ -212,7 +212,64 @@ jobs:
         run: |
           set -euo pipefail
 
-          npx convex dev --once
+          # On any failure, say whether Convex is still up and show its log. The
+          # build log is printed in full below when the build is what failed.
+          report_convex_on_failure() {
+            local status=$?
+            if ((status != 0)); then
+              if kill -0 "${convex_pid:-0}" 2>/dev/null; then
+                echo "convex dev (pid ${convex_pid:-?}) is still running." >&2
+              else
+                echo "::error::convex dev is not running." >&2
+              fi
+              echo "::group::tail of /tmp/betterman-convex.log" >&2
+              tail -n 200 /tmp/betterman-convex.log >&2
+              echo "::endgroup::" >&2
+            fi
+          }
+          convex_pid=
+          trap report_convex_on_failure EXIT
+
+          # Runs "$@" with the environment the Next.js build and server have
+          # always had: this step's Convex and seed variables are not part of it.
+          with_next_env() (
+            trap - EXIT
+            unset CONVEX_AGENT_MODE BETTERMAN_E2E_SEED BETTERMAN_DATASET_STAGE
+            set -a
+            # shellcheck disable=SC1091
+            . ./.env.local
+            set +a
+
+            export CONVEX_URL="${CONVEX_URL:-$VITE_CONVEX_URL}"
+            export NEXT_PUBLIC_CONVEX_URL="$CONVEX_URL"
+            export CONVEX_INGEST_SECRET="e2e-secret"
+            export RATE_LIMIT_TAG_KEY="e2e-rate-limit-key"
+            export PUBLIC_BASE_URL="http://127.0.0.1:3000"
+
+            exec "$@"
+          )
+
+          # One long-running convex dev does the first push and then keeps serving.
+          nohup npx convex dev --tail-logs disable > /tmp/betterman-convex.log 2>&1 &
+          convex_pid=$!
+          echo "$convex_pid" > /tmp/betterman-convex.pid
+
+          for _ in {1..300}; do
+            if grep -q "Convex functions ready" /tmp/betterman-convex.log; then
+              break
+            fi
+            if ! kill -0 "$convex_pid" 2>/dev/null; then
+              echo "::error::convex dev exited before its functions were ready" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if ! grep -q "Convex functions ready" /tmp/betterman-convex.log; then
+            echo "::error::Timed out waiting for Convex" >&2
+            exit 1
+          fi
+
           # convex dev regenerated convex/_generated; the committed copy must match
           # it. The AI guideline files under ai/ come from `convex ai-files` instead.
           drift="$(git status --porcelain -- convex/_generated ':(exclude)convex/_generated/ai')"
@@ -222,24 +279,15 @@ jobs:
             git diff --stat -- convex/_generated >&2
             exit 1
           fi
+
+          # The production build never talks to Convex (it only inlines the URL
+          # from .env.local), so it runs while the deployment is configured and seeded.
+          with_next_env pnpm -C nextjs build > /tmp/betterman-build.log 2>&1 &
+          build_pid=$!
+          echo "$build_pid" > /tmp/betterman-build.pid
+
           npx convex env set CONVEX_INGEST_SECRET "$CONVEX_INGEST_SECRET"
           npx convex env set RATE_LIMIT_TAG_KEY "$RATE_LIMIT_TAG_KEY"
-
-          nohup npx convex dev --tail-logs disable > /tmp/betterman-convex.log 2>&1 &
-          echo $! > /tmp/betterman-convex.pid
-
-          for _ in {1..60}; do
-            if grep -q "Convex functions ready" /tmp/betterman-convex.log; then
-              break
-            fi
-            sleep 1
-          done
-
-          if ! grep -q "Convex functions ready" /tmp/betterman-convex.log; then
-            echo "Timed out waiting for Convex"
-            tail -n 200 /tmp/betterman-convex.log || true
-            exit 1
-          fi
 
           set -a
           # shellcheck disable=SC1091
@@ -248,24 +296,20 @@ jobs:
 
           CONVEX_HTTP_URL="${CONVEX_SITE_URL:-$VITE_CONVEX_SITE_URL}" node scripts/seed-convex-e2e.mjs
 
-      - name: Start Next.js
-        run: |
-          set -euo pipefail
+          build_status=0
+          wait "$build_pid" || build_status=$?
+          cat /tmp/betterman-build.log
+          if ((build_status != 0)); then
+            echo "::error::pnpm -C nextjs build failed with status ${build_status}" >&2
+            exit 1
+          fi
 
-          set -a
-          # shellcheck disable=SC1091
-          . ./.env.local
-          set +a
+          if ! kill -0 "$convex_pid" 2>/dev/null; then
+            echo "::error::convex dev exited while Next.js was building" >&2
+            exit 1
+          fi
 
-          export CONVEX_URL="${CONVEX_URL:-$VITE_CONVEX_URL}"
-          export NEXT_PUBLIC_CONVEX_URL="$CONVEX_URL"
-          export CONVEX_INGEST_SECRET="e2e-secret"
-          export RATE_LIMIT_TAG_KEY="e2e-rate-limit-key"
-          export PUBLIC_BASE_URL="http://127.0.0.1:3000"
-
-          pnpm -C nextjs build
-
-          nohup pnpm -C nextjs exec next start -p 3000 > /tmp/betterman-next.log 2>&1 &
+          with_next_env nohup pnpm -C nextjs exec next start -p 3000 > /tmp/betterman-next.log 2>&1 &
 
           for _ in {1..60}; do
             if curl -fsS http://127.0.0.1:3000/robots.txt >/dev/null; then
