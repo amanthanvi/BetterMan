@@ -217,17 +217,17 @@ jobs:
           report_convex_on_failure() {
             local status=$?
             if ((status != 0)); then
-              if kill -0 "${convex_pid:-0}" 2>/dev/null; then
-                echo "convex dev (pid ${convex_pid:-?}) is still running." >&2
+              if [[ -n "${convex_pid:-}" ]] && kill -0 "$convex_pid" 2>/dev/null; then
+                echo "convex dev (pid $convex_pid) is still running." >&2
               else
                 echo "::error::convex dev is not running." >&2
               fi
               echo "::group::tail of /tmp/betterman-convex.log" >&2
-              tail -n 200 /tmp/betterman-convex.log >&2
+              tail -n 200 /tmp/betterman-convex.log >&2 || true
               echo "::endgroup::" >&2
             fi
           }
-          convex_pid=
+          convex_pid=""
           trap report_convex_on_failure EXIT
 
           # Runs "$@" with the environment the Next.js build and server have
@@ -250,10 +250,13 @@ jobs:
           )
 
           # One long-running convex dev does the first push and then keeps serving.
+          : > /tmp/betterman-convex.log
           nohup npx convex dev --tail-logs disable > /tmp/betterman-convex.log 2>&1 &
           convex_pid=$!
-          echo "$convex_pid" > /tmp/betterman-convex.pid
 
+          # A Convex push error (bundle, schema or typecheck) keeps the long-lived
+          # convex dev alive, so it shows up here as the ready timeout with the log
+          # tail; the parallel nextjs job reports it fast via convex:typecheck and convex:test.
           for _ in {1..300}; do
             if grep -q "Convex functions ready" /tmp/betterman-convex.log; then
               break
@@ -284,7 +287,6 @@ jobs:
           # from .env.local), so it runs while the deployment is configured and seeded.
           with_next_env pnpm -C nextjs build > /tmp/betterman-build.log 2>&1 &
           build_pid=$!
-          echo "$build_pid" > /tmp/betterman-build.pid
 
           npx convex env set CONVEX_INGEST_SECRET "$CONVEX_INGEST_SECRET"
           npx convex env set RATE_LIMIT_TAG_KEY "$RATE_LIMIT_TAG_KEY"
@@ -308,12 +310,23 @@ jobs:
             echo "::error::convex dev exited while Next.js was building" >&2
             exit 1
           fi
+          # The wrapper pid can outlive the local backend, so also ask the backend.
+          if ! curl -fsS -m 5 "${CONVEX_URL:-$VITE_CONVEX_URL}/instance_name" >/dev/null 2>&1; then
+            echo "::error::the local Convex backend is not answering" >&2
+            exit 1
+          fi
 
           with_next_env nohup pnpm -C nextjs exec next start -p 3000 > /tmp/betterman-next.log 2>&1 &
+          next_pid=$!
 
           for _ in {1..60}; do
             if curl -fsS http://127.0.0.1:3000/robots.txt >/dev/null; then
               exit 0
+            fi
+            if ! kill -0 "$next_pid" 2>/dev/null; then
+              echo "::error::next start exited before it was ready" >&2
+              tail -n 200 /tmp/betterman-next.log >&2 || true
+              exit 1
             fi
             sleep 1
           done
