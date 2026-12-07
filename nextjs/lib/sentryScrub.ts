@@ -4,7 +4,8 @@
  * carries: the browser's HttpContext puts the full page URL in
  * `request.url`, breadcrumbs keep navigation and fetch URLs, and transaction
  * names and spans can hold a URL. These hooks redact both values everywhere in
- * an outgoing event or breadcrumb, in all three Sentry configs.
+ * an outgoing event or breadcrumb, in both Sentry configs (client, and the
+ * server config that the Node and edge runtimes share).
  */
 /**
  * Query parameters that carry what a reader typed: explain's `cmd`, search's

@@ -1,7 +1,7 @@
 import type { ReadingPreferences } from './readingPrefs'
 
 export const CUSTOM_EVENTS = ['explain used', 'palette opened', 'portability toggled', 'composer copied', 'concept opened', 'problem reported'] as const
-export const PREFERENCE_AXES = ['fontSize', 'fontFamily', 'lineHeight', 'columnWidth', 'codeTheme'] as const satisfies readonly (keyof ReadingPreferences)[]
+export const PREFERENCE_AXES = ['fontSize'] as const satisfies readonly (keyof ReadingPreferences)[]
 
 type AnalyticsEvent =
   | [name: typeof CUSTOM_EVENTS[number]]

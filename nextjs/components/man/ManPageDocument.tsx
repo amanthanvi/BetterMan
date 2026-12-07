@@ -136,7 +136,7 @@ export function ManPageDocument({
           </aside>
         ) : null}
 
-        <div className="mx-auto w-full min-w-0 max-w-[var(--bm-reading-column-width)] lg:mx-0">
+        <div className="mx-auto w-full min-w-0 max-w-text lg:mx-0">
           {translation ? (
             <p data-bm-translation={translation.state} className="mb-4 text-xs text-ink-3">
               {translation.state === 'translated' ? (

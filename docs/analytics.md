@@ -24,8 +24,8 @@ script, view and event routes, which an enabled project serves; a value already
 in the environment wins. Tracking starts on the first production deploy built
 after enablement. A deployment built before
 enablement needs a redeploy; changing runtime configuration alone is insufficient.
-Previews (whose events would also be billed), local runs, CI/E2E and the Docker
-image emit no analytics script or bootstrap. Do not supply production
+Previews (whose events would also be billed), local runs and CI/E2E emit no
+analytics script or bootstrap. Do not supply production
 environment/configuration outside a Vercel production deployment.
 
 The fixed inline bootstrap lives in `<head>`, reads the configured script source
@@ -99,7 +99,7 @@ including client-side history changes; do not add a second route observer.
 | --- | --- | --- |
 | `palette opened` | none | Once per successful palette open, including keyboard opens and reopens. |
 | `explain used` | none | Once per rendered explanation; the command is never sent. |
-| `pref changed` | exactly `axis`: `fontSize`, `fontFamily`, `lineHeight`, `columnWidth`, `codeTheme` | Once per changed axis, including reset. Never the chosen value; reselecting a value, hydration and storage synchronization do not count. |
+| `pref changed` | exactly `axis`: `fontSize`, the only reading preference since C7 ([#409](https://github.com/amanthanvi/BetterMan/issues/409)) | Once per changed axis, including reset. Never the chosen value; reselecting a value, hydration and storage synchronization do not count. |
 | `composer copied` | none | Existing composer interaction; no copied command. |
 | `portability toggled`, `concept opened`, `problem reported` | none | Existing typed event names retained for their call sites. |
 
@@ -119,7 +119,10 @@ dashboard. Repository tests do not prove receipt of real production events.
 
 C7 ([#409](https://github.com/amanthanvi/BetterMan/issues/409)) evidence restarts
 from the deploy that introduces this integration: record that deploy date rather
-than joining counts across providers. B4's optional traffic signal and page-count
+than joining counts across providers. The C7 read (2026-10-30 to 2026-12-01, about
+66,700 pageviews) found 26 `pref changed` events from 2 visitors: one changed every
+axis in a single session and the other changed `fontSize` twice. Font size stayed;
+the other four axes were removed. B4's optional traffic signal and page-count
 export are gone; **popcon alone drives the tier**. No analytics counts are consumed
 by the dataset workflow; [#445](https://github.com/amanthanvi/BetterMan/pull/445)
 dropped its planned export before merging.

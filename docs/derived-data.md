@@ -2,9 +2,8 @@
 
 Public man-page fetches return a compact optional `derived` member, separate from
 the upstream Python/TypeScript document model. No public function accepts a stage.
-Prod activation/promotion schedules the builder; hourly cron jobs bootstrap legacy
-signatures and resume derived work. Bootstrap starts within an hour of deployment;
-completion depends on corpus size. New upstream source still arrives at ingestion.
+Prod activation/promotion schedules the builder; an hourly cron job resumes derived
+work. New upstream source still arrives at ingestion.
 
 ## Option inputs and extractor provenance
 
@@ -29,16 +28,22 @@ inputs clear signature metadata so an older cached signature cannot revive them.
 The mirrored ingest contract rejects an incompatible server before any write;
 see the deployment sequence below.
 
-Old parsed data needs a one-time migration. `derivedSignatures.backfillActive`
-processes sealed, verified prod releases with server-owned progress. Ready upload
-signatures are reused with zero Storage reads. Otherwise it caches by exact shared
-blob/storage/content identity, never by a raw roff hash alone: two historical
-parsers may have produced different options from the same source. At most one
-uncached payload enters an action, with 32 MB Storage and 2,048,000-byte options
-limits. Legacy chunk reads are options-only, at most eight contiguous chunks.
-Cached batches stop before a 2 MB estimated signature-read budget. Concurrent first
-misses in different releases can repeat a one-time fetch; subsequent reads reuse
-the persisted exact-source cache. This is not a strict global exactly-once lock.
+Every page upload writes its `derivedPageInputs` row, ready or unavailable, in the
+same mutation that inserts the page. The builder creates an unavailable row for a
+page that has none and never downloads stored content to recover options. The one-time
+signature migration for releases that predate upload-time signatures
+(`derivedSignatures`) finished and was removed. Its rows remain:
+`derivedSignatureBackfills` and `derivedSignatureFailures` rows are deleted with
+their release's children when it is pruned, and `derivedLegacySignatures` rows by
+the orphan cache sweep.
+
+Do not activate a release created before 2026-10-28 that never completed that
+migration (two sealed production releases, macOS 2026-10-18 and FreeBSD
+2026-10-19, never did). Each of its pages gets an unavailable input
+(`OPTION_SIGNATURE_UNAVAILABLE`), so the distro's derived rows are discarded, its
+portability cell reads input-unavailable on shared pages of the other distros,
+`derived:status` stays unhealthy and the hourly cron keeps retrying until a newer
+release is activated.
 
 Unknown historical extraction never creates version marks. An unmatched flag in
 an incompletely known historical parse is unknown, not proof of absence.
@@ -112,12 +117,12 @@ without promising an in-progress build for permanently unavailable inputs.
 One missing content/signature row does not abort the locale. It produces a visible
 failure record and a targeted page retry. Hourly resumption refreshes active inputs,
 reacquires dependency pins and resumes failed/canceled jobs without a forced
-rebuild. Repairs retry failed names, not all 141k pages. A completed signature
-migration also revisits relevant alias consumers. Unverified legacy peers block
+rebuild. Repairs retry failed names, not all 141k pages. A signature refresh
+(`derived:signatureRefresh`) also revisits relevant alias consumers. Unverified legacy peers block
 readiness rather than otherwise valid promotion.
 
 Pins and operational progress live in separate status tables. Required release,
-pending scan/migration and ready-summary references prevent pruning even after a
+pending scan and ready-summary references prevent pruning even after a
 lease expires. Pins transfer/release as ownership changes. Unservable rows cannot
 pin an old release indefinitely through A → B → C or rollback. A predecessor
 still required by the active release remains intentionally pinned. The inactive
@@ -242,16 +247,14 @@ Without a local deploy key, run the `ops-status` workflow from GitHub Actions. I
 
 `derived:status` reports healthy/state, failures, pending jobs, scanned/recomputed/
 cache-hit counts, batches and last progress. The check exits nonzero for pending,
-blocked, failed or unresolved skipped data. `derivedSignatures:status` exposes the
-one-time bootstrap separately. Use the failed-page codes before repairing source
-rows; hourly resumption handles repaired data without forcing a full rebuild.
+blocked, failed or unresolved skipped data. Use the failed-page codes before
+repairing source rows; hourly resumption handles repaired data without forcing a full rebuild.
 
-`pnpm derived:benchmark` creates a dedicated loopback-only local backend and runs
-synthetic multi-distro promotions. It guards environment/config bytes, uses a
-separate database and exact owned-process cleanup, and refuses non-local targets.
-Seed retries/quota cooldown are outside timed builds. Measurements and a linear
-B1 projection describe this local synthetic workload, not production network,
-content distribution, or billing latency. See the PR evidence for the final run.
+The derived-data builds were benchmarked once on a dedicated loopback-only local
+backend with synthetic multi-distro promotions. Seed retries/quota cooldown were
+outside timed builds. Measurements and a linear B1 projection describe that local
+synthetic workload, not production network, content distribution, or billing
+latency. See the PR evidence for the final run.
 
 ## Deployment order
 
@@ -268,8 +271,8 @@ and all three orphan sweeps (content, manifest files and derived caches).
 
 Deploy integrated Convex schema/functions first, then the matching Next app. Only
 then run the matching ingestion client: its contract preflight rejects either
-older or newer protocol versions before any writes. Hourly jobs bootstrap
-existing stored data and resume failures; fresh
+older or newer protocol versions before any writes. An hourly job resumes
+failures; fresh
 upstream coverage still arrives with ingestion. Use the read-only status check
 to distinguish healthy completion from partial unavailable pages.
 

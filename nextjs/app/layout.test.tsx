@@ -6,18 +6,11 @@ import type { ReadingPreferences } from '../lib/readingPrefs'
 import { ANALYTICS_BOOT_SCRIPT } from '../lib/analyticsBoot'
 import RootLayout from './layout'
 
-const saved: ReadingPreferences = {
-  version: 1,
-  fontSize: 'large',
-  fontFamily: 'mono',
-  lineHeight: 'compact',
-  columnWidth: 'narrow',
-  codeTheme: 'dark',
-}
+const cookie = vi.hoisted(() => ({ prefs: '' }))
 
 vi.mock('next/headers', () => ({
   cookies: async () => ({
-    get: (name: string) => (name === 'bm-reading-prefs' ? { value: JSON.stringify(saved) } : undefined),
+    get: (name: string) => (name === 'bm-reading-prefs' && cookie.prefs ? { value: cookie.prefs } : undefined),
   }),
   headers: async () => ({ get: () => 'test-nonce' }),
 }))
@@ -51,12 +44,22 @@ describe('RootLayout', () => {
     expect(html).not.toContain('window.va=')
     expect(html).not.toContain('/project-intake/')
   })
-  it('stamps saved reading preferences on the server-rendered body and seeds the provider', async () => {
+  it.each([
+    ['saved now', { version: 1, fontSize: 'large' }],
+    // Saved before #409 pruned the other axes: their keys are ignored, even invalid ones.
+    ['saved with the removed axes', { version: 1, fontSize: 'large', fontFamily: 'comic', lineHeight: 'compact', columnWidth: 'narrow', codeTheme: 'dark' }],
+  ])('stamps the saved font size on the server-rendered body and seeds the provider (%s)', async (_, saved) => {
+    cookie.prefs = JSON.stringify(saved)
     const html = renderToStaticMarkup(await RootLayout({ children: <PrefsProbe /> }))
-    expect(html).toContain(
-      '<body data-bm-font-size="large" data-bm-font-family="mono" data-bm-line-height="compact" data-bm-column-width="narrow" data-bm-code-theme="dark">',
-    )
+    expect(html).toContain('<body data-bm-font-size="large">')
     expect(html).toContain('<output>large</output>')
+  })
+
+  it('renders the default font size without a saved cookie', async () => {
+    cookie.prefs = ''
+    const html = renderToStaticMarkup(await RootLayout({ children: <PrefsProbe /> }))
+    expect(html).toContain('<body data-bm-font-size="medium">')
+    expect(html).toContain('<output>medium</output>')
   })
 
   it('advertises the OpenSearch descriptor', async () => {

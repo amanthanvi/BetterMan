@@ -7,9 +7,13 @@ redirection, get standalone explainers anchored to the sections of bash(1)
 that define them. The manual stays the authority, and every explainer links to
 it first.
 
-One file per concept. `pnpm concepts:build` compiles them into
-`nextjs/lib/concepts.generated.json`, which the app bundles at build time;
-`pnpm next:test` fails when that file is stale or a file breaks the rules below.
+One file per concept. They compile into `nextjs/lib/concepts.generated.json`,
+which the app bundles at build time. That file is gitignored: `pnpm next:test`,
+`pnpm next:lint`, `next build` and `next dev` regenerate it (`pretest`, `prelint`,
+`next.config.ts`), and `pnpm concepts:build` does it by hand, for example before
+`tsc` or a bare `vitest`. A file that breaks the rules below stops each of them.
+`next dev` and `test:watch` compile the concepts once, at startup: after editing a
+concept file, run `pnpm concepts:build` (or restart them) to see the change.
 
 ## Review and publishing
 
@@ -30,9 +34,9 @@ footer line, the search row and `/sitemap-concepts.xml`. Anything else returns
 `CI=true`; drafts then render with a "not published" note, `noindex` and
 `private, no-store`. The flag is a positive opt-in: it also works on a Vercel
 development or preview deployment, and is ignored everywhere else, including
-`VERCEL_ENV=production` and the Docker image. CI's e2e job runs as production
-does, with the flag unset; unit tests cover the draft path on a copy of the
-data.
+`VERCEL_ENV=production` and any production server (`NODE_ENV=production`) that
+sets neither `VERCEL_ENV` nor `CI=true`. CI's e2e job runs as production does,
+with the flag unset; unit tests cover the draft path on a copy of the data.
 
 ## File format
 

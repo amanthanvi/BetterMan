@@ -10,7 +10,6 @@
 		"convex:typecheck": "tsc --noEmit -p convex/tsconfig.json",
 		"convex:prod-check": "node scripts/check-convex-production.mjs",
 		"convex:related-check": "node scripts/check-related-metadata.mjs",
-		"convex:detach-manifests": "node scripts/detach-legacy-manifests.mjs",
 		"convex:prune-releases": "node scripts/prune-inactive-releases.mjs",
 		"ops:test": "node --test scripts/*.test.mjs",
 		"perf:check": "node scripts/check-perf-budgets.mjs",
@@ -31,12 +30,9 @@
 		"ingest:scale": "cd ingestion && uv run python -m scripts.check_scale",
 		"ingest:activate": "cd ingestion && uv run python -m ingestion.cli activate",
 		"ingest:run": "cd ingestion && uv run python -m ingestion.cli ingest",
-		"derived:benchmark": "node scripts/benchmark-derived.mjs",
 		"convex:derived-check": "node scripts/check-derived-data.mjs",
 		"convex:task-check": "node scripts/check-task-phrases.mjs",
-		"ingest:full-benchmark": "cd ingestion && uv run python -m scripts.check_full_archives",
-		"ingest:notice-audit": "cd ingestion && uv run python -m scripts.audit_notice_links",
-		"ingest:page-size-audit": "cd ingestion && uv run python -m scripts.audit_page_sizes"
+		"ingest:full-benchmark": "cd ingestion && uv run python -m scripts.check_full_archives"
 	},
 	"dependencies": {
 		"convex": "^1.49.0"
@@ -48,7 +44,7 @@
 		"sigstore": "5.0.0",
 		"typescript": "6.0.3",
 		"vercel": "58.4.4",
-		"vite": "8.3.5",
+		"vite": "8.3.8",
 		"vitest": "5.1.0"
 	}
 }

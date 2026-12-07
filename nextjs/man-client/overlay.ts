@@ -177,7 +177,7 @@ const DRAWER_SIDES = {
   },
 } as const
 
-/** Classes for components/ui/Drawer.tsx. */
+/** Classes for a man-client drawer panel; `side` picks the edge it slides from. */
 export function drawer(side: keyof typeof DRAWER_SIDES, padding: string) {
   return {
     rootClass: DIALOG.rootClass,

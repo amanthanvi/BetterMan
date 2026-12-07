@@ -266,7 +266,7 @@ prune command with `BETTERMAN_PRUNE_SWEEP_ORPHANS=true`; apply remains separatel
 gated. Dry-run batches return at most 100 file IDs with age in milliseconds and
 size in bytes. The driver logs at most 100 candidates across the entire sweep,
 then reports the omitted count; counters still cover every scanned batch.
-The legacy manifest migration is documented in [RELEASING](../RELEASING.md).
+The one-time migration that moved inline release manifests into `releaseManifests` rows is complete and has been removed; see [ARCHITECTURE](../ARCHITECTURE.md).
 
 
 License pagination restarts when a promotion changes its release. If repeated

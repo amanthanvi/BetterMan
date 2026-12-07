@@ -2,7 +2,8 @@
 import { convexTest } from "convex-test";
 import { afterEach, expect, it, vi } from "vitest";
 import schema from "./schema";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { MANIFEST_CONTENT_TYPE, MANIFEST_ORPHAN_MIN_AGE_MS } from "./_manifestStorage";
 const modules = import.meta.glob("./**/*.ts");
 afterEach(() => vi.useRealTimers());
@@ -41,21 +42,31 @@ it("sweeps aged unlinked manifest files, preserving references, in-flight upload
   for (const id of [files.live, files.page, young]) expect(await t.run((ctx) => ctx.db.system.get(id))).not.toBeNull();
 });
 
-it("previews, migrates and replays sealed active legacy manifests without changing declarations or pointers", async () => {
+it("serves a release manifest from a json row and from a storageId row", async () => {
   const t = convexTest(schema, modules);
-  const releaseId = await t.run(async (ctx) => {
-    const id = await ctx.db.insert("datasetReleases", { datasetReleaseId: "legacy", locale: "en", distro: "debian", imageRef: "test", imageDigest: "test", ingestedAt: "now", pageCount: 1, sealed: true, packageManifestJson: '{"source":"original"}' });
-    await ctx.db.insert("activeReleases", { releaseId: id, datasetReleaseId: "legacy", locale: "en", distro: "debian", stage: "prod", activatedAt: "then" });
-    return id;
+  const manifest = { packages: [{ name: "bash", version: "5.2" }] };
+  const seed = async (distro: "debian" | "ubuntu", shape: (ctx: Parameters<Parameters<typeof t.run>[0]>[0], releaseId: Id<"datasetReleases">) => Promise<unknown>) =>
+    t.run(async (ctx) => {
+      const releaseId = await ctx.db.insert("datasetReleases", { datasetReleaseId: distro, locale: "en", distro, imageRef: "test", imageDigest: "test", ingestedAt: "now", pageCount: 0, sealed: true });
+      await ctx.db.insert("activeReleases", { releaseId, datasetReleaseId: distro, locale: "en", distro, stage: "prod", activatedAt: "then" });
+      await shape(ctx, releaseId);
+    });
+  await seed("debian", (ctx, releaseId) => ctx.db.insert("releaseManifests", { releaseId, json: JSON.stringify(manifest) }));
+  await seed("ubuntu", async (ctx, releaseId) => ctx.db.insert("releaseManifests", { releaseId, storageId: await ctx.storage.store(new Blob([JSON.stringify(manifest)], { type: MANIFEST_CONTENT_TYPE })) }));
+  expect(await t.query(api.queries.listLicenses, { distro: "debian" }))
+    .toMatchObject({ packageManifest: manifest, packageManifestUrl: null, packageManifestBytes: null });
+  const stored = await t.query(api.queries.listLicenses, { distro: "ubuntu" });
+  expect(stored).toMatchObject({ packageManifest: null, packageManifestBytes: JSON.stringify(manifest).length });
+  expect(stored.packageManifestUrl).toEqual(expect.any(String));
+});
+
+it.each(['{"packages": [', "[1,2]", "42", '"s"', "null"])("returns a null manifest, without throwing, for a json row holding %s", async (json) => {
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    const releaseId = await ctx.db.insert("datasetReleases", { datasetReleaseId: "bad", locale: "en", distro: "debian", imageRef: "test", imageDigest: "test", ingestedAt: "now", pageCount: 0, sealed: true });
+    await ctx.db.insert("activeReleases", { releaseId, datasetReleaseId: "bad", locale: "en", distro: "debian", stage: "prod", activatedAt: "then" });
+    await ctx.db.insert("releaseManifests", { releaseId, json });
   });
-  const before = await t.run((ctx) => ctx.db.get(releaseId));
-  const pointers = await t.run((ctx) => ctx.db.query("activeReleases").take(2));
-  expect(await t.mutation(internal.maintenance.detachLegacyManifests, { cursor: null, dryRun: true })).toMatchObject({ moved: 1 });
-  expect(await t.run((ctx) => ctx.db.get(releaseId))).toEqual(before);
-  expect(await t.mutation(internal.maintenance.detachLegacyManifests, { cursor: null })).toMatchObject({ moved: 1 });
-  const { packageManifestJson, ...rest } = before!;
-  expect(await t.run((ctx) => ctx.db.get(releaseId))).toEqual(rest);
-  expect((await t.run((ctx) => ctx.db.query("releaseManifests").take(2)))[0].json).toBe(packageManifestJson);
-  expect(await t.run((ctx) => ctx.db.query("activeReleases").take(2))).toEqual(pointers);
-  expect(await t.mutation(internal.maintenance.detachLegacyManifests, { cursor: null })).toMatchObject({ moved: 0 });
+  expect(await t.query(api.queries.listLicenses, { distro: "debian" }))
+    .toMatchObject({ datasetReleaseId: "bad", packageManifest: null });
 });

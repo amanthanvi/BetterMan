@@ -2,8 +2,8 @@
  * Document model produced by the ingestion pipeline.
  *
  * The Python side is `ingestion/ingestion/doc_model.py`. Both sides are
- * checked against the golden fixtures under `ingestion/tests/fixtures/golden`
- * and `components/doc/__fixtures__`; change them together.
+ * checked against the one set of golden fixtures under
+ * `ingestion/tests/fixtures/golden`; change them together.
  */
 
 export type TextInline = { type: 'text'; text: string }

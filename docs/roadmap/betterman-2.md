@@ -74,7 +74,7 @@ Decided: deterministic features computed from the corpus, plus build-time genera
   - Per-page share cards.
   - Typographic finesse and a print stylesheet that looks like the manual.
   - A per-page "report a problem" link that opens a prefilled GitHub issue.
-- **Measurement.** Vercel Web Analytics loads only on the production deployment, with same-origin intake and a few cookieless custom events. Reading-preference axes may be pruned if usage data says so.
+- **Measurement.** Vercel Web Analytics loads only on the production deployment, with same-origin intake and a few cookieless custom events. Reading preferences were pruned to font size on that data (C7, [#409](https://github.com/amanthanvi/BetterMan/issues/409)).
 - **Zero accounts** stays.
 
 ### Design

@@ -235,12 +235,12 @@ A man page prints as the manual (`@page` and `@media print` in `globals.css`):
 - **Live reference tables** (`man-client/tables.ts`). A manual table of 8 or
   more rows gets "Find a row", which marks and scrolls to matches, and sortable
   column headers with "Original order". Rows are never hidden.
-- **Portability glyph** (`components/man/Portability.tsx`). Three 7px cells,
+- **Portability glyph** (`components/man/PortabilityGlyph.tsx`). Three 7px cells,
   GNU/Linux · FreeBSD · macOS: filled present, hollow absent, half-filled
   present but different. Drawn beside the flag and only on non-portable flags,
   with the full words as its accessible name and tooltip, and a one-line legend
-  once per page that says the cells show availability, not identical behaviour.
-  B7's derived data (#399) supplies the cells (`components/man/PortabilityGlyph.tsx`).
+  (`components/man/Portability.tsx`) once per page that says the cells show
+  availability, not identical behaviour. B7's derived data (#399) supplies the cells.
   `?portability=text` writes them as words instead ("not on FreeBSD"), with a
   link to switch back.
 - **BetterMan's layer.** In brief (`components/man/ManPageBrief.tsx`) and
@@ -360,7 +360,7 @@ explainer · on signal(7)", after the first result.
 solid = ink reversed), `IconButton` (unboxed glyph with a sized hit target),
 `Kbd`, `Skeleton` (text lines in `rule`), `EmptyState` (italic serif line),
 `ACTION_CLASS` (`action.ts`, the underlined page action), and the portal
-`Overlay` → `Dialog` / `Drawer` chassis. `components/man/RunningHead.tsx` holds
+`Overlay` → `Dialog` chassis. `components/man/RunningHead.tsx` holds
 `RunningHead`, `RunningFoot`, `ManSectionLabel` and `sectionLabel`.
 `components/man/sectionNumbers.ts` numbers sections and locates definitions.
 CSS classes: `.bm-rh` (running head/foot), `.bm-wm` (wordmark), `.bm-added`,
@@ -373,12 +373,13 @@ combinator.
 - **Identity.** The name is BetterMan. The wordmark is set like a command,
   **betterman**(1), in the serif; its link is named "BetterMan home". The home
   page sets the wordmark as its title, so the header hides its own there.
-- **Reading prefs:** `data-bm-font-size|font-family|line-height|column-width|code-theme`
-  on `<body>` (App Router pages, from the cookie) or `<html>` (man pages, set by
-  the hashed boot script before first paint, since their HTML is cached for every
-  reader) → `--bm-reading-*` custom properties consumed by `.bm-manual`. Defaults:
-  serif, 18px (17px on phones), 1.62, 42.5rem. A light or dark code theme
-  sets code blocks on their own plate in that scheme.
+- **Reading prefs:** font size is the only one (#409 removed font family, line
+  height, column width and code theme). `data-bm-font-size` sits on `<body>` (App
+  Router pages, from the cookie) or `<html>` (man pages, set by the hashed boot
+  script before first paint, since their HTML is cached for every reader) →
+  `--bm-reading-font-size`, consumed by `.bm-manual`; default 18px (17px on
+  phones). The manual is always the serif at 1.62 in a 42.5rem column, and code
+  follows the site theme.
 - **Highlights:** `mark[data-bm-find]`, `mark[data-bm-opt]`, `.bm-mark`,
   `.bm-find-active` (the current match, reversed out of red).
 - **Option anchors:** the body definition keeps the parser's id, so

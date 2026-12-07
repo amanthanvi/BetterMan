@@ -181,8 +181,8 @@ they cannot support safety claims. This is not an executable shell grammar.
 
 Full sample responses generated from the deterministic performance fixture:
 
-- [Archive kit command](examples/explain-archive.json)
-- [Find/xargs kit command](examples/explain-pipeline.json)
+- [Archive kit command](../nextjs/lib/__fixtures__/explain-archive.json)
+- [Find/xargs kit command](../nextjs/lib/__fixtures__/explain-pipeline.json)
 
 The fixture anchors are illustrative; actual responses use the selected
 release's IDs and excerpts. Option excerpts, symbol terms and bash heading
@@ -211,8 +211,8 @@ Symbols are registered release children for bounded pruning; the orphan sweep
 checks their release and page ownership before deletion. Default page batches are derived from a 7,000-derived-write budget divided
 by 400 option rows plus the symbol cap per page (currently ten items). The
 existing item-count setting can lower this bound but cannot bypass it.
-See [the cached-corpus audit](symbol-index-audit.md) for coverage and quality
-evidence. Bash syntax headings are reserved first. Search reads at most eight exact matching rows,
+Coverage and quality evidence is in the cached-corpus audit (git history at b3852923,
+docs/symbol-index-audit.md). Bash syntax headings are reserved first. Search reads at most eight exact matching rows,
 denormalized with page metadata, with optional section/distro scoping. No
 runtime document-body or corpus scan is needed. Broader family graphs and
 portability data belong to #399; task phrases (#398) and popularity (#396)
@@ -252,7 +252,8 @@ such entries an older worker kept. Sentry never carries their values:
 next unencoded `&` or `#` (and inside percent-encoded nested URLs) in every
 outgoing event, span and breadcrumb (`beforeSend`, `beforeSendSpan`,
 `beforeBreadcrumb`) and in each envelope's header (the trace context's
-`transaction`), in all three Sentry configs.
+`transaction`), in both Sentry configs (client, and the server config that the
+Node and edge runtimes share).
 
 Portability cells are not in this response (`portability` stays null). The
 page reads them separately with `portability.getCells({distro, name, section,

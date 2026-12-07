@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { CONTENT_FIELD_UTF8_BYTES, contentChunks, splitContentFields } from "./_legacyContent";
+import { truncateText } from "./lib";
 
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).length;
 
@@ -29,4 +30,11 @@ it("keeps a field inline only while its UTF-8 size fits the budget", () => {
   ]);
   expect(result.inlinePayload).toEqual({ docJson: ascii });
   expect(result.chunkedFields).toEqual([{ kind: "synopsisJson", value: cjk }]);
+});
+
+it("truncates text without leaving half of a surrogate pair", () => {
+  expect(truncateText("abc", 3)).toBe("abc");
+  expect(truncateText("abcd", 3)).toBe("abc");
+  expect(truncateText("ab\u{1F600}cd", 3)).toBe("ab");
+  expect(truncateText("ab\u{1F600}cd", 4)).toBe("ab\u{1F600}");
 });
