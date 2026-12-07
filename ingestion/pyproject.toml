@@ -18,6 +18,7 @@ include = ["ingestion", "ingestion.*"]
 dev = [
   "pytest>=9.1.1",
   "pytest-cov>=6.0.0",
+  "pytest-xdist==3.8.0",
   "ruff>=0.16.3",
 ]
 
@@ -30,4 +31,6 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=ingestion --cov-report=term-missing:skip-covered --cov-fail-under=60"
+# pytest-xdist with a fixed 4 workers (the CI runner has 4 vCPUs); never "auto".
+# Pass -n 0 to run in one process, for example under a debugger.
+addopts = "-n 4 --cov=ingestion --cov-report=term-missing:skip-covered --cov-fail-under=60"

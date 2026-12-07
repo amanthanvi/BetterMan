@@ -12,16 +12,29 @@ BetterMan is a Next.js app on Vercel that reads man page data from Convex. A Pyt
 
 ## Rules
 
+Judgment calls CI cannot catch:
+
 - Only run scripts that exist in `package.json` or CI.
-- The visual grammar is enforced by `pnpm next:grammar`: square corners; no enclosing borders, raised fills or shadows outside the overlay files it allowlists; the added tint only in BetterMan-voice components; colours only from the tokens, with the red never a fill; BM Text as the only web font. See `DESIGN.md`.
-- The document model is defined twice on purpose: `ingestion/ingestion/doc_model.py` and `nextjs/lib/docModel.ts`. Golden fixtures keep them aligned. Change both together.
-- Public Convex functions must never accept a caller-chosen dataset stage. `scripts/check-convex-public-api.mjs` enforces this in CI.
-- Pull request guards are documented in `docs/agents/pr-guards.md`: whitespace, test-runner config mixed with application code, and a Proof heading that cites the head SHA.
-- Ingestion checks `GET /ingest/contract` before it writes. A missing route, a mismatched contract, a read timeout, a non-UTF-8 body, or a broken read raises `ConvexContractError` and does not write.
-- `nextjs/e2e/` is the behavioral contract. Accessible names and `data-bm-*` hooks listed in `DESIGN.md` are asserted there.
+- The document model is defined twice on purpose: `ingestion/ingestion/doc_model.py` and `nextjs/lib/docModel.ts`. Golden fixtures keep parsed shapes aligned; when you change a type, change both sides in the same commit.
 - `next build` and `next dev` stop with `SecurityFatalError` when an AI agent runs them on a Next.js release that has a known advisory (Next's `experimental.agentUpgrade` defaults to `security`). Treat that as a blocker, not a flake: bump `next` and `eslint-config-next` to the fixed release in their own pull request instead of retrying past the stop or running the `next upgrade --agent` command the message suggests.
 - Keep diffs scoped. Use Conventional Commits.
 - Add a line under Unreleased in `CHANGELOG.md` when behavior changes.
+
+## Enforcement
+
+| Rule | What fails a violation |
+| --- | --- |
+| Visual grammar (square corners; no enclosing borders/raised fills/shadows outside allowlisted overlays; tint only in BetterMan-voice; token colours; red never a fill; BM Text only) | `pnpm next:grammar` (`nextjs/scripts/check-visual-grammar.mjs`) |
+| Public Convex functions must not accept a caller-chosen dataset stage | `node scripts/check-convex-public-api.mjs` |
+| The `vercel` CLI stays out of the production dependency closure (asked of pnpm on a temporary copy, never written to the repo; retire it with the dev dependency) | `node scripts/check-vercel-prod-closure.mjs`, `scripts/check-vercel-prod-closure.test.mjs` |
+| Constants kept in both Python and Convex (generated contract version, option-row cap); generated-layer batch sizes come from the contract, not copies | `node scripts/check-keep-aligned.mjs`, `test_store_batch_sizes_follow_contract_limits` |
+| PR whitespace, test-config mixed with application code, Proof head SHA, perf-budget acknowledgement | `docs/agents/pr-guards.md` workflows |
+| Every status check the `main` ruleset requires has a CI job in a workflow triggered by `pull_request` | `node scripts/check-required-checks.mjs`, run by `.github/workflows/required-checks.yml` |
+| Ingestion must match the deployed Convex ingest contract before writes | `GET /ingest/contract` → `ConvexContractError` |
+| Accessible names and `data-bm-*` hooks in `DESIGN.md` | `nextjs/e2e/` |
+| Language list copies (`TRANSLATION_ROOTS`, workflow `LOCALES`, CLI `--debian-translation` choices, man-client bundles) | `test_all_translation_language_copies_match_b9`, `nextjs/scripts/build-man-client.test.ts` |
+
+Do not restate a row from this table in always-on prose. When a new check lands, add its row in the same change and delete any duplicate rule sentence.
 
 ## Environment
 
@@ -49,7 +62,7 @@ BETTERMAN_E2E_SEED=1 CONVEX_INGEST_SECRET=dev CONVEX_HTTP_URL="${CONVEX_SITE_URL
 set -a; . ./.env.local; set +a
 export CONVEX_URL="${CONVEX_URL:-$VITE_CONVEX_URL}"
 export NEXT_PUBLIC_CONVEX_URL="$CONVEX_URL"
-export RATE_LIMIT_TAG_KEY=dev  # must match Convex, or rate-limited routes return 429
+export RATE_LIMIT_TAG_KEY=dev # must match Convex, or rate-limited routes return 429
 CONVEX_AGENT_MODE=anonymous pnpm next:dev
 ```
 

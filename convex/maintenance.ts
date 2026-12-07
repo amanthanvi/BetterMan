@@ -70,7 +70,7 @@ export const STORAGE_STATS_FIELDS: { [T in StorageStatsTable]: Array<Extract<key
   manPageProviders: ["name", "section", "sourcePackage", "sourcePath", "title", "description"],
   releaseProviderUploadShards: [],
   activeReleases: ["distro", "datasetReleaseId"],
-  datasetReleases: ["datasetReleaseId", "packageManifestJson", "acquisition"],
+  datasetReleases: ["datasetReleaseId", "acquisition"],
   derivedBuilds: ["locale", "key", "fingerprint"],
   derivedScanJobs: ["locale", "cursor", "createdForKey"],
   derivedSignatureBackfills: ["locale", "cursor", "error"],
@@ -228,28 +228,6 @@ async function deletePagePayload(
   }
   return { deleted, storageDeletes, deletedByTable };
 }
-
-// Optional admin migration after deployment; ordinary reads of new releases
-// never include provenance. Cursor and batch size keep legacy migration bounded.
-export const detachLegacyManifests = internalMutation({
-  args: { cursor: v.union(v.string(), v.null()), dryRun: v.optional(v.boolean()) },
-  returns: v.object({ moved: v.number(), isDone: v.boolean(), continueCursor: v.string() }),
-  handler: async (ctx, args) => {
-    const batch = await ctx.db.query("datasetReleases").paginate({ cursor: args.cursor, numItems: 5 });
-    let moved = 0;
-    for (const release of batch.page) {
-      if (!release.packageManifestJson || release.pruning) continue;
-      const existing = await ctx.db.query("releaseManifests")
-        .withIndex("by_releaseId", (q) => q.eq("releaseId", release._id)).unique();
-      if (existing && existing.json !== release.packageManifestJson) throw new Error("RELEASE_MANIFEST_CONFLICT");
-      if (args.dryRun) { moved += 1; continue; }
-      if (!existing) await ctx.db.insert("releaseManifests", { releaseId: release._id, json: release.packageManifestJson });
-      await ctx.db.patch(release._id, { packageManifestJson: undefined });
-      moved += 1;
-    }
-    return { moved, isDone: batch.isDone, continueCursor: batch.continueCursor };
-  },
-});
 
 export const previewInactiveReleases = internalQuery({
   args: {
