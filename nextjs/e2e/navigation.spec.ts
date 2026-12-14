@@ -60,6 +60,7 @@ for (const submit of ['live search', 'Enter']) {
     await waitForInteractiveShell(page)
     const navigation = await interceptRSC(page, '/search')
     const nextQuery = page.waitForRequest((request) => {
+      if (submit === 'Enter' && !request.isNavigationRequest()) return false
       const url = new URL(request.url())
       return url.pathname === '/search' && url.searchParams.get('q') === 'gzip' && !isPrefetch(request)
     })
