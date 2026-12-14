@@ -8,11 +8,11 @@ export default async function Loading() {
   // A server component: the shell's label in the request's language costs the browser nothing.
   const { t } = await getI18n(requestLangFromHeaders(await headers()))
   return (
-    <div role="status" aria-label={t('Loading')} className="mx-auto max-w-[40rem] pt-[10vh] md:pt-[14vh]">
+    <div role="status" aria-label={t('Loading')} className="mx-auto max-w-[40rem] pt-8 md:pt-[8svh]">
       <Skeleton className="h-10 w-64" />
-      <Skeleton className="mt-4 h-5 w-80" />
-      <Skeleton className="mt-12 h-10 w-full" />
-      <div className="mt-14 grid gap-10 sm:grid-cols-2 sm:gap-8">
+      <Skeleton className="mt-4 h-5 w-80 max-w-full" />
+      <Skeleton className="mt-8 h-10 w-full" />
+      <div className="mt-10 grid gap-10 sm:grid-cols-2 sm:gap-8">
         <div>
           <Skeleton className="h-3 w-16" />
           <Skeleton className="mt-3 h-4 w-full" />

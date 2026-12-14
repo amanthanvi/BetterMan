@@ -14,7 +14,7 @@ import { openPalette } from './palette'
 import { openPrefs } from './prefs'
 import { openShortcuts } from './shortcuts'
 import { cycleTheme, initPrefs, initTheme, showNavigating, syncPrefs, urlDistro } from './state'
-import { initToc, scrollToSection, toggleContents, tocItems } from './toc'
+import { adjacentSectionId, initToc, scrollToSection, toggleContents, tocItems } from './toc'
 
 /**
  * The man page script. The page is complete server HTML (pages/man); this adds
@@ -26,24 +26,9 @@ import { initToc, scrollToSection, toggleContents, tocItems } from './toc'
 
 // j and k scroll about three lines of the manual.
 const PAGER_LINE_PX = 90
-// Headings settle 8rem under the viewport top (scroll-margin), so a section counts as current from just above that line.
-const SECTION_LINE_PX = 136
-
-/** The section heading before or after the reading position, at the shallowest level. */
-function adjacentSectionId(direction: 1 | -1): string | null {
-  const items = tocItems()
-  if (!items.length) return null
-  const top = Math.min(...items.map((item) => item.level))
-  const headings = items
-    .filter((item) => item.level === top)
-    .map((item) => document.getElementById(item.id))
-    .filter((el): el is HTMLElement => el instanceof HTMLElement)
-  if (direction === 1) return headings.find((el) => el.getBoundingClientRect().top > SECTION_LINE_PX)?.id ?? null
-  return headings.filter((el) => el.getBoundingClientRect().top < SECTION_LINE_PX - 16).at(-1)?.id ?? null
-}
 
 function bindKeys(isManPage: boolean, toggleBookmark: (() => void) | null) {
-  const hasToc = tocItems().length > 0
+  const hasToc = tocItems.length > 0
   window.addEventListener('keydown', (e) => {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

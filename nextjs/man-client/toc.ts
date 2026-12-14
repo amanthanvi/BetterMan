@@ -5,25 +5,33 @@ import { createOverlay, drawer, type Overlay } from './overlay'
 import { t } from './i18n'
 
 /** The contents: the sticky sidebar from lg, a drawer below it, the active section, and its marker. */
-export type TocItem = { id: string; level: number; title: string }
+type TocItem = { id: string; level: number; title: string }
 
 const ACTIVE = 'font-semibold text-ink'
 const IDLE = 'text-ink-3 hover:text-ink'
 
 let sidebarOpen = true
 let drawerOverlay: Overlay | null = null
-let activeId: string | null = null
+let activeId = ''
+const navs = new Map<HTMLElement, Map<string, HTMLAnchorElement>>()
+export const tocItems: TocItem[] = []
+const sections: HTMLElement[] = []
 
-export function tocItems(): TocItem[] {
-  return [...document.querySelectorAll<HTMLAnchorElement>('[data-bm-sidebar] nav[data-bm-toc] a[href^="#"]')].map((a) => ({
-    id: decodeURIComponent(a.hash.slice(1)),
-    level: Number(a.dataset.bmLevel ?? 2),
-    title: a.title || a.lastElementChild?.textContent || a.textContent || '',
-  }))
-}
-
-function navs(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('nav[data-bm-toc]')]
+/**
+ * The contents follow document order. Read live positions because offscreen
+ * blocks settle as they render. Leave 8px either side of the 8rem scroll margin
+ * so pressing a bracket again skips the heading we just landed on.
+ */
+export function adjacentSectionId(direction: 1 | -1): string | undefined {
+  let lo = 0
+  let hi = sections.length
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    const top = sections[mid]!.getBoundingClientRect().top
+    if (direction === 1 ? top <= 136 : top < 120) lo = mid + 1
+    else hi = mid
+  }
+  return sections[direction === 1 ? lo : lo - 1]?.id
 }
 
 function swap(el: Element, remove: string, add: string) {
@@ -31,12 +39,11 @@ function swap(el: Element, remove: string, add: string) {
   el.classList.add(...add.split(' '))
 }
 
-function placeMarker(nav: HTMLElement) {
+function placeMarker(nav: HTMLElement, link: HTMLAnchorElement | undefined) {
   const list = nav.querySelector('ol')
   const wrapper = list?.parentElement
   if (!list || !wrapper) return
   let marker = wrapper.querySelector<HTMLElement>('.bm-toc-marker')
-  const link = list.querySelector<HTMLElement>('a[aria-current="location"]')
   if (!link) {
     marker?.remove()
     return
@@ -50,21 +57,21 @@ function placeMarker(nav: HTMLElement) {
   marker.style.height = `${link.offsetHeight}px`
 }
 
-export function setActiveSection(id: string | null) {
-  activeId = id
-  for (const nav of navs()) {
-    for (const link of nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
-      const active = decodeURIComponent(link.hash.slice(1)) === id
-      if (active) {
-        link.setAttribute('aria-current', 'location')
-        swap(link, IDLE, ACTIVE)
-      } else if (link.hasAttribute('aria-current')) {
-        link.removeAttribute('aria-current')
-        swap(link, ACTIVE, IDLE)
-      }
+function setActiveSection(id: string) {
+  for (const [nav, links] of navs) {
+    const previous = links.get(activeId)
+    const next = links.get(id)
+    if (previous && previous !== next) {
+      previous.removeAttribute('aria-current')
+      swap(previous, ACTIVE, IDLE)
     }
-    placeMarker(nav)
+    if (next && next !== previous) {
+      next.setAttribute('aria-current', 'location')
+      swap(next, IDLE, ACTIVE)
+    }
+    placeMarker(nav, next)
   }
+  activeId = id
 }
 
 export function scrollToSection(id: string) {
@@ -73,6 +80,9 @@ export function scrollToSection(id: string) {
 }
 
 function bindNav(nav: HTMLElement, onNavigate?: () => void) {
+  const links = [...nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')]
+  const byId = new Map(links.map((link) => [decodeURIComponent(link.hash.slice(1)), link]))
+  navs.set(nav, byId)
   nav.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const down = e.key === 'ArrowDown' || e.key.toLowerCase() === 'j'
@@ -80,7 +90,6 @@ function bindNav(nav: HTMLElement, onNavigate?: () => void) {
     if (!down && !up) return
     // Handled here, so the page's j/k scroll skips it (defaultPrevented).
     e.preventDefault()
-    const links = [...nav.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')]
     if (!links.length) return
     const index = links.findIndex((l) => l === document.activeElement)
     links[index === -1 ? 0 : (index + (down ? 1 : -1) + links.length) % links.length]?.focus()
@@ -98,6 +107,7 @@ function bindNav(nav: HTMLElement, onNavigate?: () => void) {
     scrollToSection(id)
     onNavigate?.()
   })
+  return byId
 }
 
 function setSidebar(open: boolean) {
@@ -137,8 +147,15 @@ export function toggleContents() {
   else openDrawer()
 }
 
-function trackActiveSection(items: TocItem[]) {
-  const els = items.map((item) => document.getElementById(item.id)).filter((el): el is HTMLElement => Boolean(el))
+function trackActiveSection() {
+  const top = Math.min(...tocItems.map((item) => item.level))
+  const els: HTMLElement[] = []
+  for (const { id, level } of tocItems) {
+    const heading = document.getElementById(id)
+    if (!heading) continue
+    if (level === top) sections.push(heading)
+    els.push(heading)
+  }
   if (!els.length || typeof IntersectionObserver === 'undefined') return
   const observer = new IntersectionObserver(
     (entries) => {
@@ -183,14 +200,17 @@ function bindSwipe() {
 }
 
 export function initToc() {
-  const items = tocItems()
-  if (!items.length) return
-  const sidebarNav = document.querySelector<HTMLElement>('[data-bm-sidebar] nav[data-bm-toc]')
-  if (sidebarNav) bindNav(sidebarNav)
+  const sidebar = document.querySelector<HTMLElement>('[data-bm-sidebar] nav[data-bm-toc]')
+  if (!sidebar) return
+  for (const [id, link] of bindNav(sidebar)) {
+    const title = link.title || link.lastElementChild?.textContent || link.textContent || ''
+    tocItems.push({ id, level: Number(link.dataset.bmLevel ?? 2), title })
+  }
+  if (!tocItems.length) return
   document.querySelector('[data-bm-action="collapse-sidebar"]')?.addEventListener('click', () => setSidebar(false))
   document.querySelector('[data-bm-action="expand-sidebar"]')?.addEventListener('click', () => setSidebar(true))
   document.querySelector('[data-bm-action="contents"]')?.addEventListener('click', openDrawer)
-  setActiveSection(items[0]!.id)
-  trackActiveSection(items)
+  setActiveSection(tocItems[0]!.id)
+  trackActiveSection()
   bindSwipe()
 }

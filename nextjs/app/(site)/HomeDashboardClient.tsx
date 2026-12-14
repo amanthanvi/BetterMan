@@ -61,7 +61,7 @@ function EntryRow({
 
   return (
     <>
-      <Link href={href} className="group min-w-0 flex-1 truncate no-underline">
+      <Link href={href} className="group min-w-0 flex-1 truncate py-2 no-underline sm:py-1">
         <span className="group-hover:text-accent">
           <b className="font-semibold">{name}</b>({section})
         </span>
@@ -108,20 +108,18 @@ export function HomeDashboardClient() {
 
     read()
 
-    const onRecent = () => read()
-    const onBookmarks = () => read()
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage) return
       if (event.key && event.key !== RECENT_STORAGE_KEY && event.key !== BOOKMARKS_STORAGE_KEY) return
       read()
     }
 
-    window.addEventListener(RECENT_EVENT, onRecent)
-    window.addEventListener(BOOKMARKS_EVENT, onBookmarks)
+    window.addEventListener(RECENT_EVENT, read)
+    window.addEventListener(BOOKMARKS_EVENT, read)
     window.addEventListener('storage', onStorage)
     return () => {
-      window.removeEventListener(RECENT_EVENT, onRecent)
-      window.removeEventListener(BOOKMARKS_EVENT, onBookmarks)
+      window.removeEventListener(RECENT_EVENT, read)
+      window.removeEventListener(BOOKMARKS_EVENT, read)
       window.removeEventListener('storage', onStorage)
     }
   }, [])
@@ -130,9 +128,9 @@ export function HomeDashboardClient() {
   if (!recentPages.length && !bookmarks.length && !asked) return null
 
   return (
-    <div className="mt-14 grid gap-10 sm:grid-cols-2 sm:gap-8">
+    <div className="mt-10 grid gap-10 sm:grid-cols-2 sm:gap-8">
       {recentPages.length || asked === 'recent' ? (
-        <section id="recent" aria-label={t('Recent')} className="min-w-0">
+        <section id="recent" aria-label={t('Recent')} className="min-w-0 only:col-span-full">
           <ManSectionLabel as="h2">{t('Recent')}</ManSectionLabel>
           {recentPages.length ? null : (
             <EmptyState title={t('No recent pages')} className="mt-1">
@@ -150,7 +148,7 @@ export function HomeDashboardClient() {
       ) : null}
 
       {bookmarks.length || asked === 'bookmarks' ? (
-        <section id="bookmarks" aria-label={t('Bookmarks')} className="min-w-0">
+        <section id="bookmarks" aria-label={t('Bookmarks')} className="min-w-0 only:col-span-full">
           <ManSectionLabel as="h2">{t('Bookmarks')}</ManSectionLabel>
           {bookmarks.length ? null : (
             <EmptyState title={t('No bookmarks yet')} className="mt-1">
@@ -179,4 +177,4 @@ export function HomeDashboardClient() {
 }
 
 const LIST = 'mt-1.5 font-serif text-md'
-const ROW = 'flex items-baseline gap-3 py-1'
+const ROW = 'flex items-baseline gap-3'

@@ -62,17 +62,18 @@ Read the constants and the sentences that quote them. Fail this verification whe
 
 | What a reader sees | Constant |
 | --- | --- |
-| Section offset cap of 5,000 in `nextjs/README.md` | `MAX_SECTION_OFFSET` in `convex/queries.ts`, and the cursor-less offset max in `nextjs/app/api/[...path]/route.ts` |
+| Section offset cap of 5,000 in `nextjs/README.md` | `MAX_LEGACY_SECTION_SCAN` in `convex/queries.ts`, and the cursor-less offset max in `nextjs/app/api/[...path]/route.ts` |
 | Section `limit` of 1 to 500, default 200, in `nextjs/README.md` | `MAX_SECTION_LIMIT` in `convex/queries.ts`, and the limit default and max in `nextjs/app/api/[...path]/route.ts` |
-| Page batch size, including any "(N chunks)" or "(N pages)" sentence | `batch_size` in `ingestion/ingestion/ingest_runner.py` |
-| Activation deadline, including "five minutes" | `timeout_seconds` default on `activate_release` in `ingestion/ingestion/convex_client.py` |
-| Chunk budget | `CONTENT_CHUNK_CHARS` in `convex/ingest.ts` |
+| Page and byte limits in `ingestion/README.md` | `_page_batch_limits` in `ingestion/ingestion/ingest_runner.py` uses `MAX_SYMBOLS` from `ingestion/ingestion/symbols.py`. Check the computed default in `test_page_batch_limits_come_from_the_environment`. |
+| Activation deadline in `ingestion/README.md` | `DEFAULT_ACTIVATION_TIMEOUT_SECONDS` and `MAX_ACTIVATION_TIMEOUT_SECONDS` in `ingestion/ingestion/convex_client.py` |
+| Legacy inline field and chunk budget in UTF-8 bytes | `CONTENT_FIELD_UTF8_BYTES` in `convex/_legacyContent.ts` |
 
 ```bash
-rg -n 'MAX_SECTION_OFFSET|MAX_SECTION_LIMIT|batch_size|timeout_seconds|CONTENT_CHUNK_CHARS|chunks\)|pages\)' \
-  nextjs/README.md convex/queries.ts convex/ingest.ts \
+rg -n 'MAX_LEGACY_SECTION_SCAN|MAX_SECTION_LIMIT|5000|defaultValue: 200|5,000|_page_batch_limits|safe_items|MAX_SYMBOLS|ACTIVATION_TIMEOUT_SECONDS|CONTENT_FIELD_UTF8_BYTES|PAGE_BATCH_BYTES|Page uploads default|Activation polls' \
+  nextjs/README.md convex/queries.ts convex/_legacyContent.ts \
   'nextjs/app/api/[...path]/route.ts' \
-  ingestion/ingestion/ingest_runner.py ingestion/ingestion/convex_client.py
+  ingestion/README.md ingestion/ingestion/{ingest_runner,symbols,convex_client}.py \
+  ingestion/tests/test_ingest_runner_helpers.py
 ```
 
 A sentence left on an old chunk count after the code moved to a byte budget is a failure, even when the page itself renders.

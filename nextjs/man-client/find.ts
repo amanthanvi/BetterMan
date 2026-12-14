@@ -1,194 +1,172 @@
-import { getFindA11yStatus } from '../components/man/findA11y'
 import { singleKeyShortcutsBlocked } from '../lib/dom'
 import { getScrollBehavior, scrollElementIntoView } from '../lib/scroll'
-import { escapeRegExp } from '../lib/textRanges'
+import { findPattern } from '../lib/textRanges'
 import { h, ICON_BUTTON, icons } from './dom'
 import { t } from './i18n'
-import { onRemark, setHighlight } from './highlights'
+import { createHighlighter } from './marks'
 
 const FIND_DEBOUNCE_MS = 150
 const EXIT_MS = 150
+const ACTIVE = 'bm-find-active'
 
-/**
- * Find in page, as the React find bar did: the bar mounts on open and unmounts
- * after its exit animation; matches, the query and the position survive closing,
- * so n and N keep stepping through them, as in less.
- */
-let bar: HTMLElement | null = null
-let input: HTMLInputElement | null = null
-let countEl: HTMLElement | null = null
-let statusEl: HTMLElement | null = null
-let prevButton: HTMLButtonElement | null = null
-let nextButton: HTMLButtonElement | null = null
-let open = false
+// The results and cursor outlive the bar: n and N resume the last completed search.
+let highlighter: ReturnType<typeof createHighlighter> | undefined
+let option: RegExp | undefined
 let query = ''
-let applied = ''
-let activeIndex = 0
-let activeMark: Element | null = null
+let matches: HTMLElement[] = []
+let index = 0
+
+let bar: ReturnType<typeof buildBar> | undefined
 let previouslyFocused: Element | null = null
 let debounce = 0
 let unmountTimer = 0
-let restoreFrame = 0
-
-function matches(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('mark[data-bm-find]')]
-}
-
-function label(): string {
-  const raw = query.trim()
-  if (raw.length < 2) return '—'
-  if (raw !== applied) return '…'
-  const count = matches().length
-  return count ? `${Math.min(activeIndex, count - 1) + 1}/${count}` : '0/0'
-}
 
 function renderCount() {
-  if (!countEl || !statusEl) return
-  const text = label()
-  countEl.textContent = text
-  statusEl.textContent = getFindA11yStatus(query, text, t)
-  const none = !matches().length || query.trim() !== applied
-  if (prevButton) prevButton.disabled = none
-  if (nextButton) nextButton.disabled = none
+  if (!bar) return
+  const { count, status, prev, next } = bar
+  const total = matches.length
+  const ready = !debounce && total > 0
+  prev.disabled = next.disabled = !ready
+  if (ready) {
+    count.textContent = `${index + 1}/${total}`
+    status.textContent = t('Match {index} of {count}', { index: index + 1, count: total })
+  } else {
+    const message = debounce ? t('Searching') : query.length >= 2 ? t('No matches') : ''
+    count.textContent = debounce ? '…' : message
+    status.textContent = message
+  }
 }
 
-function setActive(index: number, scroll: boolean) {
-  const all = matches()
-  activeMark?.classList.remove('bm-find-active')
-  activeMark = null
-  if (!all.length) return
-  activeIndex = ((index % all.length) + all.length) % all.length
-  const mark = all[activeIndex]!
-  mark.classList.add('bm-find-active')
-  activeMark = mark
-  if (scroll) scrollElementIntoView(mark, { behavior: getScrollBehavior(), block: 'center' })
+function highlight() {
+  matches = highlighter?.apply({ find: findPattern(query), option }) ?? []
+}
+
+/** Flags can change the markup, but never the order or number of Find hits. */
+export function highlightOption(pattern: RegExp | undefined) {
+  const active = matches[index]?.classList.contains(ACTIVE)
+  option = pattern
+  highlight()
+  if (active) matches[index]?.classList.add(ACTIVE)
+}
+
+/** Keep the same occurrence selected when a reference table changes order. */
+export function tableReordered() {
+  if (!highlighter) return
+  const current = matches[index]
+  matches = highlighter.reorder()
+  index = current ? matches.indexOf(current) : 0
   renderCount()
 }
 
-function applyQuery() {
+function move(delta: number) {
+  if (!matches.length) return
+  matches[index]?.classList.remove(ACTIVE)
+  index = (index + delta + matches.length) % matches.length
+  const mark = matches[index]!
+  mark.classList.add(ACTIVE)
+  scrollElementIntoView(mark, { behavior: getScrollBehavior(), block: 'center' })
+  renderCount()
+}
+
+function applyQuery(backwards = false) {
   window.clearTimeout(debounce)
-  const raw = query.trim()
-  applied = raw
-  setHighlight('find', raw.length >= 2 ? new RegExp(escapeRegExp(raw), 'gi') : undefined)
-  activeIndex = 0
-  activeMark = null
-  if (matches().length) setActive(0, true)
-  renderCount()
+  debounce = 0
+  query = bar!.input.value.trim()
+  highlight()
+  index = 0
+  if (matches.length) move(backwards ? -1 : 0)
+  else renderCount()
 }
 
-export function goNext() {
-  const count = matches().length
-  if (!count) return
-  setActive(activeMark?.isConnected ? activeIndex + 1 : Math.min(activeIndex, count - 1), true)
-}
-
-export function goPrev() {
-  if (!matches().length) return
-  setActive(activeIndex - 1, true)
-}
-
-function build() {
-  input = h('input', {
+function buildBar() {
+  const input = h('input', {
     name: 'bm-find',
     placeholder: t('Find in page…'),
-    class: 'h-9 min-w-0 flex-1 border-0 bg-transparent text-sm text-ink placeholder:text-ink-3',
+    class: 'bm-field h-10 min-w-0 flex-1 text-[1rem] text-ink max-sm:h-8 sm:text-base',
     'aria-label': t('Find in page'),
     autocomplete: 'off',
+    autocapitalize: 'off',
+    spellcheck: 'false',
   })
-  input.value = query
-  countEl = h('div', { class: 'min-w-[3.5rem] text-center text-xs text-ink-3 tabular-nums' })
-  statusEl = h('div', { 'aria-live': 'polite', class: 'sr-only' })
-  prevButton = h('button', { type: 'button', class: ICON_BUTTON, 'aria-label': t('Previous match') }, icons.chevron('size-4 rotate-180'))
-  nextButton = h('button', { type: 'button', class: ICON_BUTTON, 'aria-label': t('Next match') }, icons.chevron('size-4'))
-  const closeButton = h('button', { type: 'button', class: ICON_BUTTON, 'aria-label': t('Close find') }, icons.close('size-4'))
-  bar = h('div', { 'data-bm-findbar': true }, h('div', { class: 'flex items-center gap-1.5' }, input, countEl, statusEl, prevButton, nextButton, closeButton))
+  const count = h('span', { class: 'text-sm leading-tight text-ink-2 tabular-nums max-sm:col-start-1 max-sm:row-start-2 max-sm:mt-1 sm:mx-3', 'aria-hidden': 'true' })
+  const status = h('span', { 'aria-live': 'polite', 'aria-atomic': 'true', class: 'sr-only' })
+  const button = (label: string, icon: Element) =>
+    h('button', { type: 'button', class: `${ICON_BUTTON} max-sm:row-span-2 max-sm:size-11`, 'aria-label': label, title: label }, icon)
+  const prev = button(t('Previous match'), icons.chevron('size-4 rotate-180'))
+  const next = button(t('Next match'), icons.chevron())
+  const close = button(t('Close find'), icons.close())
+  const root = h('div', { 'data-bm-findbar': true }, input, count, status, prev, next, close)
 
   input.addEventListener('input', () => {
-    query = input!.value
-    activeIndex = 0
-    activeMark?.classList.remove('bm-find-active')
-    activeMark = null
     window.clearTimeout(debounce)
-    // A cleared query applies at once; typing settles first.
-    if (query.trim().length < 2) applyQuery()
-    else debounce = window.setTimeout(applyQuery, FIND_DEBOUNCE_MS)
+    debounce = 0
+    const draft = input.value.trim()
+    if (draft === query) {
+      matches[index]?.classList.add(ACTIVE)
+    } else if (draft.length < 2) {
+      applyQuery()
+      return
+    } else {
+      matches[index]?.classList.remove(ACTIVE)
+      debounce = window.setTimeout(applyQuery, FIND_DEBOUNCE_MS)
+    }
     renderCount()
   })
   input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || !matches().length || query.trim() !== applied) return
+    if (e.key !== 'Enter' || e.isComposing) return
     e.preventDefault()
-    if (e.shiftKey) goPrev()
-    else goNext()
+    if (debounce) applyQuery(e.shiftKey)
+    else move(e.shiftKey ? -1 : 1)
   })
-  bar.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing) return
     e.preventDefault()
     closeFind()
   })
-  prevButton.addEventListener('click', goPrev)
-  nextButton.addEventListener('click', goNext)
-  closeButton.addEventListener('click', closeFind)
-}
-
-function renderBar() {
-  if (!bar) return
-  bar.className = `fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 border border-rule-2 bg-raised px-3 py-1.5 shadow-overlay motion-reduce:animate-none sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-[4.25rem] sm:w-[24rem] ${
-    open ? 'bm-rise-in' : 'bm-rise-out pointer-events-none motion-reduce:invisible'
-  }`
-  if (open) bar.removeAttribute('aria-hidden')
-  else bar.setAttribute('aria-hidden', 'true')
+  prev.addEventListener('click', () => move(-1))
+  next.addEventListener('click', () => move(1))
+  close.addEventListener('click', closeFind)
+  return { root, input, count, status, prev, next }
 }
 
 export function openFind() {
   window.clearTimeout(unmountTimer)
-  if (restoreFrame) {
-    // Reopened before focus went back: keep the element the first open came from.
-    window.cancelAnimationFrame(restoreFrame)
-    restoreFrame = 0
-  } else if (!open) {
+  bar ??= buildBar()
+  const { root, input } = bar
+  if (!root.isConnected || root.inert) {
     previouslyFocused = document.activeElement
+    root.inert = false
+    root.className = 'fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center border border-rule-2 bg-raised py-1.5 pl-3 pr-1.5 shadow-overlay bm-rise-in sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-[4.25rem] sm:flex sm:w-[25rem]'
+    document.body.append(root)
+    matches[index]?.classList.add(ACTIVE)
+    renderCount()
   }
-  if (!bar) build()
-  open = true
-  renderBar()
-  renderCount()
-  if (!bar!.isConnected) document.body.append(bar!)
-  input!.focus()
-  input!.select()
+  input.focus()
+  input.select()
 }
 
-export function closeFind() {
-  if (!open) return
-  open = false
-  activeMark?.classList.remove('bm-find-active')
-  renderBar()
-  const target = previouslyFocused
-  restoreFrame = window.requestAnimationFrame(() => {
-    restoreFrame = 0
-    if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true })
-  })
-  unmountTimer = window.setTimeout(() => {
-    if (open || !bar) return
-    bar.remove()
-    bar = input = countEl = statusEl = prevButton = nextButton = null
-  }, EXIT_MS)
+function closeFind() {
+  if (!bar) return
+  const { root, input } = bar
+  // Escape discards a pending edit. It must not scroll the page after the bar closes.
+  window.clearTimeout(debounce)
+  debounce = 0
+  input.value = query
+  matches[index]?.classList.remove(ACTIVE)
+  root.inert = true
+  root.classList.replace('bm-rise-in', 'bm-rise-out')
+  root.classList.add('motion-reduce:invisible')
+  if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) previouslyFocused.focus({ preventScroll: true })
+  unmountTimer = window.setTimeout(() => root.remove(), EXIT_MS)
 }
 
 export function initFind() {
-  // Option selection re-marks the manual; keep the current match highlighted.
-  onRemark(() => {
-    if (!activeMark || activeMark.isConnected) return
-    const all = matches()
-    activeMark = null
-    if (open && all.length) setActive(Math.min(activeIndex, all.length - 1), false)
-  })
-
+  const manual = document.querySelector('article .bm-manual')
+  if (manual) highlighter = createHighlighter(manual)
   window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
-    if (e.key !== 'n' && e.key !== 'N') return
-    if (!matches().length || singleKeyShortcutsBlocked(document)) return
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || (e.key !== 'n' && e.key !== 'N')) return
+    if (!matches.length || debounce || singleKeyShortcutsBlocked(document)) return
     e.preventDefault()
-    if (e.key === 'n') goNext()
-    else goPrev()
+    move(e.key === 'n' ? 1 : -1)
   })
 }

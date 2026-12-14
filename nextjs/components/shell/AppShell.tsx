@@ -198,7 +198,13 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     popRouteKeyRef.current = null
     lastRouteKeyRef.current = routeKey
 
+    // The reader may still be typing or have opened a dialog by the time
+    // live results arrive. Preserve that focus and its scroll position.
+    const samePage = prevKey?.startsWith(`${pathname}?`) && !window.location.hash
+    if (!wasPop && samePage && singleKeyShortcutsBlocked(document)) return
+
     window.scrollTo({ top: nextY, left: 0, behavior: 'auto' })
+    document.getElementById('main-content')?.focus({ preventScroll: true })
 
     // Push navigations to `/#recent` and similar land on the hash target, and so does
     // a document load (the plain-HTML man pages link here with a full navigation),
@@ -233,45 +239,39 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     for (const type of READER_INPUT_EVENTS) window.addEventListener(type, stop, { passive: true })
     tick()
     return stop
-  }, [routeKey])
-
-  useEffect(() => {
-    const main = document.getElementById('main-content')
-    if (!(main instanceof HTMLElement)) return
-    main.focus({ preventScroll: true })
-  }, [routeKey])
+  }, [pathname, routeKey])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (e.defaultPrevented || e.isComposing) return
+      const key = e.key.toLowerCase()
+      // Escape must also work when the palette has lost input focus.
+      if (paletteOpen && e.key === 'Escape') {
+        e.preventDefault()
+        setPaletteOpen(false)
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'k') {
         e.preventDefault()
         setPaletteOpen(true)
         return
       }
 
-      // A focused widget already handled the key.
-      if (e.defaultPrevented || singleKeyShortcutsBlocked(document)) return
+      if (e.metaKey || e.ctrlKey || e.altKey || singleKeyShortcutsBlocked(document)) return
 
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?') {
+      if (key === '?') {
         e.preventDefault()
         setShortcutsOpen(true)
         return
       }
 
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '/') {
+      if (key === '/') {
         e.preventDefault()
 
-        const pageSearch = document.querySelector('[data-bm-page-search]') as HTMLInputElement | null
-        if (pageSearch && isElementVisible(pageSearch)) {
-          pageSearch.focus()
-          pageSearch.select()
-          return
-        }
-
-        const homeSearch = document.querySelector('[data-bm-home-search]') as HTMLInputElement | null
-        if (homeSearch && isElementVisible(homeSearch)) {
-          homeSearch.focus()
-          homeSearch.select()
+        const search = document.querySelector<HTMLInputElement>('[data-bm-page-search], [data-bm-home-search]')
+        if (search && isElementVisible(search)) {
+          search.focus()
+          search.select()
           return
         }
 
@@ -279,13 +279,13 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
         return
       }
 
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'd') {
+      if (key === 'd') {
         e.preventDefault()
         theme.cycle()
         return
       }
 
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't') {
+      if (key === 't') {
         e.preventDefault()
         window.scrollTo({
           top: 0,
@@ -294,7 +294,7 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
         })
       }
 
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'h') {
+      if (key === 'h') {
         e.preventDefault()
         router.push(dashboardHref('recent', distro.urlDistro, urlLang))
         return
@@ -303,7 +303,7 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [distro, router, theme, urlLang])
+  }, [distro, paletteOpen, router, theme, urlLang])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-bm-hydrated', 'true')
@@ -355,7 +355,7 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
             title={t('Command palette (Ctrl/⌘ K)')}
           >
             <span className="truncate">{t('Search')}</span>
-            <Kbd className="ml-auto hidden md:inline-flex">⌘K</Kbd>
+            <Kbd className="ml-auto max-md:hidden">⌘K</Kbd>
           </button>
           <a href={withDistro('/search', distro.urlDistro, urlLang)} className="bm-nojs text-sm text-ink-2 underline">
             {t('Search')}

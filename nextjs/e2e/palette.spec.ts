@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 
+import { RECENT_STORAGE_KEY } from '../lib/recent'
 import { expectNoCriticalOrSeriousViolations } from './a11y'
 import { waitForInteractiveShell } from './shortcuts'
 
@@ -22,6 +23,64 @@ test('command palette: opens and navigates to a page', async ({ page }) => {
   await input.fill('tar')
   await page.getByRole('option', { name: /tar\(1\)/i }).click()
   await expect(page.getByRole('heading', { name: /tar\(1\)/i })).toBeVisible()
+})
+
+test.describe('both command palettes', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  for (const path of ['/', '/man/ls/1']) {
+    test(`Enter never opens a previous query on ${path}`, async ({ page }) => {
+      // Keep the second response pending even on a slow test worker.
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      await page.route(/\/api\/v1\/search\?.*q=gzip/, async (route) => {
+        await held
+        await route.continue()
+      })
+      await page.goto(path)
+      await waitForInteractiveShell(page)
+      await page.keyboard.press('ControlOrMeta+K')
+      const input = page.getByRole('combobox', { name: 'Command palette input' })
+      await input.fill('tar')
+      await expect(page.getByRole('option', { name: /tar\(1\)/ })).toBeVisible()
+      try {
+        await input.fill('gzip')
+        await input.press('Enter')
+        await expect(input).toBeFocused()
+        await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0)
+      } finally {
+        release()
+      }
+      await expect(page.getByRole('option', { name: /gzip\(1\)/ })).toBeVisible()
+      await expect(page.getByRole('dialog').locator('[aria-live]')).toHaveText('1 result')
+      await input.press('Enter')
+      await expect(page).toHaveURL(/\/man\/gzip\/1$/)
+    })
+
+    test(`a recent @distro lookup keeps the edition out of the query on ${path}`, async ({ page }) => {
+      await page.addInitScript((key) => {
+        localStorage.setItem(key, JSON.stringify({ version: 1, items: [{ kind: 'search', query: '@ubuntu tar', at: Date.now() }] }))
+      }, RECENT_STORAGE_KEY)
+      await page.goto(`${path}?lang=de`)
+      await waitForInteractiveShell(page)
+      await page.keyboard.press('ControlOrMeta+K')
+      await page.getByRole('option', { name: /@ubuntu tar/ }).click()
+      await expect(page).toHaveURL(/\/search\?q=tar&distro=ubuntu&lang=de$/)
+      await expect(page.getByRole('searchbox')).toHaveValue('tar')
+    })
+
+    test(`a phone can dismiss the palette without a keyboard on ${path}`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 700 })
+      await page.goto(path)
+      await waitForInteractiveShell(page)
+      const open = page.getByRole('button', { name: 'Search' })
+      await open.click()
+      const dialog = page.getByRole('dialog', { name: 'Command palette' })
+      await dialog.getByRole('button', { name: 'Close' }).click()
+      await expect(dialog).toBeHidden()
+      await expect(open).toBeFocused()
+    })
+  }
 })
 
 test('command palette: focuses the input on every open and returns focus on close', async ({ page }) => {

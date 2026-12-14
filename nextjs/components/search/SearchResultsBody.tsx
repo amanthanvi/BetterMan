@@ -9,6 +9,7 @@ import { ConceptRow } from './ConceptRow'
 import type { Lang } from '../../lib/i18n/locales'
 import { tRich } from '../../lib/i18n/rich'
 import type { ClientT } from '../../lib/i18n/server'
+import { findPattern } from '../../lib/textRanges'
 import { ResultRow } from './ResultRow'
 
 function DidYouMean({ suggestions, urlDistro, urlLang, t }: { suggestions: string[]; urlDistro: Distro | null; urlLang: Lang | null; t: ClientT }) {
@@ -73,7 +74,7 @@ export function SearchResultsBody({
       concept.via !== 'alias' || !first || first.name.toLowerCase() !== asked || concept.sources.some((s) => s.name === first.name))
   if (!results.length && conceptRows.length) {
     return (
-      <div className="mt-10">
+      <div className="mt-7 wrap-anywhere">
         <h2 className="mb-3 font-serif text-xl">
           {tRich(t, 'Results for {query}', { query: <q>{q}</q> })}
         </h2>
@@ -87,7 +88,7 @@ export function SearchResultsBody({
   }
   if (!results.length) {
     return (
-      <div className="mt-10 text-sm text-ink-2">
+      <div className="mt-7 wrap-anywhere text-sm text-ink-2">
         <ExplainOffer q={q} urlDistro={urlDistro} urlLang={urlLang} t={t} />
         <p className="font-serif text-lg text-ink">{tRich(t, 'No results for {query}.', { query: <q className="font-mono text-base">{q}</q> })}</p>
         {q.trim().includes(' ') ? <span> {t('Search command names, flags, words from a page’s description, or a task in plain words, such as “extract a tarball”.')}</span> : null}
@@ -103,9 +104,10 @@ export function SearchResultsBody({
     )
   }
 
+  const pattern = findPattern(q)
   const leads = top && top.name === first.name && top.section === first.section ? top : null
   return (
-    <div className="mt-10">
+    <div className="mt-7 wrap-anywhere">
       <ExplainOffer q={q} urlDistro={urlDistro} urlLang={urlLang} t={t} />
       {suggestions.length ? (
         <div className="mb-4 text-sm text-ink-2">
@@ -120,7 +122,7 @@ export function SearchResultsBody({
       <ol aria-label={t('Search results')} className="border-b border-rule">
         {results.map((r, index) => (
           <Fragment key={`${r.name}:${r.section}`}>
-            <ResultRow r={r} q={q} urlDistro={urlDistro} urlLang={urlLang} t={t} top={index === 0 ? leads : null} />
+            <ResultRow r={r} pattern={pattern} urlDistro={urlDistro} urlLang={urlLang} t={t} top={index === 0 ? leads : null} />
             {/* An explainer follows the first hit, so the top hit still leads. */}
             {index === 0 ? conceptRows.map((concept) => <ConceptRow key={concept.slug} concept={concept} urlDistro={urlDistro} t={t} />) : null}
           </Fragment>

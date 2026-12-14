@@ -1,90 +1,95 @@
-import { getRanges, overlapsAny } from '../lib/textRanges'
+import { getRanges, type TextRange } from '../lib/textRanges'
 
-/**
- * Find and option highlighting over the server-rendered manual. DocRenderer
- * used to render these marks; the HTML is now the same for every reader, so they
- * are applied to its text nodes here. Find matches win over option marks where
- * they overlap, and both stay within one text run, as before.
- */
-export type MarkSpec = { find?: RegExp; option?: RegExp }
-export type Segment = { text: string; kind?: 'find' | 'opt' }
+type MarkSpec = { find?: RegExp; option?: RegExp }
+type Segment = { text: string; kind?: 'find' | 'opt' }
 
-/** Splits `text` into plain and marked runs. Pure, so it is tested without a DOM. */
+/** Merge the two ordered scans in one pass. Find wins over overlapping flags. */
 export function markSegments(text: string, spec: MarkSpec): Segment[] {
   const find = spec.find ? getRanges(text, spec.find) : []
-  const option = spec.option ? getRanges(text, spec.option).filter((r) => !overlapsAny(r, find)) : []
-  const marks = [...find.map((r) => ({ ...r, kind: 'find' as const })), ...option.map((r) => ({ ...r, kind: 'opt' as const }))].sort(
-    (a, b) => a.start - b.start,
-  )
-  if (!marks.length) return [{ text }]
+  const options = spec.option ? getRanges(text, spec.option) : []
+  if (!find.length && !options.length) return [{ text }]
   const out: Segment[] = []
   let cursor = 0
-  for (const mark of marks) {
-    if (mark.start > cursor) out.push({ text: text.slice(cursor, mark.start) })
-    out.push({ text: text.slice(mark.start, mark.end), kind: mark.kind })
-    cursor = mark.end
+  function append({ start, end }: TextRange, kind: 'find' | 'opt') {
+    if (start > cursor) out.push({ text: text.slice(cursor, start) })
+    out.push({ text: text.slice(start, end), kind })
+    cursor = end
   }
+
+  let i = 0
+  for (const hit of find) {
+    while (i < options.length && options[i]!.end <= hit.start) append(options[i++]!, 'opt')
+    while (i < options.length && options[i]!.start < hit.end) i++
+    append(hit, 'find')
+  }
+  while (i < options.length) append(options[i++]!, 'opt')
   if (cursor < text.length) out.push({ text: text.slice(cursor) })
   return out
 }
 
-const MARK_SELECTOR = 'mark[data-bm-find], mark[data-bm-opt]'
-// Highlighter markup set aside while a code block shows plain text with marks.
-const highlighted = new WeakMap<Element, string>()
-
-function clear(root: Element) {
-  const parents = new Set<Node>()
-  for (const mark of root.querySelectorAll(MARK_SELECTOR)) {
-    const parent = mark.parentNode
-    if (!parent) continue
-    parent.replaceChild(document.createTextNode(mark.textContent ?? ''), mark)
-    parents.add(parent)
-  }
-  for (const parent of parents) parent.normalize()
-}
-
-function setCodeHighlighting(root: Element, on: boolean) {
-  for (const code of root.querySelectorAll('.bm-code code')) {
-    const saved = highlighted.get(code)
-    if (on && saved !== undefined) {
-      code.innerHTML = saved
-      highlighted.delete(code)
-    } else if (!on && saved === undefined) {
-      highlighted.set(code, code.innerHTML)
-      // The highlighter's spans would split a match; mark the plain text, as the React renderer did.
-      code.textContent = code.textContent ?? ''
-    }
-  }
-}
-
-/** Re-marks `root` from scratch. With an empty spec it restores the plain, highlighted manual. */
-export function applyMarks(root: Element, spec: MarkSpec) {
-  clear(root)
-  const active = Boolean(spec.find || spec.option)
-  setCodeHighlighting(root, !active)
-  if (!active) return
-
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.parentElement?.closest('.bm-copy, script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-  })
-  const nodes: Text[] = []
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text)
-
-  for (const node of nodes) {
-    const segments = markSegments(node.data, spec)
-    if (segments.length === 1 && !segments[0]!.kind) continue
-    const fragment = document.createDocumentFragment()
-    for (const segment of segments) {
-      if (!segment.kind) {
-        fragment.append(segment.text)
-        continue
+// A code example is a single run so a query can cross syntax spans.
+// Skip BetterMan's controls, including the changing live row count.
+function textRuns(root: Element) {
+  const runs: (Text | Element)[] = []
+  function visit(parent: Element) {
+    for (const node of parent.childNodes) {
+      if (node instanceof Text) runs.push(node)
+      else if (node instanceof Element && !node.matches('.bm-copy, [data-bm-table-tools], script, style')) {
+        if (node.matches('.bm-code code')) runs.push(node)
+        else visit(node)
       }
-      const mark = document.createElement('mark')
-      mark.setAttribute(segment.kind === 'find' ? 'data-bm-find' : 'data-bm-opt', '')
-      mark.className = `bm-mark ${segment.kind === 'find' ? 'bm-find' : 'bm-opt'}`
-      mark.textContent = segment.text
-      fragment.append(mark)
     }
-    node.replaceWith(fragment)
   }
+  visit(root)
+  return runs
+}
+
+/** Index the static manual on the first search, and retain the original nodes for clearing. */
+export function createHighlighter(root: Element) {
+  let runs: ReturnType<typeof textRuns> | undefined
+  const restore: (() => void)[] = []
+
+  function apply(spec: MarkSpec): HTMLElement[] {
+    for (const undo of restore) undo()
+    restore.length = 0
+    const matches: HTMLElement[] = []
+    if (!spec.find && !spec.option) return matches
+
+    runs ??= textRuns(root)
+    for (const node of runs) {
+      const segments = markSegments(node.textContent ?? '', spec)
+      if (segments.length <= 1 && !segments[0]?.kind) continue
+
+      const marked = document.createElement('span')
+      for (const { text, kind } of segments) {
+        if (!kind) {
+          marked.append(text)
+          continue
+        }
+        const mark = document.createElement('mark')
+        mark.setAttribute(`data-bm-${kind}`, '')
+        mark.className = `bm-mark bm-${kind}`
+        mark.textContent = text
+        if (kind === 'find') matches.push(mark)
+        marked.append(mark)
+      }
+      if (node instanceof Text) {
+        node.replaceWith(marked)
+        restore.push(() => marked.replaceWith(node))
+      } else {
+        const syntax = [...node.childNodes]
+        node.replaceChildren(marked)
+        restore.push(() => node.replaceChildren(...syntax))
+      }
+    }
+    return matches
+  }
+
+  // Sorting a live table moves entire rows, including their marks. Leave them in place.
+  function reorder() {
+    runs = undefined
+    return [...root.querySelectorAll<HTMLElement>('mark[data-bm-find]')]
+  }
+
+  return { apply, reorder }
 }

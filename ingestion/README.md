@@ -11,7 +11,12 @@ Required environment:
 - `CONVEX_INGEST_SECRET` — bearer token checked by Convex ingest HTTP actions.
 - `BETTERMAN_DATASET_STAGE` — `staging` for scheduled imports, `prod` for direct local/E2E seeds.
 
-Optional: `BETTERMAN_INGEST_PAGE_BATCH_ITEMS` (default 20) and `BETTERMAN_INGEST_PAGE_BATCH_BYTES` (default 8 MiB) bound each page upload request. The Linux container receives each one, by name, when it is set on the host.
+Page uploads default to **10 pages or 8 MiB** per request, whichever comes first.
+`BETTERMAN_INGEST_PAGE_BATCH_ITEMS` can lower the page count. The uploader caps
+it at the number that fits the write budget for option rows and symbols.
+`BETTERMAN_INGEST_PAGE_BATCH_BYTES` sets the byte budget. The uploader sends a
+single oversized page on its own. The Linux container inherits both settings
+from the host.
 
 The ingest command parses man pages locally/in-container, creates a Convex release, stores full page content in Convex file storage, batch-inserts page metadata/search documents, and activates the release pointer for the configured stage when `--activate` is set.
 

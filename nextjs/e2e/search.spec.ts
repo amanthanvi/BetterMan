@@ -22,8 +22,10 @@ test('search: query returns results and can open a man page', async ({ page }) =
 
 test('search: live query updates preserve input focus', async ({ page }) => {
   await page.goto('/search')
+  await waitForInteractiveShell(page)
 
   const input = page.getByRole('searchbox', { name: 'Search man pages' })
+  await input.evaluate((el) => el.addEventListener('blur', () => el.setAttribute('data-lost-focus', '')))
   await input.fill('tar')
   await input.click()
 
@@ -33,6 +35,22 @@ test('search: live query updates preserve input focus', async ({ page }) => {
   await input.pressSequentially(' gzip')
   await expect(page).toHaveURL(/q=tar(?:\+|%20)gzip/)
   await expect(input).toBeFocused()
+  await expect(input).not.toHaveAttribute('data-lost-focus')
+})
+
+test('search: changing section while typing applies the new text to that section', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto('/search?q=tar')
+  await waitForInteractiveShell(page)
+  const box = page.getByRole('searchbox', { name: 'Search man pages' })
+  const section = page.getByRole('link', { name: 'Section 1: User Commands', exact: true })
+  await box.fill('gzip')
+  await section.click()
+  await expect(page).toHaveURL(/\/search\?q=gzip&section=1$/)
+  await expect(section).toHaveAttribute('aria-current', 'page')
+  await expect(box).toHaveValue('gzip')
+  await expect(page.getByRole('link', { name: 'gzip(1)', exact: true })).toBeVisible()
+  await expect(page.getByText('1 result loaded', { exact: true })).toBeVisible()
 })
 
 test('search: typo still finds relevant results', async ({ page }) => {
@@ -83,6 +101,8 @@ test('search: the top hit leads with one sourced example and its gloss, then the
   const [example, flagList] = await Promise.all([top.getByText('tar -cf archive.tar').boundingBox(), flags.boundingBox()])
   expect(example!.y).toBeLessThan(flagList!.y)
   await expect(top.getByRole('link', { name: 'Package tar' })).toHaveAttribute('href', '/pkg/tar')
+  await flags.getByText('Create a new archive.').click()
+  await expect(page).toHaveURL(/\/man\/tar\/1#opt-create$/)
 })
 
 test('search: a pasted command line is offered to explain', async ({ page }) => {

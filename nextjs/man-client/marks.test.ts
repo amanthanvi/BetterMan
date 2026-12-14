@@ -22,6 +22,14 @@ describe('markSegments', () => {
     expect(marked('see -c and --create', { find: /-c and/gi, option: buildOptionRegex(['-c', '--create']) })).toEqual(['find:-c and', 'opt:--create'])
   })
 
+  it('keeps adjacent ranges and skips every overlapping flag, even across several hits', () => {
+    const text = '-a-c -b -c -d -e -f'
+    const spec = { find: /-c|-b -c -d|-e/g, option: /-[a-f]/g }
+    expect(marked(text, spec)).toEqual(['opt:-a', 'find:-c', 'find:-b -c -d', 'find:-e', 'opt:-f'])
+    expect(marked('--archive -x', { find: /ar|iv/g, option: /--archive|-x/g })).toEqual(['find:ar', 'find:iv', 'opt:-x'])
+    expect(markSegments(text, spec).map((s) => s.text).join('')).toBe(text)
+  })
+
   it('returns the text whole when nothing matches', () => {
     expect(markSegments('nothing here', { find: /zzz/gi })).toEqual([{ text: 'nothing here' }])
   })

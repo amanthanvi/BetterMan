@@ -20,9 +20,8 @@ export function defaultCodeLanguage(section: string): CodeLanguage {
 }
 
 /**
- * A code block, highlighted on the server. The copy button and any find or
- * option marks are the man page script's (man-client/); while marks are shown,
- * it swaps the block to plain text, as the highlighter's spans would split them.
+ * The server highlights syntax. Find treats each example as one text run
+ * and restores its syntax nodes when the example no longer matches.
  */
 export function CodeBlock({
   id,
