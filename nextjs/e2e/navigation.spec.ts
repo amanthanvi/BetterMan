@@ -54,25 +54,29 @@ test('navigation: finishing a live search leaves an open palette focused', async
   await expect(palette).toBeFocused()
 })
 
-test('navigation: typing while a section loads keeps the selected section', async ({ page }) => {
-  await page.goto('/search?q=tar')
-  await waitForInteractiveShell(page)
-  const navigation = await interceptRSC(page, '/search')
-  const nextQuery = page.waitForRequest((request) => {
-    const url = new URL(request.url())
-    return url.pathname === '/search' && url.searchParams.get('q') === 'gzip' && !isPrefetch(request)
+for (const submit of ['live search', 'Enter']) {
+  test(`navigation: typing while a section loads keeps the selected section with ${submit}`, async ({ page }) => {
+    await page.goto('/search?q=tar')
+    await waitForInteractiveShell(page)
+    const navigation = await interceptRSC(page, '/search')
+    const nextQuery = page.waitForRequest((request) => {
+      const url = new URL(request.url())
+      return url.pathname === '/search' && url.searchParams.get('q') === 'gzip' && !isPrefetch(request)
+    })
+    const field = page.getByRole('searchbox')
+    try {
+      await page.getByRole('link', { name: 'Section 1: User Commands', exact: true }).click()
+      await navigation.requested
+      await field.fill('gzip')
+      if (submit === 'Enter') await field.press('Enter')
+      expect(new URL((await nextQuery).url()).searchParams.get('section')).toBe('1')
+    } finally {
+      navigation.release()
+    }
+    await expect(page).toHaveURL(/\/search\?q=gzip&section=1$/)
+    await expect(field).toHaveValue('gzip')
   })
-  try {
-    await page.getByRole('link', { name: 'Section 1: User Commands', exact: true }).click()
-    await navigation.requested
-    await page.getByRole('searchbox').fill('gzip')
-    expect(new URL((await nextQuery).url()).searchParams.get('section')).toBe('1')
-  } finally {
-    navigation.release()
-  }
-  await expect(page).toHaveURL(/\/search\?q=gzip&section=1$/)
-  await expect(page.getByRole('searchbox')).toHaveValue('gzip')
-})
+}
 
 test('navigation: palette page navigation shows feedback after closing until the payload arrives', async ({ page }) => {
   await page.goto('/')
@@ -101,13 +105,17 @@ test('navigation: palette page navigation shows feedback after closing until the
   await expect(page.locator('#main-content')).toBeFocused()
 })
 
-test('navigation: palette search shows feedback for a query-only navigation and clears on a repeated search', async ({ page }) => {
+test('navigation: palette search supersedes queued typing and clears feedback even on a repeated search', async ({ page }) => {
+  await page.clock.install()
   await page.goto('/search?q=grep')
   await waitForInteractiveShell(page)
   await page.evaluate((key) => {
     localStorage.setItem(key, JSON.stringify({ version: 1, items: [{ kind: 'search', query: 'tar', at: Date.now() }] }))
   }, RECENT_STORAGE_KEY)
-  await page.getByRole('button', { name: 'Search' }).click()
+  // Hold the typing debounce until the explicit choice is already on its way.
+  await page.clock.pauseAt(Date.now() + 1000)
+  await page.getByRole('searchbox').fill('gzip')
+  await page.keyboard.press('ControlOrMeta+K')
   const option = page.getByRole('option', { name: /tar/ })
   await expect(option).toBeVisible()
 
@@ -120,7 +128,9 @@ test('navigation: palette search shows feedback for a query-only navigation and 
     await expect(pending).toHaveText('Loading…')
     await expect(pending).toBeVisible()
     await expect(page).toHaveURL(/\/search\?q=grep$/)
+    await page.clock.fastForward(500)
   } finally {
+    await page.clock.resume()
     navigation.release()
   }
   await expect(page).toHaveURL(/\/search\?q=tar$/)

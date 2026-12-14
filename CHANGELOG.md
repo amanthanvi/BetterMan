@@ -4,7 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
-- The home search box stays put as results arrive. Tap a flag or its description to jump to the definition. The command palette drops stale results as you type and remembers which distribution a saved search used.
+- The home search box stays put as results arrive. Tap a flag or its description to jump to the definition. The command palette drops stale results as you type. Reopening a search like `@ubuntu tar` keeps the named distribution.
 - Find keeps your place when you select a flag or sort a table. Stepping through matches no longer scans the manual, and code examples keep their syntax styling when the search matches elsewhere.
 - Repo: `github/codeql-action` `init` and `analyze` are pinned together at 4.39.5 in `.github/workflows/codeql.yml`. The action requires every step to run one version, so Dependabot's two separate bumps (#558, #560) each failed both `Analyze` checks. Dependabot now groups every `github/codeql-action/*` version update and every security update into one pull request each, so the sub-actions move together.
 - Contributors: `pnpm ingest:test` and the CI `ingestion` job run the Python tests on 4 pytest-xdist workers (a fixed count, set in `ingestion/pyproject.toml`). Locally the suite took a median 7.76 s instead of 23.80 s, with the same 1,293 tests and identical coverage. Pass `-n 0` to run in one process, for example under a debugger.

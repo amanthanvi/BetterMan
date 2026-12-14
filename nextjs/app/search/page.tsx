@@ -53,7 +53,6 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           section={section}
           filters={{ label: t('Section filter'), options: [{ section: '', label: t('All sections') }, ...sections] }}
         />
-        {section ? <input type="hidden" name="section" value={section} /> : null}
         {urlDistro ? <input type="hidden" name="distro" value={urlDistro} /> : null}
         {urlLang ? <input type="hidden" name="lang" value={urlLang} /> : null}
       </form>

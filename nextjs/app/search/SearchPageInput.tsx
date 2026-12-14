@@ -31,33 +31,34 @@ export function SearchPageInput({
   className?: string
 }) {
   const router = useRouter()
-  const [value, setValue] = useState(initialQ)
+  const [{ value, selected }, setDraft] = useState({ value: initialQ, selected: section })
   const timer = useRef<number | undefined>(undefined)
-  const { urlDistro } = useDistro()
+  const { urlDistro, isNavigating } = useDistro()
   const { t, urlLang } = useLang()
-  const target = useRef({ q: initialQ, section, urlDistro, urlLang })
+  const lastSent = useRef({ q: initialQ, section, urlDistro, urlLang })
   const placeholder = useLivingPlaceholder(placeholders, value === '')
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  // An incoming link replaces the draft. Our own navigation can finish while
-  // the reader is still typing, so leave that newer text and its timer alone.
+  // A palette choice supersedes queued typing as soon as navigation starts.
+  // A reply to our own search must leave a newer draft and its timer alone.
   useEffect(() => {
-    const sent = target.current
-    if (initialQ === sent.q && section === sent.section && urlDistro === sent.urlDistro && urlLang === sent.urlLang) return
+    const sent = lastSent.current
+    const ownReply = initialQ === sent.q && section === sent.section && urlDistro === sent.urlDistro && urlLang === sent.urlLang
+    if (ownReply && !isNavigating) return
     window.clearTimeout(timer.current)
-    target.current = { q: initialQ, section, urlDistro, urlLang }
-    setValue(initialQ)
-  }, [initialQ, section, urlDistro, urlLang])
+    lastSent.current = { q: initialQ, section, urlDistro, urlLang }
+    setDraft({ value: initialQ, selected: section })
+  }, [initialQ, section, urlDistro, urlLang, isNavigating])
 
   function edit(text: string, composing: boolean) {
-    setValue(text)
+    setDraft({ value: text, selected })
     window.clearTimeout(timer.current)
     const q = text.trim()
-    if (composing || q === target.current.q) return
+    if (composing || q === lastSent.current.q) return
     timer.current = window.setTimeout(() => {
-      target.current.q = q
-      router.replace(searchHref({ ...target.current, path: home ? '/' : '/search' }), { scroll: false })
+      lastSent.current = { q, section: selected, urlDistro, urlLang }
+      router.replace(searchHref({ ...lastSent.current, path: home ? '/' : '/search' }), { scroll: false })
     }, 250)
   }
 
@@ -86,6 +87,7 @@ export function SearchPageInput({
   return (
     <>
       {input}
+      {selected ? <input type="hidden" name="section" value={selected} /> : null}
       <nav aria-label={filters.label} className="mt-4 text-sm leading-[1.9] text-ink-3">
         {filters.options.map(({ section: number, label, name }) => (
           <span key={number}>
@@ -95,9 +97,10 @@ export function SearchPageInput({
               prefetch={false}
               onNavigate={() => {
                 window.clearTimeout(timer.current)
-                target.current = { q, section: number, urlDistro, urlLang }
+                lastSent.current = { q, section: number, urlDistro, urlLang }
+                setDraft({ value, selected: number })
               }}
-              aria-current={section === number ? 'page' : undefined}
+              aria-current={selected === number ? 'page' : undefined}
               className="whitespace-nowrap text-ink-2 no-underline hover:text-accent aria-[current=page]:font-semibold aria-[current=page]:text-ink"
               aria-label={name}
             >
