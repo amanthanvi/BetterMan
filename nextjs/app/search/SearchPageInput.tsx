@@ -1,29 +1,29 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
 import { useDistro } from '../../components/state/distro'
 import { useLang } from '../../components/state/lang'
-import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { searchHref } from '../../lib/search'
 
 /**
  * Progressive enhancement over the GET form: typing debounces into
  * router.replace, so results re-render live while the URL stays shareable
- * and the plain form submit keeps working without JS. Home uses it too, with
- * `path="/"` so its results render inline, and a living placeholder.
+ * and the plain form submit keeps working without JS.
  */
 export function SearchPageInput({
   initialQ,
-  section,
-  path = '/search',
+  section = '',
+  filters,
   home = false,
   placeholders,
   className = 'bm-field pt-1.5 pb-2 text-lg placeholder:font-serif placeholder:italic',
 }: {
   initialQ: string
-  section: string
-  path?: '/search' | '/'
+  section?: string
+  filters?: { label: string; options: { section: string; label: string; name?: string }[] }
   /** Marks the home field (`data-bm-home-search`) instead of the page field. */
   home?: boolean
   /** Cycled while the field is empty; the first stays put under reduced motion. */
@@ -32,81 +32,43 @@ export function SearchPageInput({
 }) {
   const router = useRouter()
   const [value, setValue] = useState(initialQ)
-  const debounced = useDebouncedValue(value, 250)
-  const inputRef = useRef<HTMLInputElement | null>(null)
-  const initialQuery = initialQ.trim().slice(0, 120)
-  const lastPushedRef = useRef(initialQuery)
-  const restoreFocusRef = useRef(false)
-  const isExternalNavigation = initialQuery !== lastPushedRef.current
-  const { urlDistro: distro } = useDistro()
+  const timer = useRef<number | undefined>(undefined)
+  const { urlDistro } = useDistro()
   const { t, urlLang } = useLang()
+  const target = useRef({ q: initialQ, section, urlDistro, urlLang })
   const placeholder = useLivingPlaceholder(placeholders, value === '')
 
-  useEffect(() => {
-    const cancelFocusRestore = () => {
-      restoreFocusRef.current = false
-    }
-    const cancelFocusRestoreOnPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && inputRef.current?.contains(event.target)) return
-      cancelFocusRestore()
-    }
-    const cancelFocusRestoreOnTab = (event: KeyboardEvent) => {
-      if (event.key === 'Tab') cancelFocusRestore()
-    }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
 
-    window.addEventListener('pointerdown', cancelFocusRestoreOnPointerDown, true)
-    window.addEventListener('keydown', cancelFocusRestoreOnTab, true)
-    return () => {
-      window.removeEventListener('pointerdown', cancelFocusRestoreOnPointerDown, true)
-      window.removeEventListener('keydown', cancelFocusRestoreOnTab, true)
-    }
-  }, [])
-
-  /* Adopt externally-navigated queries (palette search while already on
-     /search) — our own replaces update lastPushedRef first, so this only
-     fires for URL changes we didn't initiate. */
+  // An incoming link replaces the draft. Our own navigation can finish while
+  // the reader is still typing, so leave that newer text and its timer alone.
   useEffect(() => {
-    const next = initialQ.trim().slice(0, 120)
-    if (next === lastPushedRef.current) {
-      if (restoreFocusRef.current) {
-        const frame = window.requestAnimationFrame(() => {
-          if (!restoreFocusRef.current) return
-          restoreFocusRef.current = false
-          inputRef.current?.focus({ preventScroll: true })
-        })
-        return () => window.cancelAnimationFrame(frame)
-      }
-      return
-    }
-    restoreFocusRef.current = false
-    lastPushedRef.current = next
+    const sent = target.current
+    if (initialQ === sent.q && section === sent.section && urlDistro === sent.urlDistro && urlLang === sent.urlLang) return
+    window.clearTimeout(timer.current)
+    target.current = { q: initialQ, section, urlDistro, urlLang }
     setValue(initialQ)
-  }, [initialQ])
+  }, [initialQ, section, urlDistro, urlLang])
 
-  useEffect(() => {
-    const next = debounced.trim().slice(0, 120)
-    const current = value.trim().slice(0, 120)
-    if (isExternalNavigation || next !== current) return
-    if (next === lastPushedRef.current) return
-    lastPushedRef.current = next
+  function edit(text: string, composing: boolean) {
+    setValue(text)
+    window.clearTimeout(timer.current)
+    const q = text.trim()
+    if (composing || q === target.current.q) return
+    timer.current = window.setTimeout(() => {
+      target.current.q = q
+      router.replace(searchHref({ ...target.current, path: home ? '/' : '/search' }), { scroll: false })
+    }, 250)
+  }
 
-    const params = new URLSearchParams()
-    if (next) params.set('q', next)
-    if (section) params.set('section', section)
-    if (distro) params.set('distro', distro)
-    if (urlLang) params.set('lang', urlLang)
-    const qs = params.toString()
-    restoreFocusRef.current = document.activeElement === inputRef.current
-    router.replace(qs ? `${path}?${qs}` : path, { scroll: false })
-  }, [debounced, distro, isExternalNavigation, path, router, section, urlLang, value])
-
-  return (
+  const input = (
     <input
-      ref={inputRef}
       name="q"
       type="search"
       value={value}
-      onChange={(e) => setValue(e.target.value.slice(0, 120))}
+      maxLength={120}
+      onChange={(e) => edit(e.target.value, e.nativeEvent instanceof InputEvent && e.nativeEvent.isComposing)}
+      onCompositionEnd={(e) => edit(e.currentTarget.value, false)}
       placeholder={placeholder ?? t('search man pages…')}
       {...(home ? { 'data-bm-home-search': '' } : { 'data-bm-page-search': '' })}
       autoComplete="off"
@@ -115,6 +77,36 @@ export function SearchPageInput({
       className={className}
       aria-label={t('Search man pages')}
     />
+  )
+  if (!filters) return input
+
+  // A section link commits the draft immediately. Any further edits belong
+  // to the chosen section, even while its first response is in flight.
+  const q = value.trim()
+  return (
+    <>
+      {input}
+      <nav aria-label={filters.label} className="mt-4 text-sm leading-[1.9] text-ink-3">
+        {filters.options.map(({ section: number, label, name }) => (
+          <span key={number}>
+            {number && ' · '}
+            <Link
+              href={searchHref({ q, section: number, urlDistro, urlLang })}
+              prefetch={false}
+              onNavigate={() => {
+                window.clearTimeout(timer.current)
+                target.current = { q, section: number, urlDistro, urlLang }
+              }}
+              aria-current={section === number ? 'page' : undefined}
+              className="whitespace-nowrap text-ink-2 no-underline hover:text-accent aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+              aria-label={name}
+            >
+              {number && <span className="font-serif text-ink-3 oldstyle-nums">{number} </span>}{label}
+            </Link>
+          </span>
+        ))}
+      </nav>
+    </>
   )
 }
 

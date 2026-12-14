@@ -296,8 +296,7 @@
       }
     }
 
-    .bm-option-flash,
-    .bm-find-active {
+    .bm-option-flash {
       animation: bm-option-flash 600ms var(--ease-out);
     }
 
@@ -365,10 +364,13 @@
     box-shadow: 0 1px 0 var(--color-accent);
   }
 
-  mark.bm-find-active {
-    background: var(--color-accent);
-    color: var(--color-paper);
+  .bm-manual mark.bm-find {
     box-shadow: none;
+  }
+
+  .bm-manual mark.bm-find-active {
+    color: var(--color-accent);
+    box-shadow: 0 2px 0 var(--color-accent);
   }
 }
 

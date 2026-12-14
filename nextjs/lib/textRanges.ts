@@ -1,9 +1,5 @@
 export type TextRange = { start: number; end: number }
 
-export function overlapsAny(a: TextRange, ranges: TextRange[]): boolean {
-  return ranges.some((b) => a.start < b.end && b.start < a.end)
-}
-
 export function getRanges(text: string, regex: RegExp): TextRange[] {
   const ranges: TextRange[] = []
   regex.lastIndex = 0
@@ -20,4 +16,10 @@ export function getRanges(text: string, regex: RegExp): TextRange[] {
 
 export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** Search results and Find both mark literal queries of at least two characters. */
+export function findPattern(query: string): RegExp | undefined {
+  const text = query.trim()
+  return text.length >= 2 ? new RegExp(escapeRegExp(text), 'gi') : undefined
 }

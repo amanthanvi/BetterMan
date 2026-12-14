@@ -1,4 +1,5 @@
 import { BUTTON, h } from './dom'
+import { tableReordered } from './find'
 import { t, tn } from './i18n'
 
 /**
@@ -9,7 +10,7 @@ import { t, tn } from './i18n'
 const MIN_ROWS = 8
 const MATCH = 'bg-wash'
 
-/** A cell's sort key: a number when it reads as one (decimal, 0x hex, 0 octal), else text. */
+/** Sort decimal and hex values numerically, all other cells as text. */
 export function sortKey(text: string): number | string {
   const value = text.trim()
   if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value)
@@ -40,13 +41,12 @@ function liven(wrapper: HTMLElement, table: HTMLTableElement, index: number) {
   input.addEventListener('input', () => {
     const needle = input.value.trim().toLowerCase()
     matches = []
-    for (const row of original) {
+    for (const row of body.rows) {
       const hit = Boolean(needle) && (row.textContent ?? '').toLowerCase().includes(needle)
       row.classList.toggle(MATCH, hit)
-      if (hit) row.setAttribute('data-bm-row-match', '')
-      else row.removeAttribute('data-bm-row-match')
+      row.toggleAttribute('data-bm-row-match', hit)
+      if (hit) matches.push(row)
     }
-    matches = [...body.rows].filter((row) => row.hasAttribute('data-bm-row-match'))
     at = 0
     count.textContent = needle ? tn('{count, plural, one {# row} other {# rows}}', matches.length, `${matches.length} ${matches.length === 1 ? 'row' : 'rows'}`) : ''
     focusMatch()
@@ -60,14 +60,21 @@ function liven(wrapper: HTMLElement, table: HTMLTableElement, index: number) {
 
   const headers = [...(table.tHead?.rows[0]?.cells ?? [])]
   let sorted: { column: number; direction: 1 | -1 } | null = null
+  const reorder = (rows: HTMLTableRowElement[]) => {
+    const current = matches[at]
+    body.append(...rows)
+    matches = rows.filter((row) => row.hasAttribute('data-bm-row-match'))
+    at = current ? matches.indexOf(current) : 0
+    tableReordered()
+  }
   const sortBy = (column: number) => {
     const direction: 1 | -1 = sorted?.column === column && sorted.direction === 1 ? -1 : 1
     sorted = { column, direction }
-    const rows = [...original].sort((a, b) => direction * compareKeys(sortKey(a.cells[column]?.textContent ?? ''), sortKey(b.cells[column]?.textContent ?? '')))
-    body.append(...rows)
+    const keyed = original.map((row) => ({ row, key: sortKey(row.cells[column]?.textContent ?? '') }))
+    keyed.sort((a, b) => direction * compareKeys(a.key, b.key))
+    reorder(keyed.map(({ row }) => row))
     headers.forEach((th, i) => th.setAttribute('aria-sort', i === column ? (direction === 1 ? 'ascending' : 'descending') : 'none'))
     reset.hidden = false
-    matches = [...body.rows].filter((row) => row.hasAttribute('data-bm-row-match'))
   }
   headers.forEach((th, column) => {
     const button = h('button', { type: 'button', class: 'font-semibold text-inherit underline decoration-rule-2 underline-offset-2 hover:text-accent', title: t('Sort by this column') })
@@ -77,11 +84,10 @@ function liven(wrapper: HTMLElement, table: HTMLTableElement, index: number) {
     button.addEventListener('click', () => sortBy(column))
   })
   reset.addEventListener('click', () => {
-    body.append(...original)
+    reorder(original)
     sorted = null
     headers.forEach((th) => th.setAttribute('aria-sort', 'none'))
     reset.hidden = true
-    matches = [...body.rows].filter((row) => row.hasAttribute('data-bm-row-match'))
   })
 }
 

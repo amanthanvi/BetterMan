@@ -37,6 +37,43 @@ async function interceptRSC(page: Page, pathname: string) {
   return { requested, release }
 }
 
+test('navigation: finishing a live search leaves an open palette focused', async ({ page }) => {
+  await page.goto('/search')
+  await waitForInteractiveShell(page)
+  const navigation = await interceptRSC(page, '/search')
+  const palette = page.getByRole('combobox', { name: 'Command palette input' })
+  try {
+    await page.getByRole('searchbox').fill('tar')
+    await navigation.requested
+    await page.keyboard.press('ControlOrMeta+K')
+    await expect(palette).toBeFocused()
+  } finally {
+    navigation.release()
+  }
+  await expect(page).toHaveURL(/\/search\?q=tar$/)
+  await expect(palette).toBeFocused()
+})
+
+test('navigation: typing while a section loads keeps the selected section', async ({ page }) => {
+  await page.goto('/search?q=tar')
+  await waitForInteractiveShell(page)
+  const navigation = await interceptRSC(page, '/search')
+  const nextQuery = page.waitForRequest((request) => {
+    const url = new URL(request.url())
+    return url.pathname === '/search' && url.searchParams.get('q') === 'gzip' && !isPrefetch(request)
+  })
+  try {
+    await page.getByRole('link', { name: 'Section 1: User Commands', exact: true }).click()
+    await navigation.requested
+    await page.getByRole('searchbox').fill('gzip')
+    expect(new URL((await nextQuery).url()).searchParams.get('section')).toBe('1')
+  } finally {
+    navigation.release()
+  }
+  await expect(page).toHaveURL(/\/search\?q=gzip&section=1$/)
+  await expect(page.getByRole('searchbox')).toHaveValue('gzip')
+})
+
 test('navigation: palette page navigation shows feedback after closing until the payload arrives', async ({ page }) => {
   await page.goto('/')
   await waitForInteractiveShell(page)

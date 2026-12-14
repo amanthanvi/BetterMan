@@ -7,9 +7,8 @@ import type { ClientT } from '../../lib/i18n/server'
 const LINK = 'underline decoration-rule-2 underline-offset-[3px] hover:text-accent'
 
 /**
- * The top hit's answer (fix 13): one worked example with its gloss and source,
- * an "Explain this line" link (fix 14), then the key flags. BetterMan's voice,
- * on the added tint. Every string is rendered as text (docs/generated-layer.md).
+ * Show one sourced example before the key flags. Every string is rendered
+ * as text (docs/generated-layer.md).
  */
 export function TopHit({ top, urlDistro, urlLang, t }: { top: TopHitData; urlDistro: Distro | null; urlLang: Lang | null; t: ClientT }) {
   const { example } = top
@@ -19,7 +18,7 @@ export function TopHit({ top, urlDistro, urlLang, t }: { top: TopHitData; urlDis
         <>
           {example.description ? <p className="text-ink">{example.description}</p> : null}
           <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <code className="min-w-0 font-mono text-[0.9375rem] break-all text-ink">
+            <code className="min-w-0 font-mono text-[0.9375rem] wrap-anywhere text-ink">
               <span className="text-ink-3 select-none" aria-hidden="true">
                 ${' '}
               </span>
@@ -51,13 +50,19 @@ export function TopHit({ top, urlDistro, urlLang, t }: { top: TopHitData; urlDis
         </>
       ) : null}
       {top.flags.length ? (
-        <ul aria-label={t('Key flags of {citation}', { citation: `${top.name}(${top.section})` })} className={example ? 'mt-2.5 border-t border-rule pt-2.5' : ''}>
+        <ul
+          aria-label={t('Key flags of {citation}', { citation: `${top.name}(${top.section})` })}
+          className={`grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 ${example ? 'mt-2.5 border-t border-rule pt-1.5' : ''}`}
+        >
           {top.flags.map((flag) => (
-            <li key={flag.anchorId} className="flex min-w-0 items-baseline gap-2.5">
-              <a href={manPageHref(top.name, top.section, urlDistro, flag.anchorId, urlLang)} className="shrink-0 font-mono font-semibold text-ink no-underline hover:text-accent">
-                {flag.flag}
+            <li key={flag.anchorId} className="col-span-full grid grid-cols-subgrid">
+              <a
+                href={manPageHref(top.name, top.section, urlDistro, flag.anchorId, urlLang)}
+                className="group col-span-full grid grid-cols-subgrid items-baseline py-1.5 no-underline sm:py-1"
+              >
+                <span className="font-mono font-semibold text-ink group-hover:text-accent">{flag.flag}</span>
+                <span className="text-ink-2 group-hover:text-ink">{flag.excerpt}</span>
               </a>
-              <span className="truncate text-ink-2">{flag.excerpt}</span>
             </li>
           ))}
         </ul>

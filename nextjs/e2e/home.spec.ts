@@ -43,6 +43,19 @@ test('home: typing shows results inline, with the top hit, and keeps the box', a
   await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible()
 })
 
+test('home: the search field stays put as results replace Browse', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await waitForInteractiveShell(page)
+  await page.evaluate(() => document.fonts.ready)
+  const box = page.getByRole('searchbox', { name: 'Search man pages' })
+  const before = await box.boundingBox()
+  await box.fill('tar')
+  await expect(page.getByRole('list', { name: 'Search results' })).toBeVisible()
+  await expect(box).toBeFocused()
+  expect(await box.boundingBox()).toEqual(before)
+})
+
 test('home: the placeholder is living, and static under reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')

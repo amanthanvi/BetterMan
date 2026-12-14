@@ -103,7 +103,7 @@ Light is paper; dark is the same plate in warm ink on black.
   Page padding is 1.25rem, 3rem from `md`.
 - **Radius:** every `--radius-*` is `0px`.
 - **Motion:** `--ease-out`, 150–200ms, state changes only: `bm-pop-in|out`,
-  `bm-rise-in|out` for overlays, `bm-option-flash` for an option or find jump,
+  `bm-rise-in|out` for overlays, `bm-option-flash` for an option jump,
   `bm-toc-marker` sliding between headings. All inside
   `prefers-reduced-motion: no-preference`.
 - **Focus:** one global rule, a 2px solid `accent` outline at 2px offset on
@@ -256,9 +256,9 @@ A man page prints as the manual (`@page` and `@media print` in `globals.css`):
 
 ## Home and search
 
-Home is the search box. Typing replaces the URL with `/?q=…` (noindex) and the
-server renders up to eight results under the box, with the top hit and a link
-to all results; the tagline, Browse and the dashboard step aside. Without
+Home keeps its wordmark, tagline and search box in place as you type. The URL
+changes to `/?q=…` (noindex). The server replaces the guidance, Browse and
+dashboard with up to eight results, the top hit and a link to all results. Without
 JavaScript the box submits to `/search`, and a full page load of `/?q=…` (a
 shared link) is sent there by the proxy (307), since home's loading skeleton
 would hide streamed results. The placeholder cycles through one of
@@ -276,8 +276,13 @@ shared by both pages, and `TopHit`. The top hit, on the added tint inside the
 first row, leads with one worked example and its gloss, its source label (the
 tldr-pages link and CC BY 4.0, or "from EXAMPLES" / "generated · verified"),
 "Explain this line", then the key flags (verified example usage, most used
-first, each linked to its definition) and the package. A query that reads as a
-command line is offered to explain token by token.
+first) and the package. Each flag and its description form one link to the
+definition. A query that reads as a command line is offered to explain token by token.
+
+The command palette shows results for the current query, distribution and
+language. Changing the query clears the previous choices before the next
+request starts. On phones, descriptions sit below page names and a Close
+button replaces the keyboard hints.
 
 ## Section browse and packages
 
@@ -381,7 +386,9 @@ combinator.
   phones). The manual is always the serif at 1.62 in a 42.5rem column, and code
   follows the site theme.
 - **Highlights:** `mark[data-bm-find]`, `mark[data-bm-opt]`, `.bm-mark`,
-  `.bm-find-active` (the current match, reversed out of red).
+  `.bm-find-active` (the current match, red text with a double-thickness
+  underline). Other Find matches keep the wash alone. On phones the count
+  sits under the field so a translated message leaves room to type.
 - **Option anchors:** the body definition keeps the parser's id, so
   `#<anchorId>` lands there; the options-index row is `#opt-<anchorId>`
   (`~2`, `~3`, … if taken). Both select the option. No id repeats on a page.

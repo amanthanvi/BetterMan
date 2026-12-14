@@ -2,17 +2,16 @@ import { buildOptionRegex, parseOptionTerms } from '../components/man/find'
 import { OPTION_LINK_IDLE, OPTION_LINK_SELECTED } from '../components/man/optionRowClasses'
 import { cancelScrollPin, getScrollBehavior, scrollToIdWhenRendered } from '../lib/scroll'
 import { BUTTON, h } from './dom'
-import { setHighlight } from './highlights'
+import { highlightOption } from './find'
 import { t, tn } from './i18n'
 
 const FLASH_MS = 1400
 
-type Target = { link: HTMLAnchorElement; targetId: string; isRow: boolean }
-
 let selected: HTMLAnchorElement | null = null
 let banner: HTMLElement | null = null
 let flashTimer = 0
-const targets = new Map<string, Target>()
+let flashing: HTMLTableRowElement | null = null
+const targets = new Map<string, HTMLAnchorElement>()
 
 /** "Highlighting <terms>": the terms stand in the catalog's sentence, wherever the language puts them. */
 function highlightingParts(terms: string): Array<string | HTMLElement> {
@@ -22,24 +21,24 @@ function highlightingParts(terms: string): Array<string | HTMLElement> {
     .flatMap((part, index) => (index ? [h('span', { class: 'font-mono font-bold text-ink' }, terms), part] : [part]))
 }
 
-function links(): HTMLAnchorElement[] {
-  return [...document.querySelectorAll<HTMLAnchorElement>('[data-bm-options] a[data-bm-anchor]')]
-}
-
 function swapClasses(el: Element, remove: string, add: string) {
   el.classList.remove(...remove.split(' '))
   el.classList.add(...add.split(' '))
 }
 
 function flash(link: HTMLAnchorElement) {
-  for (const row of document.querySelectorAll('tr.bm-option-flash')) row.classList.remove('bm-option-flash')
   const row = link.closest('tr')
   if (!row) return
-  // Restart the animation when the same row flashes again.
-  void row.getBoundingClientRect()
+  flashing?.classList.remove('bm-option-flash')
+  // Only restarting the same animation needs a forced style flush.
+  if (flashing === row) void row.offsetWidth
+  flashing = row
   row.classList.add('bm-option-flash')
   window.clearTimeout(flashTimer)
-  flashTimer = window.setTimeout(() => row.classList.remove('bm-option-flash'), FLASH_MS)
+  flashTimer = window.setTimeout(() => {
+    row.classList.remove('bm-option-flash')
+    flashing = null
+  }, FLASH_MS)
 }
 
 function renderBanner(terms: string[]) {
@@ -59,12 +58,13 @@ function renderBanner(terms: string[]) {
 
 /** Selects an option (marks its flags in the manual) or clears the selection. */
 function select(link: HTMLAnchorElement | null) {
+  if (selected === link) return
   if (selected) swapClasses(selected, OPTION_LINK_SELECTED, OPTION_LINK_IDLE)
   selected = link
   if (link) swapClasses(link, OPTION_LINK_IDLE, OPTION_LINK_SELECTED)
   const terms = link ? parseOptionTerms(link.dataset.bmFlags ?? '') : []
   renderBanner(terms)
-  setHighlight('option', buildOptionRegex(terms))
+  highlightOption(buildOptionRegex(terms))
 }
 
 /** `#<anchorId>` lands on the body definition (or the row, if the body has none); `#<row id>` on the row. Both select. */
@@ -77,13 +77,15 @@ function applyHash(): boolean {
   } catch {
     // keep the raw fragment
   }
-  const target = targets.get(raw) ?? targets.get(decoded)
-  if (!target) return false
-  const details = target.link.closest('details')
+  const link = targets.get(raw) ?? targets.get(decoded)
+  if (!link) return false
+  const details = link.closest('details')
   if (details && !details.open) details.open = true
-  select(target.link)
-  flash(target.link)
-  scrollToIdWhenRendered(target.targetId, { behavior: getScrollBehavior(), block: target.isRow ? 'center' : 'start' })
+  select(link)
+  flash(link)
+  const anchor = link.dataset.bmAnchor!
+  const isRow = raw === link.id || decoded === link.id || !document.getElementById(anchor)?.closest('.bm-manual')
+  scrollToIdWhenRendered(isRow ? link.id : anchor, { behavior: getScrollBehavior(), block: isRow ? 'center' : 'start' })
   return true
 }
 
@@ -99,33 +101,34 @@ function applyFragment() {
   }
 }
 
-function initFilter() {
-  const section = document.querySelector<HTMLElement>('[data-bm-options]')
-  const input = section?.querySelector<HTMLInputElement>('[data-bm-options-filter]') ?? null
-  const portable = section?.querySelector<HTMLInputElement>('[data-bm-options-portable]') ?? null
-  if (!section || (!input && !portable)) return
+function initFilter(section: HTMLElement, links: HTMLAnchorElement[]) {
+  const input = section.querySelector<HTMLInputElement>('[data-bm-options-filter]')
+  const portable = section.querySelector<HTMLInputElement>('[data-bm-options-portable]')
+  if (!input && !portable) return
   const count = section.querySelector<HTMLElement>('[data-bm-options-count]')
   const empty = section.querySelector<HTMLElement>('[data-bm-options-empty]')
   const details = section.querySelector('details')
   const summary = details?.querySelector('summary')
-  const rows = links().map((link) => {
+  const indexRows = () => links.map((link) => {
     const row = link.closest('tr')!
     const argument = link.querySelector('[data-bm-option-argument]')?.textContent?.trim() ?? ''
     const description = row.querySelector('[data-bm-option-description]')?.textContent ?? ''
     return { row, portable: row.hasAttribute('data-bm-portable'), text: `${link.dataset.bmFlags ?? ''} ${argument} ${description}`.toLowerCase() }
   })
-  const total = rows.length
+  let rows: ReturnType<typeof indexRows> | undefined
+  const total = links.length
   let detailsWasOpen = details?.open ?? false
 
   const apply = () => {
+    rows ??= indexRows()
     const needle = input?.value.trim().toLowerCase() ?? ''
     const portableOnly = Boolean(portable?.checked)
     const filtering = Boolean(needle) || portableOnly
     let shown = 0
     for (const { row, portable: isPortable, text } of rows) {
-      const visible = (!needle || text.includes(needle)) && (!portableOnly || isPortable)
-      row.hidden = !visible
-      if (visible) shown++
+      const hidden = (portableOnly && !isPortable) || !text.includes(needle)
+      if (row.hidden !== hidden) row.hidden = hidden
+      if (!hidden) shown++
     }
     if (details && summary) {
       // Filtering lists every match, the collapsed rest included; clearing restores the disclosure.
@@ -138,7 +141,9 @@ function initFilter() {
       summary.hidden = filtering
     }
     if (empty) empty.hidden = !filtering || shown > 0
-    if (count) count.textContent = filtering ? t('{shown} of {total}', { shown, total }) : tn('{count, plural, one {# option} other {# options}}', total, `${total} options`)
+    if (count) count.textContent = filtering
+      ? t('{shown} of {total}', { shown, total })
+      : tn('{count, plural, one {# option} other {# options}}', total, total === 1 ? '1 option' : `${total} options`)
   }
   input?.addEventListener('input', apply)
   portable?.addEventListener('change', apply)
@@ -146,38 +151,35 @@ function initFilter() {
   if (input?.value || portable?.checked) apply()
 }
 
-export function initOptions() {
-  for (const link of links()) {
-    const rowId = link.id
-    const anchorId = link.dataset.bmAnchor ?? ''
-    targets.set(rowId, { link, targetId: rowId, isRow: true })
-    if (!targets.has(anchorId)) {
-      const inBody = Boolean(document.getElementById(anchorId)?.closest('.bm-manual'))
-      targets.set(anchorId, { link, targetId: inBody ? anchorId : rowId, isRow: !inBody })
-    }
-
-    link.addEventListener('click', (event) => {
-      // Modified and non-primary clicks keep the browser's link behavior (new tab, window, download).
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      // pushState is the navigation; the browser's own hash navigation would repeat it.
-      event.preventDefault()
-      cancelScrollPin()
-      select(selected === link ? null : link)
-      try {
-        window.history.pushState(null, '', `#${rowId}`)
-      } catch {
-        try {
-          window.location.hash = rowId
-        } catch {
-          // ignore
-        }
-      }
-      flash(link)
-      link.scrollIntoView({ behavior: getScrollBehavior(), block: 'center' })
-    })
+function onOptionClick(event: MouseEvent) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-bm-anchor]')
+  if (!link) return
+  event.preventDefault()
+  cancelScrollPin()
+  select(selected === link ? null : link)
+  // Push the shareable fragment without a second scroll from the browser.
+  try {
+    window.history.pushState(null, '', `#${link.id}`)
+  } catch {
+    window.location.hash = link.id
   }
+  flash(link)
+  link.scrollIntoView({ behavior: getScrollBehavior(), block: 'center' })
+}
 
-  initFilter()
+export function initOptions() {
+  const section = document.querySelector<HTMLElement>('[data-bm-options]')
+  if (section) {
+    const links = [...section.querySelectorAll<HTMLAnchorElement>('a[data-bm-anchor]')]
+    for (const link of links) {
+      const anchor = link.dataset.bmAnchor!
+      targets.set(link.id, link)
+      if (!targets.has(anchor)) targets.set(anchor, link)
+    }
+    section.addEventListener('click', onOptionClick)
+    initFilter(section, links)
+  }
   applyFragment()
   window.addEventListener('hashchange', applyFragment)
 }

@@ -1,146 +1,21 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 
-import type { SearchResponse, SearchResult } from '../../lib/api'
 import { trackEvent } from '../../lib/analytics'
-import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, getBookmarks } from '../../lib/bookmarks'
-import { clearRecent, getRecent, recordRecentSearch, type RecentItem } from '../../lib/recent'
-import { useDebouncedValue } from '../../lib/useDebouncedValue'
+import { paletteContext, requestPalette, type PaletteReply } from '../../lib/paletteSearch'
 import { useFocusTrap } from '../../lib/useFocusTrap'
-import { manPageHref, withDistro, type Distro } from '../../lib/distro'
 import { useBodyScrollLock } from '../../lib/useBodyScrollLock'
-import { isTypingTarget } from '../../lib/dom'
 import { useDistro } from '../state/distro'
 import { useLang } from '../state/lang'
 import { useTheme } from '../state/theme'
 import { Kbd } from '../ui/Kbd'
-import { parsePaletteInput, parseSearchText } from '../../lib/paletteInput'
-import type { ClientT } from '../../lib/i18n/server'
-import { symbolKindKey } from '../search/resultKind'
+import { CLOSE, DETAIL, LABEL, ROW } from './rowClasses'
+import { paletteItems, paletteStatus, watchPaletteHistory, type PaletteHistory } from './items'
 
-type PaletteItem =
-  | {
-      kind: 'action'
-      id: string
-      label: string
-      detail?: string
-      run: () => void
-    }
-  | {
-      kind: 'page'
-      id: string
-      name: string
-      section: string
-      title?: string
-      description: string
-      highlights?: string[]
-      distro?: Distro
-      anchorId?: string
-      symbolKind?: SearchResult['symbolKind']
-      match?: 'option' | 'task'
-      run: () => void
-    }
-  | {
-      kind: 'search'
-      id: string
-      query: string
-      distro?: Distro
-      run: () => void
-    }
-
-type ActionItem = Extract<PaletteItem, { kind: 'action' }>
-
-export { parsePaletteInput, parseSearchText }
-
-function recentToItems(
-  recent: RecentItem[],
-  ctx: { runSearch: (q: string, distroOverride?: Distro) => void; runMan: (name: string, section: string, distroOverride?: Distro) => void },
-): PaletteItem[] {
-  return recent.slice(0, 12).map((r) => {
-    if (r.kind === 'search') {
-      return {
-        kind: 'search' as const,
-        id: `search:${r.query}`,
-        query: r.query,
-        distro: parseSearchText(r.query).distro,
-        run: () => ctx.runSearch(r.query, parseSearchText(r.query).distro),
-      }
-    }
-    return {
-      kind: 'page' as const,
-      id: `page:${r.name}:${r.section}`,
-      name: r.name,
-      section: r.section,
-      description: r.description ?? '',
-      run: () => ctx.runMan(r.name, r.section),
-    }
-  })
-}
-
-function bookmarksToItems(
-  bookmarks: Array<{ name: string; section: string; description?: string }>,
-  ctx: { runMan: (name: string, section: string, distroOverride?: Distro) => void },
-): PaletteItem[] {
-  return bookmarks.slice(0, 10).map((b) => ({
-    kind: 'page' as const,
-    id: `bookmark:${b.name}:${b.section}`,
-    name: b.name,
-    section: b.section,
-    description: b.description ?? '',
-    run: () => ctx.runMan(b.name, b.section),
-  }))
-}
-
-function resultToItem(result: SearchResult, ctx: { query: string; distro: Distro; runMan: (name: string, section: string, distroOverride?: Distro, anchorId?: string) => void }): PaletteItem {
-  const anchorId = result.anchorId
-  return {
-    kind: 'page',
-    id: `page:${result.name}:${result.section}`,
-    name: result.name,
-    section: result.section,
-    title: result.title,
-    description: result.description,
-    highlights: result.highlights,
-    distro: ctx.distro,
-    anchorId,
-    match: result.match,
-    symbolKind: result.symbolKind,
-    run: () => {
-      recordRecentSearch(ctx.query)
-      ctx.runMan(result.name, result.section, undefined, anchorId)
-    },
-  }
-}
-
-function itemLabel(item: PaletteItem, t: ClientT) {
-  switch (item.kind) {
-    case 'action':
-      return item.label
-    case 'search':
-      return t('Search: {query}', { query: item.query })
-    case 'page':
-      return `${item.name}(${item.section})`
-  }
-}
-
-function dedupePages(items: PaletteItem[]): PaletteItem[] {
-  const seen = new Set<string>()
-  const out: PaletteItem[] = []
-  for (const item of items) {
-    if (item.kind !== 'page') {
-      out.push(item)
-      continue
-    }
-    const key = `${item.name}:${item.section}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(item)
-  }
-  return out
-}
+export { parsePaletteInput, parseSearchText } from '../../lib/paletteInput'
 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter()
@@ -159,20 +34,15 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
   const [input, setInput] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-  const parsed = useMemo(() => parsePaletteInput(input), [input])
-  const parsedSearch = useMemo(() => (parsed.mode === 'search' ? parseSearchText(parsed.text) : { text: parsed.text.trim() }), [parsed.mode, parsed.text])
-  const effectiveDistro = parsed.mode === 'search' && parsedSearch.distro ? parsedSearch.distro : distro.distro
-  // Navigation carries an `@distro` token, else the current URL's own `?distro=`.
-  const linkDistro = parsed.mode === 'search' && parsedSearch.distro ? parsedSearch.distro : distro.urlDistro
-  const debouncedQuery = useDebouncedValue(parsed.mode === 'search' ? parsedSearch.text : parsed.text.trim(), 120)
+  const context = useMemo(
+    () => paletteContext(input, distro.distro, distro.urlDistro, urlLang),
+    [input, distro.distro, distro.urlDistro, urlLang],
+  )
+  const { mode, url } = context
+  const [history, setHistory] = useState<PaletteHistory>()
+  const [reply, setReply] = useState<PaletteReply>()
 
-  const [bookmarkSet, setBookmarkSet] = useState<Set<string>>(() => new Set())
-
-  const [searchState, setSearchState] = useState<{ status: 'idle' | 'loading' | 'error' | 'success'; data?: SearchResponse }>({
-    status: 'idle',
-  })
-
-  const close = useCallback(() => onOpenChange(false), [onOpenChange])
+  const close = () => onOpenChange(false)
 
   // Keep the panel mounted for one exit animation after `open` flips false.
   const [rendered, setRendered] = useState(open)
@@ -185,48 +55,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     return () => window.clearTimeout(t)
   }, [open])
 
-  const runSearch = (q: string, distroOverride?: Distro) => {
-    const query = q.trim()
-    if (!query) return
-    recordRecentSearch(query)
-    distro.startNavigation(() => router.push(withDistro(`/search?q=${encodeURIComponent(query)}`, distroOverride ?? linkDistro, urlLang)))
-    close()
-  }
-
-  const runMan = (name: string, section: string, distroOverride?: Distro, anchorId?: string) => {
-    const targetDistro = distroOverride ?? linkDistro
-    const samePage =
-      anchorId !== undefined &&
-      (targetDistro ?? distro.preferred) === distro.distro &&
-      decodeURIComponent(window.location.pathname).toLowerCase() === `/man/${name}/${section}`.toLowerCase()
-    if (samePage) {
-      // Already on the page: a router push of a hash-only change does not fire
-      // hashchange, which is what expands and selects the option row.
-      if (window.location.hash === `#${anchorId}`) window.dispatchEvent(new HashChangeEvent('hashchange'))
-      else window.location.hash = anchorId
-    } else {
-      distro.startNavigation(() => router.push(manPageHref(name, section, targetDistro, anchorId, urlLang)))
-    }
-    close()
-  }
-
   useEffect(() => {
-    if (!open) return
-    const sync = () => setBookmarkSet(new Set(getBookmarks().items.map((it) => `${it.name}:${it.section}`)))
-    sync()
-
-    const bump = () => sync()
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== BOOKMARKS_STORAGE_KEY) return
-      bump()
-    }
-
-    window.addEventListener(BOOKMARKS_EVENT, bump)
-    window.addEventListener('storage', onStorage)
-    return () => {
-      window.removeEventListener(BOOKMARKS_EVENT, bump)
-      window.removeEventListener('storage', onStorage)
-    }
+    if (open) return watchPaletteHistory(setHistory)
   }, [open])
 
   // After an exit animation the panel is unmounted when `open` flips true and mounts
@@ -241,132 +71,38 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   }, [open, rendered])
 
   useEffect(() => {
-    if (!open || parsed.mode !== 'search') return
-    if (!debouncedQuery) {
-      setSearchState({ status: 'idle' })
-      return
-    }
+    if (!open || !url) return
+    return requestPalette(url, setReply)
+  }, [open, url])
 
-    const controller = new AbortController()
-    setSearchState({ status: 'loading' })
-
-    const params = new URLSearchParams()
-    params.set('q', debouncedQuery)
-    params.set('limit', '10')
-    params.set('offset', '0')
-    if (effectiveDistro !== 'debian') params.set('distro', effectiveDistro)
-
-    void fetch(`/api/v1/search?${params.toString()}`, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return (await res.json()) as SearchResponse
-      })
-      .then((payload) => setSearchState({ status: 'success', data: payload }))
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setSearchState({ status: 'error' })
-      })
-
-    return () => controller.abort()
-  }, [debouncedQuery, effectiveDistro, open, parsed.mode])
-
-  const sectionActions: ActionItem[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((s) => ({
-    kind: 'action',
-    id: `action-section-${s}`,
-    label: t('Go to section {section}', { section: s }),
-    run: () => {
-      distro.startNavigation(() => router.push(withDistro(`/section/${encodeURIComponent(s)}`, linkDistro, urlLang)))
+  const items = rendered && history ? paletteItems(context, reply, history, {
+    t,
+    cycleTheme: theme.cycle,
+    navigate: (href) => {
+      distro.startNavigation(() => router.push(href))
       close()
     },
-  }))
-
-  const baseActions: ActionItem[] = [
-    {
-      kind: 'action',
-      id: 'action-theme',
-      label: t('Toggle theme'),
-      detail: t('Cycle: system → light → dark'),
-      run: () => theme.cycle(),
+    reset: () => {
+      setHistory({ ...history, recent: [] })
+      setInput('')
+      setActiveIndex(0)
     },
-    {
-      kind: 'action',
-      id: 'action-home',
-      label: t('Go home'),
-      run: () => {
-        distro.startNavigation(() => router.push(withDistro('/', linkDistro, urlLang)))
-        close()
-      },
-    },
-    ...sectionActions,
-    {
-      kind: 'action',
-      id: 'action-clear-recent',
-      label: t('Clear recent history'),
-      run: () => {
-        clearRecent()
-        setInput('')
-        setActiveIndex(0)
-      },
-    },
-  ]
-
-  const items: PaletteItem[] = (() => {
-    // Closed and past its exit animation: skip the localStorage reads below.
-    if (!rendered) return []
-
-    if (parsed.mode === 'actions') {
-      const q = parsed.text.trim().toLowerCase()
-      if (!q) return baseActions
-      return baseActions.filter((a) => a.label.toLowerCase().includes(q))
-    }
-
-    // A man page's headings are the man page script's palette; no App Router page has any.
-    if (parsed.mode === 'headings') return []
-
-    const q = parsed.text.trim()
-    if (!q) {
-      const bookmarkItems = bookmarksToItems(getBookmarks().items, { runMan })
-      const recentItems = recentToItems(getRecent(), { runSearch, runMan })
-      return dedupePages([...recentItems, ...bookmarkItems])
-    }
-
-    if (searchState.status !== 'success' || !searchState.data) return []
-    return searchState.data.results.map((r) => resultToItem(r, { query: q, distro: effectiveDistro, runMan }))
-  })()
+  }) : []
 
   const safeActiveIndex = items.length ? Math.min(activeIndex, items.length - 1) : 0
   const active = items[safeActiveIndex]
 
-  useEffect(() => {
-    if (!open) return
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close()
-        return
-      }
-
-      if (isTypingTarget(document.activeElement) && document.activeElement !== inputRef.current) return
-
-      if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        setActiveIndex((i) => (items.length ? (i + 1) % items.length : 0))
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        setActiveIndex((i) => (items.length ? (i - 1 + items.length) % items.length : 0))
-      } else if (e.key === 'Enter') {
-        e.preventDefault()
-        active?.run()
-      }
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || !open) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      if (items.length) setActiveIndex((safeActiveIndex + step + items.length) % items.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      active?.run()
     }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, close, items.length, open])
+  }
 
   useEffect(() => {
     if (!open) return
@@ -377,7 +113,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
   if (!rendered) return null
 
-  const modeHint = parsed.mode === 'actions' ? t('Actions') : parsed.mode === 'headings' ? t('Headings') : null
+  const { message, announcement } = paletteStatus(context, reply, items.length, t, tn)
+  const modeHint = mode === 'actions' ? t('Actions') : mode === 'headings' ? t('Headings') : null
 
   return createPortal(
     <div
@@ -395,30 +132,26 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       />
       <div
         ref={dialogRef}
-        className={`relative flex w-full max-h-[70vh] flex-col overflow-hidden border border-rule-2 bg-raised text-ink shadow-overlay motion-reduce:animate-none sm:max-h-[60vh] sm:w-[min(94vw,40rem)] ${
+        className={`relative flex w-full max-h-[70dvh] flex-col overflow-hidden border border-rule-2 bg-raised text-ink shadow-overlay motion-reduce:animate-none sm:max-h-[60vh] sm:w-[min(94vw,40rem)] ${
           open ? 'bm-pop-in' : 'bm-pop-out motion-reduce:invisible'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="border-b border-rule px-4 py-2">
-          <div aria-live="polite" className="sr-only">
-            {searchState.status === 'loading'
-              ? t('Searching')
-              : parsed.text.trim()
-                ? items.length
-                  ? tn('{count, plural, one {# result} other {# results}}', items.length, `${items.length} results`)
-                  : t('No matches')
-                : ''}
-          </div>
+          <div aria-live="polite" className="sr-only">{announcement}</div>
           <div className="flex items-center gap-2">
             <input
               ref={inputRef}
               name="bm-palette"
               value={input}
+              onKeyDown={onKeyDown}
               onChange={(e) => {
                 setInput(e.target.value)
                 setActiveIndex(0)
               }}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
               placeholder={t('Search man pages…')}
               className="h-10 w-full min-w-0 flex-1 bg-transparent text-base text-ink placeholder:text-ink-3"
               aria-label={t('Command palette input')}
@@ -437,77 +170,49 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-2" role="region" aria-label={t('Command palette results')}>
-          {parsed.mode === 'search' && parsed.text.trim() && searchState.status === 'loading' ? (
-            <div className="p-3 text-sm text-ink-3">{t('Searching…')}</div>
-          ) : null}
+          {message ? <div className="p-3 text-sm text-ink-3">{message}</div> : null}
 
-          {parsed.mode === 'search' && parsed.text.trim() && searchState.status === 'error' ? (
-            <div className="p-3 text-sm text-ink-3">{t('Search failed.')}</div>
-          ) : null}
-
-          {!items.length && parsed.text.trim() ? <div className="p-3 text-sm text-ink-3">{t('No matches.')}</div> : null}
-
-          <div id="bm-palette-list" role="listbox" className="space-y-0.5">
-            {items.map((item, idx) => {
-              const activeRow = idx === safeActiveIndex
-              const bookmark = item.kind === 'page' ? bookmarkSet.has(`${item.name}:${item.section}`) : false
-
-              return (
-                <div
-                  key={item.id}
-                  id={`bm-palette-option-${idx}`}
-                  role="option"
-                  aria-selected={activeRow}
-                  tabIndex={-1}
-                  className={`w-full cursor-pointer px-3 py-2 text-left transition-colors ${
-                    activeRow ? 'bg-wash text-ink' : 'text-ink-2 hover:text-ink'
-                  }`}
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onClick={() => item.run()}
-                >
-                  <div className="flex items-baseline gap-3">
-                    <div className={`min-w-0 shrink-0 text-ink ${item.kind === 'page' ? 'font-serif text-base' : 'text-sm'}`}>
-                      {item.kind === 'action' ? (
-                        <>
-                          <span aria-hidden="true">&gt; </span>
-                          {item.label}
-                        </>
-                      ) : (
-                        itemLabel(item, t)
-                      )}
-                    </div>
-                    {item.kind === 'page' && (item.anchorId || item.symbolKind) ? (
-                      <span className="shrink-0 small-caps text-sm text-ink-3">{t(item.match === 'option' ? 'flag' : item.match === 'task' ? 'task' : item.symbolKind ? symbolKindKey(item.symbolKind) : 'definition')}</span>
-                    ) : null}
-                    {item.kind === 'page' ? (
-                      <div className="min-w-0 flex-1 truncate text-sm text-ink-2">{item.description}</div>
-                    ) : item.kind === 'action' && item.detail ? (
-                      <div className="min-w-0 flex-1 truncate text-sm text-ink-2">{item.detail}</div>
-                    ) : null}
-                    {bookmark ? (
-                      <div className="shrink-0 text-xs text-ink-3">
-                        <span aria-hidden="true">★</span>
-                        <span className="sr-only">{t('Bookmarked')}</span>
-                      </div>
-                    ) : null}
-                  </div>
+          <div id="bm-palette-list" role="listbox" className="space-y-0.5" onMouseDown={(e) => e.preventDefault()}>
+            {items.map((item, idx) => (
+              <div
+                key={item.id}
+                id={`bm-palette-option-${idx}`}
+                role="option"
+                aria-selected={idx === safeActiveIndex}
+                tabIndex={-1}
+                className={ROW}
+                onMouseEnter={() => setActiveIndex(idx)}
+                onClick={item.run}
+              >
+                <div className={`${LABEL} ${item.page ? 'font-serif text-base' : 'text-sm'}`}>
+                  {item.prefix ? <span aria-hidden="true">{item.prefix} </span> : null}
+                  {item.label}
                 </div>
-              )
-            })}
+                {item.badge ? <span className="shrink-0 small-caps text-sm text-ink-3">{item.badge}</span> : null}
+                {item.detail ? <div className={DETAIL}>{item.detail}</div> : null}
+                {item.bookmarked ? (
+                  <div className="shrink-0 text-xs text-ink-3">
+                    <span aria-hidden="true">★</span>
+                    <span className="sr-only">{t('Bookmarked')}</span>
+                  </div>
+                ) : null}
+              </div>
+            ))}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-rule px-4 py-2 text-xs text-ink-3">
-          <span className="flex items-center gap-1.5">
+        <div className="flex items-center gap-x-4 border-t border-rule px-4 text-xs text-ink-3 sm:flex-wrap sm:gap-y-1.5 sm:py-2">
+          <span className="hidden items-center gap-1.5 sm:flex">
             <Kbd>↑↓</Kbd> {t('navigate')}
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="hidden items-center gap-1.5 sm:flex">
             <Kbd>↵</Kbd> {t('open')}
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="hidden items-center gap-1.5 sm:flex">
             <Kbd>esc</Kbd> {t('close')}
           </span>
-          <span className="ml-auto hidden font-mono sm:inline">{t('> actions · # headings · @distro')}</span>
+          <span className="font-mono sm:ml-auto">{t('> actions · # headings · @distro')}</span>
+          <button type="button" className={CLOSE} onClick={close}>{t('Close')}</button>
         </div>
       </div>
     </div>,

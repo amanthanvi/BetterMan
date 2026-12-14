@@ -64,7 +64,7 @@ export function ManShell({
             title={t('Command palette (Ctrl/⌘ K)')}
           >
             <span className="truncate">{t('Search')}</span>
-            <Kbd className="ml-auto hidden md:inline-flex">⌘K</Kbd>
+            <Kbd className="ml-auto max-md:hidden">⌘K</Kbd>
           </button>
           <a href={withDistro('/search', urlDistro, urlLang)} className="bm-nojs text-sm text-ink-2 underline">
             {t('Search')}
