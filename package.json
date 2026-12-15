@@ -35,7 +35,7 @@
 		"ingest:full-benchmark": "cd ingestion && uv run python -m scripts.check_full_archives"
 	},
 	"dependencies": {
-		"convex": "^1.49.0"
+		"convex": "^1.51.1"
 	},
 	"devDependencies": {
 		"@edge-runtime/vm": "5.0.0",
