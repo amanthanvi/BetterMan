@@ -16,6 +16,7 @@ import re
 import sqlite3
 import time
 import uuid
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -378,42 +379,46 @@ def catalog(root: Path, pins_path=None) -> tuple[dict, list[Package]]:
     download(f"{mirror}/{suite}/Release", release, pins["releaseSha256"])
     checksums = release_checksums(release.read_text())
     selected = set()
-    owners = sqlite3.connect(root / "owners.sqlite3")
-    owners.execute("CREATE TABLE IF NOT EXISTS owners(path TEXT,pkg TEXT,PRIMARY KEY(path,pkg))")
-    for name in pins.get("contents", ["main/Contents-all.gz", "main/Contents-amd64.gz"]):
-        digest, size = checksums[name]
-        path = root / name.replace("/", "-")
-        download(f"{mirror}/{suite}/{name}", path, digest, size)
-        with gzip.open(path, "rt", errors="strict") as lines:
-            for line in lines:
-                fields = line.rstrip().rsplit(None, 1)
-                if len(fields) == 2 and MAN_PATH.fullmatch(fields[0]):
-                    if (
-                        not fields[0].startswith(("usr/share/man/", "usr/lib/jvm/"))
-                        and pins["releaseSha256"] != registrations["releaseSha256"]
-                    ):
-                        raise ValueError(
-                            "Private-manual registrations need an audit for this Release"
+    with closing(sqlite3.connect(root / "owners.sqlite3")) as owners:
+        owners.execute(
+            "CREATE TABLE IF NOT EXISTS owners(path TEXT,pkg TEXT,PRIMARY KEY(path,pkg))"
+        )
+        for name in pins.get("contents", ["main/Contents-all.gz", "main/Contents-amd64.gz"]):
+            digest, size = checksums[name]
+            path = root / name.replace("/", "-")
+            download(f"{mirror}/{suite}/{name}", path, digest, size)
+            with gzip.open(path, "rt", errors="strict") as lines:
+                for line in lines:
+                    fields = line.rstrip().rsplit(None, 1)
+                    if len(fields) == 2 and MAN_PATH.fullmatch(fields[0]):
+                        if (
+                            not fields[0].startswith(("usr/share/man/", "usr/lib/jvm/"))
+                            and pins["releaseSha256"] != registrations["releaseSha256"]
+                        ):
+                            raise ValueError(
+                                "Private-manual registrations need an audit for this Release"
+                            )
+                        selected.update(
+                            owner.rsplit("/", 1)[-1]
+                            for owner in fields[1].split(",")
+                            if manual_registered(owner.rsplit("/", 1)[-1], fields[0], registrations)
                         )
-                    selected.update(
-                        owner.rsplit("/", 1)[-1]
-                        for owner in fields[1].split(",")
-                        if manual_registered(owner.rsplit("/", 1)[-1], fields[0], registrations)
-                    )
-                if len(fields) == 2 and (
-                    MAN_PATH.fullmatch(fields[0])
-                    or BINARY_PATH.fullmatch(fields[0])
-                    or (
-                        fields[0].startswith("usr/share/doc/")
-                        and (fields[0].endswith("/copyright") or fields[0].count("/") == 3)
-                    )
-                ):
-                    owners.executemany(
-                        "INSERT OR IGNORE INTO owners VALUES (?,?)",
-                        [(fields[0], owner.rsplit("/", 1)[-1]) for owner in fields[1].split(",")],
-                    )
-        owners.commit()
-    owners.close()
+                    if len(fields) == 2 and (
+                        MAN_PATH.fullmatch(fields[0])
+                        or BINARY_PATH.fullmatch(fields[0])
+                        or (
+                            fields[0].startswith("usr/share/doc/")
+                            and (fields[0].endswith("/copyright") or fields[0].count("/") == 3)
+                        )
+                    ):
+                        owners.executemany(
+                            "INSERT OR IGNORE INTO owners VALUES (?,?)",
+                            [
+                                (fields[0], owner.rsplit("/", 1)[-1])
+                                for owner in fields[1].split(",")
+                            ],
+                        )
+            owners.commit()
     path = root / "Packages.xz"
     components = pins.get("components", ["main"])
     if components == ["main"]:

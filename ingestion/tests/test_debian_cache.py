@@ -325,7 +325,7 @@ def test_invalid_cdn_switch_fails_before_network(monkeypatch):
 def test_redirect_policy_rejects_downgrades_unexpected_hosts_and_credentials(target):
     from urllib.request import Request
 
-    with pytest.raises(HTTPError, match="redirect policy"):
+    with pytest.raises(HTTPError, match="redirect policy") as rejected:
         indexes.DebianRedirects().redirect_request(
             Request("https://snapshot.debian.org/archive/debian/a.deb"),
             None,
@@ -334,6 +334,7 @@ def test_redirect_policy_rejects_downgrades_unexpected_hosts_and_credentials(tar
             {},
             target,
         )
+    rejected.value.close()
 
 
 def test_snapshot_same_host_https_redirect_and_neutral_header(tmp_path, monkeypatch):
@@ -383,7 +384,7 @@ def test_bad_snapshot_leg_is_not_bypassed(tmp_path, monkeypatch, failure):
 
     monkeypatch.setattr(indexes, "urlopen", fetch)
     monkeypatch.setattr(indexes.time, "sleep", lambda _: pytest.fail("must fail closed"))
-    with pytest.raises((ValueError, HTTPError, RuntimeError)):
+    with pytest.raises((ValueError, HTTPError, RuntimeError)) as rejected:
         indexes.download(
             "https://deb.debian.org/debian/a.deb",
             tmp_path / "a",
@@ -391,4 +392,6 @@ def test_bad_snapshot_leg_is_not_bypassed(tmp_path, monkeypatch, failure):
             len(data),
             fallback_url="https://snapshot.debian.org/pinned/a.deb",
         )
+    if isinstance(rejected.value, HTTPError):
+        rejected.value.close()
     assert len(calls) == 2 and not list(tmp_path.iterdir())
