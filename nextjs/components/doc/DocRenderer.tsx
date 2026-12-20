@@ -203,7 +203,7 @@ function renderInlines(inlines: InlineNode[], ctx: RenderCtx, urlDistro: Distro 
   return inlines.map((inline, idx) => {
     switch (inline.type) {
       case 'text':
-        return <span key={idx}>{linkify ? linkifyText(inline.text) : inline.text}</span>
+        return linkify ? linkifyText(inline.text) : inline.text
       case 'code':
         /* troff bold: "type this literally". Bold serif in prose, bold mono in option terms. */
         return <code key={idx}>{inline.text}</code>

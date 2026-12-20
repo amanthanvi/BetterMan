@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Manuals now send ordinary text without extra markup, reducing page size and the work to find the first match.
 - Search, browse, the command palette and the dashboard open the chosen manual in one request and skip speculative manual downloads.
 - The manual parser skips unnecessary scans for DocBook metadata and SEE ALSO links.
 - The Licenses page shows the attribution and first package list in the initial HTML. The filter keeps text entered while the page starts up.

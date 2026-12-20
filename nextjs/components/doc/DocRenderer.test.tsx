@@ -9,6 +9,11 @@ const paragraph = (...inlines: InlineNode[]): BlockNode[] => [{ type: 'paragraph
 const text = (value: string): InlineNode => ({ type: 'text', text: value })
 const render = (blocks: BlockNode[]) => renderToStaticMarkup(<DocRenderer blocks={blocks} urlDistro={null} urlLang={null} t={tServer} />)
 
+it('emits ordinary text directly alongside formatted runs', () => {
+  expect(render(paragraph(text('Use '), { type: 'code', text: '--file' }, text('.'))))
+    .toContain('<p>Use <code>--file</code>.</p>')
+})
+
 describe('DocRenderer plain-text URLs', () => {
   it('links validated URLs in text and table cells as external links', () => {
     const html = render([
