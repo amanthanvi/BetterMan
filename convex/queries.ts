@@ -1154,41 +1154,55 @@ export const listLicenses = query({
     cursor: v.optional(v.string()),
     datasetReleaseId: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
-    const release = await requireActiveRelease(ctx, {
-      stage: PUBLIC_DATASET_STAGE,
-      distro: args.distro,
-    });
-    if (args.datasetReleaseId && args.datasetReleaseId !== release.datasetReleaseId) throw new Error("RELEASE_CHANGED");
-    const manifest = await ctx.db.query("releaseManifests")
-      .withIndex("by_releaseId", (q) => q.eq("releaseId", release._id)).unique();
-    const manifestMetadata = manifest?.storageId ? await ctx.db.system.get(manifest.storageId) : null;
-    const packages = await ctx.db
-      .query("licensePackages")
-      .withIndex("by_releaseId_and_packageName", (q) => {
-        const range = q.eq("releaseId", release._id);
-        return args.cursor === undefined ? range : range.gt("packageName", args.cursor);
-      })
-      .take(5001);
-    const visible = packages.slice(0, 5000);
-
-    return {
-      datasetReleaseId: release.datasetReleaseId,
-      ingestedAt: release.ingestedAt,
-      imageRef: release.imageRef,
-      imageDigest: release.imageDigest,
-      packageManifest: parseJsonObject(manifest?.json),
-      packageManifestUrl: manifest?.storageId ? await ctx.storage.getUrl(manifest.storageId) : null,
-      packageManifestBytes: manifestMetadata?.size ?? null,
-      nextCursor: packages.length > 5000 ? visible[visible.length - 1].packageName : null,
-      packages: visible.map((pkg) => ({
-        name: pkg.packageName,
-        version: pkg.version,
-        hasLicenseText: pkg.hasLicenseText,
-      })),
-    };
-  },
+  handler: (ctx, args) => licensePage(ctx, args, false),
 });
+
+// Only the new web client requests this projection. Older clients spread
+// listLicenses directly into their public v1 response.
+export const licenseIndex = query({
+  args: { distro: distroValidator },
+  handler: (ctx, args) => licensePage(ctx, args, true),
+});
+
+async function licensePage(
+  ctx: QueryCtx,
+  args: { distro: Distro; cursor?: string; datasetReleaseId?: string },
+  includeWarnings: boolean,
+) {
+  const release = await requireActiveRelease(ctx, {
+    stage: PUBLIC_DATASET_STAGE,
+    distro: args.distro,
+  });
+  if (args.datasetReleaseId && args.datasetReleaseId !== release.datasetReleaseId) throw new Error("RELEASE_CHANGED");
+  const manifest = await ctx.db.query("releaseManifests")
+    .withIndex("by_releaseId", (q) => q.eq("releaseId", release._id)).unique();
+  const manifestMetadata = manifest?.storageId ? await ctx.db.system.get(manifest.storageId) : null;
+  const packages = await ctx.db
+    .query("licensePackages")
+    .withIndex("by_releaseId_and_packageName", (q) => {
+      const range = q.eq("releaseId", release._id);
+      return args.cursor === undefined ? range : range.gt("packageName", args.cursor);
+    })
+    .take(5001);
+  const visible = packages.slice(0, 5000);
+
+  return {
+    datasetReleaseId: release.datasetReleaseId,
+    ingestedAt: release.ingestedAt,
+    imageRef: release.imageRef,
+    imageDigest: release.imageDigest,
+    packageManifest: parseJsonObject(manifest?.json),
+    packageManifestUrl: manifest?.storageId ? await ctx.storage.getUrl(manifest.storageId) : null,
+    ...(includeWarnings && manifest?.warningNames ? { warningNames: manifest.warningNames } : {}),
+    packageManifestBytes: manifestMetadata?.size ?? null,
+    nextCursor: packages.length > 5000 ? visible[visible.length - 1].packageName : null,
+    packages: visible.map((pkg) => ({
+      name: pkg.packageName,
+      version: pkg.version,
+      hasLicenseText: pkg.hasLicenseText,
+    })),
+  };
+}
 
 export const getLicense = query({
   args: {

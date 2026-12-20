@@ -8,7 +8,7 @@ All notable changes to BetterMan are documented here.
 - The reader loads saved preferences once during setup and toggles bookmarks from a single snapshot of the list.
 - Search, browse, the command palette and the dashboard open a manual in one request and skip speculative manual downloads.
 - Manuals render ordinary text with fewer elements. Long lists can paint sooner on fresh visits, Find does less work on its first match, and the composer updates only the affected buttons. The footer shows the dataset date before formatting the relative time.
-- The Licenses page includes the first package list in the initial HTML, keeps typing during startup and reuses warning lists for unchanged manifests.
+- The Licenses page includes the first package list in the initial HTML, keeps typing during startup and reuses warning lists for unchanged manifests. New Arch, Fedora and Alpine releases can supply warnings without a separate manifest download.
 - Explain reads flag availability alongside the definitions. If one summary is missing or invalid, the definitions and other summaries still appear.
 - Translated manuals read related links with the resolved page and skip them on redirects and misses. English fallbacks verify both releases before caching. Verified alternate providers fetch links alongside the document. Package listings share the first page with their metadata.
 - Search skips the description index when higher-ranked name matches fill the page and its lookahead. Flag indexing skips writes when all ranked candidates stay unchanged.

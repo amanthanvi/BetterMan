@@ -16,6 +16,42 @@ const declaration = {
 };
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
+it("derives bounded warnings from the uploaded manifest without changing replay identity or legacy output", async () => {
+  vi.stubEnv("CONVEX_INGEST_SECRET", "local-test");
+  const t = convexTest(schema, modules);
+  const { packageManifest: _, ...metadata } = { ...declaration, distro: "arch" as const };
+  const upload = (datasetReleaseId: string, packages: unknown[]) => t.fetch("/ingest/release", { method: "POST",
+    headers: { authorization: "Bearer local-test", "content-type": "application/json", "x-betterman-ingest-contract": String(INGEST_CONTRACT.schemaVersion) },
+    body: JSON.stringify({ ...metadata, datasetReleaseId, packageManifest: { packages }, warningNames: ["forged"] }),
+  });
+  const packages = [
+    { name: "Gap", standardLicenseIdentifiers: [] },
+    { name: "partial", standardLicenseIdentifiers: ["MIT"] },
+    { name: "own", description: "a".repeat(70_000) },
+  ];
+  const response = await upload("scale", packages);
+  expect(response.status).toBe(200);
+  const { releaseId } = await response.json();
+  const row = await t.run(ctx => ctx.db.query("releaseManifests").unique());
+  expect(row).toMatchObject({ releaseId, warningNames: ["gap"] });
+  const digest = await storedPayloadDigest(canonicalJson({ packages }));
+  // Simulate the same declaration from the previous HTTP action.
+  expect((await t.mutation(internal.ingest.createRelease, {
+    ...metadata, packageManifestStorageId: row!.storageId, packageManifestDigest: digest,
+  })).existed).toBe(true);
+  await t.run(ctx => ctx.db.insert("activeReleases", { releaseId, datasetReleaseId: "scale", stage: "prod", locale: "en", distro: "arch", activatedAt: "now" }));
+  const legacy = await t.query(api.queries.listLicenses, { distro: "arch" });
+  expect(legacy).not.toHaveProperty("warningNames");
+  expect(await t.query(api.queries.licenseIndex, { distro: "arch" })).toEqual({ ...legacy, warningNames: ["gap"] });
+  for (const [id, count, name] of [["count", 9000, "x"], ["bytes", 100, "界".repeat(400)]] as const) {
+    const oversized = await upload(id, Array.from({ length: count }, (_, i) => ({ name: name + i, standardLicenseIdentifiers: [] })));
+    expect(oversized.status).toBe(200);
+    const { releaseId } = await oversized.json();
+    const item = await t.run(ctx => ctx.db.query("releaseManifests").withIndex("by_releaseId", q => q.eq("releaseId", releaseId)).unique());
+    expect(item).not.toHaveProperty("warningNames");
+  }
+});
+
 it("keeps a >1 MiB manifest with 20k package entries off the release and reclaims replay files", async () => {
   vi.stubEnv("CONVEX_INGEST_SECRET", "local-test");
   const t = convexTest(schema, modules);

@@ -320,6 +320,7 @@ export const createRelease = internalMutation({
     packageManifest: v.optional(v.any()),
     packageManifestStorageId: v.optional(v.id("_storage")),
     packageManifestDigest: v.optional(v.string()),
+    warningNames: v.optional(v.array(v.string())),
     acquisition: v.optional(acquisitionValidator),
     packageBatches: v.optional(v.array(v.object({ digest: v.string(), count: v.number(), licenseCount: v.number() }))),
     providerCount: v.optional(v.number()),
@@ -356,7 +357,9 @@ export const createRelease = internalMutation({
     if (args.packageManifestStorageId && (!args.packageManifestDigest || args.packageManifest !== undefined)) {
       throw new Error("INVALID_RELEASE_MANIFEST");
     }
-    const { packageManifestStorageId, ...declaration } = args;
+    // The digest already covers the source manifest. Its derived index may
+    // be absent when the release is replayed across a backend upgrade.
+    const { packageManifestStorageId, warningNames, ...declaration } = args;
     const manifestDeclarationDigest = await storedPayloadDigest(canonicalJson({
       ...declaration,
       acquisition,
@@ -398,7 +401,7 @@ export const createRelease = internalMutation({
     });
 
     if (packageManifestStorageId || args.packageManifest !== undefined) {
-      await ctx.db.insert("releaseManifests", { releaseId, storageId: packageManifestStorageId, json: jsonField(args.packageManifest) });
+      await ctx.db.insert("releaseManifests", { releaseId, storageId: packageManifestStorageId, json: jsonField(args.packageManifest), warningNames });
     }
     for (const [batchIndex, batch] of (args.packageBatches ?? []).entries()) {
       await ctx.db.insert("releasePackageBatches", { releaseId, batchIndex, ...batch, uploaded: false });

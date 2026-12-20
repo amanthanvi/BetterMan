@@ -2,6 +2,7 @@ import { packageName } from './packageName'
 import { NO_LICENSE_TEXT } from './licenseText'
 import { api } from '../../convex/_generated/api'
 import { portabilityPages } from '../../convex/_explainBounds'
+import { INLINE_MANIFEST_BYTES, usesStandardLicenses, warningPackages } from '../../convex/_manifestStorage'
 import { unstable_cache } from 'next/cache'
 import type { FunctionReturnType } from 'convex/server'
 import type { Distro } from './distro'
@@ -332,27 +333,26 @@ const cachedSuggest = unstable_cache(
   { revalidate: SEARCH_REVALIDATE_SECONDS },
 )
 
-const cachedLicensePage = unstable_cache(
-  async (distro: Distro, cursor: string | null, datasetReleaseId: string | null) =>
-    await convex().query(api.queries.listLicenses, {
-      distro, ...(cursor === null ? {} : { cursor }),
-      ...(datasetReleaseId === null ? {} : { datasetReleaseId }),
-    }),
-  ['betterman', 'convex', 'license-packages', 'v2'],
-  { revalidate: PUBLIC_REVALIDATE_SECONDS },
-)
-
-function warningPackages(manifest: LicensesResponse['packageManifest']): string[] {
-  const names: string[] = []
-  if (Array.isArray(manifest?.packages)) {
-    for (const entry of manifest.packages) {
-      if (typeof entry?.name === 'string' && Array.isArray(entry.standardLicenseIdentifiers) && entry.standardLicenseIdentifiers.length === 0) {
-        names.push(entry.name.toLowerCase())
-      }
+async function licensePage(distro: Distro, cursor: string | null, datasetReleaseId: string | null) {
+  if (cursor === null && usesStandardLicenses(distro)) {
+    try {
+      return await convex().query(api.queries.licenseIndex, { distro })
+    } catch (error) {
+      // A previous Convex deployment only has listLicenses.
+      if (!(error instanceof Error) || !error.message.includes("Could not find public function for 'queries:licenseIndex'")) throw error
     }
   }
-  return names
+  return convex().query(api.queries.listLicenses, {
+    distro, ...(cursor === null ? {} : { cursor }),
+    ...(datasetReleaseId === null ? {} : { datasetReleaseId }),
+  })
 }
+
+const cachedLicensePage = unstable_cache(
+  licensePage,
+  ['betterman', 'convex', 'license-packages', 'v3'],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS },
+)
 
 // A storage URL names an immutable manifest. Large manifests exceed the
 // data cache's 2 MiB limit, so keep just the package names the list needs.
@@ -383,9 +383,7 @@ async function cachedLicenses(distro: Distro) {
 }
 
 async function licensesForRelease(distro: Distro, fresh: boolean) {
-  const first = fresh
-    ? await convex().query(api.queries.listLicenses, { distro })
-    : await cachedLicensePage(distro, null, null)
+  const { warningNames, ...first } = await (fresh ? licensePage : cachedLicensePage)(distro, null, null)
   const packages = [...first.packages]
   let cursor = first.nextCursor
   while (cursor) {
@@ -394,12 +392,12 @@ async function licensesForRelease(distro: Distro, fresh: boolean) {
     if (page.nextCursor === cursor) throw new Error('License pagination did not advance')
     cursor = page.nextCursor
   }
-  const inlineManifest = (first.packageManifestBytes ?? 0) <= 64 * 1024
+  const inlineManifest = (first.packageManifestBytes ?? 0) <= INLINE_MANIFEST_BYTES
   // B2 coverage lives in opaque provenance; project only warning names into HTML.
-  const detached = first.packageManifestUrl && (inlineManifest || ['fedora', 'arch', 'alpine'].includes(distro))
+  const detached = first.packageManifestUrl && (inlineManifest || (!warningNames && usesStandardLicenses(distro)))
     ? await cachedLicenseManifest(first.packageManifestUrl, inlineManifest)
     : null
-  const warningOnly = new Set(detached?.warnings ?? warningPackages(first.packageManifest))
+  const warningOnly = new Set(detached?.warnings ?? warningNames ?? warningPackages(first.packageManifest))
   return { ...first, packageManifest: detached && inlineManifest ? detached.manifest : first.packageManifest,
     packages: packages.map(p => warningOnly.has(p.name.toLowerCase()) ? { ...p, licenseWarning: NO_LICENSE_TEXT } : p) }
 }

@@ -99,6 +99,8 @@ export default defineSchema({
     releaseId: v.id("datasetReleases"),
     json: v.optional(v.string()),
     storageId: v.optional(v.id("_storage")),
+    // At most 4096 names / 64 KiB of JSON. Absent means read the manifest.
+    warningNames: v.optional(v.array(v.string())),
   }).index("by_releaseId", ["releaseId"]).index("by_storageId", ["storageId"]),
 
   // Upload writers touch one of 16 shards instead of every writer patching
