@@ -49,12 +49,18 @@ test.describe('browse without JavaScript', () => {
     await expect(page.getByText('1.35+dfsg-3')).toBeVisible()
   })
 
-  test('licenses: the attribution and manifest are readable without JavaScript', async ({ page }) => {
+  test('licenses: attribution, packages and manifest work without JavaScript-only controls', async ({ page }) => {
     await page.goto('/licenses')
     await expect(page.getByRole('heading', { level: 1, name: 'Licenses' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'SIL Open Font License' })).toBeVisible()
-    await expect(page.locator('summary', { hasText: 'Package manifest' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /^tar / })).toBeVisible()
+    const packages = page.locator('aside')
+    await expect(packages.getByRole('listitem').filter({ hasText: 'tar' })).toContainText('1.35+dfsg-3')
+    await expect(packages.getByRole('listitem').filter({ hasText: 'gzip' })).toBeVisible()
+    await expect(packages.getByRole('textbox')).toHaveCount(0)
+    await expect(packages.getByRole('button')).toHaveCount(0)
+    await expect(page.getByText('Select a package to view its license text.')).toBeHidden()
+    await page.locator('summary', { hasText: 'Package manifest' }).click()
+    await expect(page.getByRole('group', { name: 'Package manifest' })).toContainText('tar')
   })
 })
 

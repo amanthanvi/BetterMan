@@ -32,6 +32,7 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
     if (!q) return list
     return list.filter((p) => p.name.toLowerCase().includes(q))
   }, [data.packages, filter])
+  const visible = packages.slice(0, visibleLimit)
 
   useEffect(() => {
     setLicense(null)
@@ -123,16 +124,16 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
             value={filter}
             onChange={(e) => { setFilter(e.target.value); setVisibleLimit(data.packages.length <= 5000 ? 5000 : 200) }}
             placeholder={t('Filter packages…')}
-            className="bm-field py-1.5 text-sm"
+            className="bm-js bm-field py-1.5 text-sm"
             aria-label={t('Filter packages')}
           />
 
-          <div className="border-t border-rule">
-            <ul className="max-h-[70vh] overflow-y-auto">
-              {packages.slice(0, visibleLimit).map((p) => {
+          <div className="bm-js border-t border-rule">
+            <ul className="max-h-[70vh] divide-y divide-rule overflow-y-auto">
+              {visible.map((p) => {
                 const isSelected = p.name === selected
                 return (
-                  <li key={p.name} className="border-b border-rule last:border-b-0">
+                  <li key={p.name}>
                     <button
                       type="button"
                       className={`flex w-full items-baseline justify-between gap-3 py-1.5 text-left transition-colors ${p.hasLicenseText && !p.licenseWarning ? 'hover:text-accent' : 'opacity-50'}`}
@@ -159,9 +160,19 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
               </button>
             ) : null}
           </div>
+          <noscript>
+            <ul className="divide-y divide-rule font-mono text-sm wrap-anywhere">
+              {visible.map((p) => (
+                <li key={p.name}>
+                  {`${p.name} ${p.version}`}
+                  {!p.hasLicenseText || p.licenseWarning ? ` ${t('No license text.')}` : null}
+                </li>
+              ))}
+            </ul>
+          </noscript>
         </aside>
 
-        <section className="min-h-[18rem]">
+        <section className="bm-js min-h-[18rem]">
           {!selected ? (
             <p className="py-2 font-serif text-lg italic text-ink-2">
               {t('Select a package to view its license text.')}

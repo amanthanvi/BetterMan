@@ -16,7 +16,7 @@ function data(count: number): LicensesResponse {
 
 it('bounds initial large-corpus markup and exposes the full manifest separately', () => {
   const html = renderToStaticMarkup(<LicensesClient distro="debian" data={data(17_300)} />)
-  expect(html.match(/<li /g)).toHaveLength(200)
+  expect(html.split('<noscript>').map(part => part.match(/<li\b/g)?.length)).toEqual([200, 200])
   expect(html).toContain('Load more packages (200 of 17300)')
   expect(html).toContain('View full package manifest (JSON)')
   expect(html).toContain('https://files.example/manifest.json')
@@ -25,7 +25,7 @@ it('bounds initial large-corpus markup and exposes the full manifest separately'
 it('keeps current small-corpus listing and inline provenance', () => {
   const input = { ...data(300), packageManifest: { source: 'curated' } }
   const html = renderToStaticMarkup(<LicensesClient distro="debian" data={input} />)
-  expect(html.match(/<li /g)).toHaveLength(300)
+  expect(html.split('<noscript>').map(part => part.match(/<li\b/g)?.length)).toEqual([300, 300])
   expect(html).toContain('curated')
   expect(html).toMatch(/<pre[^>]*tabindex="0"[^>]*role="group"[^>]*aria-label="Package manifest"/i)
   expect(html).not.toContain('Load more packages')
@@ -60,7 +60,9 @@ it('dims warning-only packages and marks no license text while retaining the det
   input.packages[0] = { ...input.packages[0], licenseWarning: 'No license text is available for this package.' }
   const html = renderToStaticMarkup(<LicensesClient distro="fedora" data={input} />)
   expect(html).toContain('opacity-50')
-  expect(html).toContain('No license text.')
+  const [interactive, fallback] = html.split('<noscript>')
+  expect(interactive).toContain('No license text.')
+  expect(fallback).toContain('pkg0 1 No license text.')
   expect(html).not.toContain('disabled=""')
 })
 
