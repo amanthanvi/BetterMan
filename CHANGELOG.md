@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Full Alpine imports can recover the pinned 3.23 packages missing from the primary mirror. The new fallback serves the same verified archives.
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.
 - The reader loads saved preferences once during setup and toggles bookmarks from a single snapshot of the list.
 - Search, browse, the command palette and the dashboard open a manual in one request and skip speculative manual downloads.
