@@ -11,7 +11,7 @@ different experiments cannot be added to estimate a production speedup.
 
 ## Integrated performance gate
 
-The baseline and the combined code at `7fb05742` passed all 153 measurements
+The baseline and the combined code at `64d2e3d5` passed all 153 measurements
 with the same fixture digest and toolchain. Neither run reported a budget
 failure or warning. Both reported the same version drift from the benchmark
 pins, Next 16.4.5 vs 16.4.3 and Convex 1.49.0 vs 1.48.0.
@@ -21,7 +21,7 @@ storage helpers brought the reader back down from an intermediate 19,169
 gzip bytes to 18,940, compared with 18,951 originally. Across all nine
 languages the savings were 11–40 bytes. Home, search and section added
 149, 126 and 208 gzip bytes respectively. The manual's largest
-contentful paint measured 120 → 100 ms in this run. The repeated trials below
+contentful paint measured 120 → 104 ms in this run. The repeated trials below
 give a better estimate of timing. In the gate, translated pages and English
 fallbacks each dropped from four backend calls to three. Document counts
 fell from 17 to 15 and 29 to 25 respectively. The targeted trials exercise
@@ -161,7 +161,6 @@ cannot establish how often readers encounter each cold path.
 | Request | Loopback | With delay | Documents read |
 | --- | ---: | ---: | ---: |
 | Package, first 100 pages | 9.4 → 8.4 ms | 58 → 59 ms | 204 → 102 |
-| Alternate provider | 11.8 → 10.3 ms | 168 → 115 ms | 11 → 11 |
 | German translation | 10.3 → 7.6 ms | 111 → 62 ms | 14 → 12 |
 | French, translated release lacks page | 12.1 → 9.3 ms | 121 → 65 ms | 26 → 22 |
 | Brazilian Portuguese, no release | 11.6 → 8.8 ms | 119 → 64 ms | 24 → 21 |
@@ -171,8 +170,6 @@ cannot establish how often readers encounter each cold path.
 - Metadata can share the request's first package page. The two calls already
   overlapped. The benefit is fewer reads. Later pages keep both calls so
   metadata still uses the first version when a package spans versions.
-- Alternate providers must pass the existing proof before either expensive
-  lookup starts. Invented selectors still stop at one query and two documents.
 - Translated canonical pages read related links in the transaction that resolved
   the page. A speculative lookup cost three extra reads on aliases and misses,
   so it was dropped. Older backends and special providers still load links
@@ -182,8 +179,28 @@ cannot establish how often readers encounter each cold path.
 - Across 200 matched requests, status, redirects, cache headers, descriptions
   and robots metadata matched the original. All 200 main bodies matched the
   previous reader build with the lighter markup. Differences of a few
-  milliseconds on loopback are inconclusive. The isolated provider trial showed 10.8 → 10.9 ms
-  locally and 152 → 108 ms with delay.
+  milliseconds on loopback are inconclusive.
+
+### Why package redirects wait for the page lookup
+
+Two packages can share a route while one provides a manual and the other
+redirects. Fetching related links as soon as the package was verified cut
+time to first byte on the alternate page from 164 to 111 ms with the same
+45 ms delay. Redirects discarded those links. The final code waits for a
+confirmed page on package-specific requests. Ordinary English requests
+still read the page and links together.
+
+| Cold request | Original document reads | Speculative | Final |
+| --- | ---: | ---: | ---: |
+| Alias-only route, `acosf(3)` from `other-doc` | 7 | 9 | 7 |
+| Redirect on a route that also has a real manual | 6 | 10 | 6 |
+| Alternate manual | 11 | 11 | 11 |
+| Unknown provider | 2 | 2 | 2 |
+
+Each local production build served 100 requests, including the
+ordinary English control and warm-ups. Final document counts, status,
+redirects, cache headers, descriptions and robots metadata matched the
+original. Main HTML matched the revised reader in every case.
 
 ### Explaining a command
 
@@ -252,16 +269,18 @@ warning index where available.
 
 | Packages | Warm original | Route alone | Warm combined | Cold original | Cold combined |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Arch (3,714) | 383 | 179 | 98 | 385 | 105 |
-| Fedora (9,970) | 342 | 138 | 39 | 343 | 68 |
-| Alpine (2,600) | 368 | 150 | 66 | 369 | 87 |
-| Ubuntu (220) | 340 | 72 | 28 | 343 | 86 |
-| Debian (17,323) | 63 | 47 | 46 | 342 | 92 |
+| Arch (3,714) | 383 | 179 | 101 | 385 | 112 |
+| Fedora (9,970) | 342 | 138 | 40 | 343 | 59 |
+| Alpine (2,600) | 368 | 150 | 69 | 369 | 89 |
+| Ubuntu (220) | 340 | 72 | 30 | 343 | 85 |
+| Debian (17,323) | 63 | 47 | 49 | 342 | 86 |
 
 For new large Arch, Fedora and Alpine manifests, ingestion records only the
 warning names needed by the list. Isolating this change with five cold
 restarts per distribution removed one manifest download on each of those
-paths. First byte and list appearance are distinct milestones.
+paths. This trial isolated the warning index before adding the text list
+for readers with JavaScript turned off.
+First byte and list appearance are distinct milestones.
 
 | Cold request | Original shell, first byte | Initial HTML, first byte | Indexed HTML, first byte | List visible, initial → indexed |
 | --- | ---: | ---: | ---: | ---: |
@@ -274,9 +293,17 @@ paths. First byte and list appearance are distinct milestones.
   up typing before hydration. The original shell hid the list without
   JavaScript. The server now waits for a consistent release before sending
   headers so it can still return a real HTTP 307 during repeated promotions.
-  This costs time to first byte. At 4× the warm Arch list appeared in
-  212 ms instead of 567 ms, while the load event moved from 205 to 368 ms.
-  Remote storage and edge caches can change the timings.
+  The final Arch page sent its first byte in 30.2 ms. At 4× the warm Arch
+  list appeared in 238 ms instead of 567 ms, while the load event moved
+  from 205 to 380 ms. Remote storage and edge caches can change the timings.
+- With scripts off, the initial list shows names, versions and warnings.
+  The manifest opens normally. Filtering, selection and pagination are hidden.
+  Adding one static list and moving separator styles out of each row
+  reduced decoded Arch HTML by 31,495 bytes versus the interactive-only
+  version. Compressed transfer grew from 36,968 to 48,351 bytes on that
+  fixture. Warm 4× list appearance moved from 233 to 238 ms. With scripts
+  enabled, keyboard selection worked and screenshots matched at 390 and
+  1,366 px.
 - The index is optional and capped at 4,096 names and 64 KiB of JSON.
   Existing releases and over-limit indexes use the cached download. All
   165 matched API responses agreed after normalizing the test origin.
@@ -380,7 +407,7 @@ warnings, checked mixed versions and reduced reader storage work.
 | 1 | Navigation, reader markup, Find, composer, prefix reads, eviction and spool | Incremental Explain byte counts saved under 2 ms on unusually long input. Extending block wrappers changed margins and scroll positions. |
 | 2 | License manifest reuse, fewer package elements and parser guards | Batching index lookups saved 55 ms on a monthly path. Additional option CSS saved 1–4 ms and added bytes to every page. |
 | 3 | Initial license HTML with early typing support, idle date formatting, narrower list layout | Permanent list containment shifted deep jumps by up to 8,515 px. Revealing everything together caused a 193 ms frame. Prefetch and rate-limit shortcuts risked incorrect data or excess work. |
-| 4 | Package and translated reads, provider proof, parser and scanner loops, translation bodies, flag writes | Bookmark formatting did not advance paint. Parallel blob storage pushed a memory proxy to 62.6 MiB against a 64 MiB limit. Larger backfill batches hit transaction limits. A budgeted variant complicated rollback and overcounted progress after resumption. |
+| 4 | Package and translated reads, parser and scanner loops, translation bodies, flag writes | Speculative provider lookups wasted reads on redirects. Bookmark formatting did not advance paint. Parallel blob storage pushed a memory proxy to 62.6 MiB against a 64 MiB limit. Larger backfill batches hit transaction limits. A budgeted variant complicated rollback and overcounted progress after resumption. |
 | 5 | Explain portability reuse | Parallel database reads saved about 0.1 ms for the first hit and no repeatable time on flag search. Changing stored document encoding saved under 2 ms per large cold read and required migration. |
 
 ### Remaining opportunities
