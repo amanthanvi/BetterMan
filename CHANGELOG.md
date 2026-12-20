@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- The manual parser skips unnecessary scans for DocBook metadata and SEE ALSO links.
 - The Licenses page shows the attribution and first package list in the initial HTML. The filter keeps text entered while the page starts up.
 - The Licenses page uses fewer elements to display and filter the same packages.
 - License requests reuse the warning list for each stored package manifest, avoiding repeated downloads of large manifests.

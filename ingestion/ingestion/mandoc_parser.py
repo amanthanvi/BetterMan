@@ -118,7 +118,7 @@ def parse_mandoc_html(html: str) -> ParsedManPage:
     bare_option_ids: set[str] = set()
     see_also_sections: dict[int, bool] = {}
     # Generated manuals use .PP + .RS instead of .TP for flag definitions.
-    docbook = any(
+    docbook = "DocBook" in html and any(
         re.search(r"^\s*Generator:\s*DocBook\b", comment, re.MULTILINE)
         for comment in soup.find_all(string=lambda node: isinstance(node, Comment))
     )
@@ -219,6 +219,9 @@ def parse_mandoc_html(html: str) -> ParsedManPage:
             text = re.sub(r"\s+", " ", str(node))
             if not text:
                 return []
+            # Only a possible name(section) needs the enclosing SEE ALSO check.
+            if "(" not in text:
+                return [InlineText(text=text)]
             section = next((parent for parent in node.parents if parent.name == "section"), None)
             if section is not None:
                 section_id = id(section)
