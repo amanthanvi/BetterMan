@@ -237,21 +237,14 @@ class TranslationWorkspace(Workspace):
                 alias = stub or (identity[2].lower(), identity[3].lower()) != (name, section)
                 target = None
                 if alias:
-                    target_owner, target_path, _raw = self.resolve(pkg, path, details=True)
+                    target_owner, target_path, raw = self.resolve(pkg, path, details=True)
                     match = localized_manual(target_path, {root})
                     if not match:
                         raise ValueError("Alias target has no translated manual identity")
                     target = (match[2].lower(), match[3].lower(), target_owner)
                     alias = target[:2] != (name, section)
-                yield (
-                    pkg,
-                    path,
-                    name,
-                    section,
-                    alias,
-                    target,
-                    b"" if alias else self.resolve(pkg, path),
-                )
+                # For a stub resolving back to this route, raw now holds the checked target body.
+                yield pkg, path, name, section, alias, target, b"" if alias else raw
             except (ValueError, FileNotFoundError) as exc:
                 self.missing.append({"package": pkg, "path": path, "error": str(exc)})
 

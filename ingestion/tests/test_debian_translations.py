@@ -238,6 +238,31 @@ def test_routes_conflicts_aliases_and_includes_stay_in_one_language(tmp_path):
     assert not any(path.startswith("usr/share/man/man1/") for _pkg, path, *_ in sources)
 
 
+def test_translated_sources_reuse_checked_bodies_even_for_same_route_stubs(tmp_path, monkeypatch):
+    root = "usr/share/man/de/man1/"
+    files = {
+        root + "inc.1.gz": b".TH INC 1\n.so man1/tar.1.gz\n",
+        root + "tar.1": b".so man1/tar.1.gz\n",
+        root + "tar.1.gz": TAR_DE,
+    }
+    obj = workspace(tmp_path, {"manpages-de": (files, 1)})
+    resolve = obj.resolve
+    calls = []
+
+    def record(package, path, **kwargs):
+        calls.append(path)
+        return resolve(package, path, **kwargs)
+
+    monkeypatch.setattr(obj, "resolve", record)
+    sources = obj.translated_sources("de")
+    assert next(sources)[4:] == (False, None, b".TH INC 1\n" + TAR_DE + b"\n")
+    assert calls == [root + "inc.1.gz"]
+    # The uncompressed stub wins the route but must yield its compressed target's body.
+    assert next(sources)[4:] == (False, ("tar", "1", "manpages-de"), TAR_DE)
+    assert calls[1:] == [root + "tar.1", root + "tar.1"]
+    assert not list(sources)
+
+
 @pytest.mark.parametrize(
     "member",
     [
