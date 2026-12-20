@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- The manual parser spends less time looking up section headings, option definitions and links.
 - Translated manual ingestion reuses each resolved body instead of reading and validating it twice.
 - Adding or removing a flag in the command composer updates only the affected buttons.
 - Manuals now send ordinary text without extra markup, reducing page size and the work to find the first match.

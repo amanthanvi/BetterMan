@@ -126,10 +126,10 @@ def parse_mandoc_html(html: str) -> ParsedManPage:
         legacy_term = bool(docbook and _option_term_re.search(_compact_text(paragraph)))
         definition = paragraph.find_next_sibling()
         if (
-            (legacy_term or _is_structural_option_term(paragraph))
-            and definition is not None
+            definition is not None
             and definition.name == "div"
             and "Bd-indent" in (definition.get("class") or [])
+            and (legacy_term or _is_structural_option_term(paragraph))
         ):
             inline_paragraph: Tag | None = None
             for child in list(definition.children):
@@ -582,8 +582,9 @@ _whole_xref_re = re.compile(
 
 def _whole_tag_xref(tag: Tag) -> InlineLink | None:
     """`<b>ftp(1)</b>`: the whole reference, section included, inside one tag."""
-    if tag.find(True) is not None:
-        return None
+    for child in tag.contents:
+        if isinstance(child, Tag):
+            return None
     text = tag.get_text("", strip=True)
     match = _whole_xref_re.match(text)
     if match is None:
@@ -890,9 +891,9 @@ def _xref_to_href(label: str) -> tuple[str | None, str]:
 
 def _section_heading(manual_text: Tag, *ids: str) -> Tag | None:
     for heading_id in ids:
-        heading = manual_text.find(id=heading_id)
-        if heading is not None:
-            return heading
+        for heading in manual_text.descendants:
+            if isinstance(heading, Tag) and heading.get("id") == heading_id:
+                return heading
     titles = _LOCALIZED_SECTION_TITLES[ids[0]]
     for heading in manual_text.find_all("h1"):
         if normalize_ws(heading.get_text(" ")).upper() in titles:
