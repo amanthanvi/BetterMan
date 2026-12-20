@@ -1,16 +1,18 @@
 import type { Lang } from './i18n/locales'
 
-export type Distro = 'debian' | 'ubuntu' | 'fedora' | 'arch' | 'alpine' | 'freebsd' | 'macos'
+const LINUX = ['debian', 'ubuntu', 'fedora', 'arch', 'alpine'] as const
+const BSD = ['freebsd', 'macos'] as const
+export const DISTROS = [...LINUX, ...BSD] as const
+export type Distro = (typeof DISTROS)[number]
 
 export const DISTRO_COOKIE = 'bm-distro'
 export const DISTRO_STORAGE_KEY = 'bm-distro'
 
 export const DISTRO_GROUPS: ReadonlyArray<{ label: string; items: readonly Distro[] }> = [
-  { label: 'Linux', items: ['debian', 'ubuntu', 'fedora', 'arch', 'alpine'] as const },
-  { label: 'BSD', items: ['freebsd', 'macos'] as const },
+  { label: 'Linux', items: LINUX },
+  { label: 'BSD', items: BSD },
 ] as const
 
-export const DISTROS: readonly Distro[] = DISTRO_GROUPS.flatMap((g) => g.items)
 export const DISTRO_ORDER: Record<Distro, number> = Object.fromEntries(
   DISTROS.map((distro, index) => [distro, index]),
 ) as Record<Distro, number>
@@ -28,17 +30,7 @@ export const DISTRO_LABEL: Record<Distro, string> = {
 export function normalizeDistro(value: unknown): Distro | null {
   if (typeof value !== 'string') return null
   const v = value.trim().toLowerCase()
-  if (
-    v === 'debian' ||
-    v === 'ubuntu' ||
-    v === 'fedora' ||
-    v === 'arch' ||
-    v === 'alpine' ||
-    v === 'freebsd' ||
-    v === 'macos'
-  )
-    return v
-  return null
+  return DISTROS.find((distro) => distro === v) ?? null
 }
 
 /**

@@ -5,6 +5,7 @@ All notable changes to BetterMan are documented here.
 ## Unreleased
 
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.
+- The reader loads saved preferences once during setup and toggles bookmarks from a single snapshot of the list.
 - Search, browse, the command palette and the dashboard open a manual in one request and skip speculative manual downloads.
 - Manuals render ordinary text with fewer elements. Long lists can paint sooner on fresh visits, Find does less work on its first match, and the composer updates only the affected buttons. The footer shows the dataset date before formatting the relative time.
 - The Licenses page includes the first package list in the initial HTML, keeps typing during startup and reuses warning lists for unchanged manifests.

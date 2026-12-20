@@ -173,8 +173,7 @@ function init() {
   initTheme()
   initPrefs()
   // A stored legacy default is dropped, as the App Router provider does; anything else re-syncs its cookie.
-  restoreReadingPrefs()
-  syncPrefs()
+  syncPrefs(restoreReadingPrefs())
   bindHeader()
   initOffline()
   // The footer already shows the date. Localize its relative time after startup.

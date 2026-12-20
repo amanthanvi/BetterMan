@@ -1,3 +1,4 @@
+import { readStorage, writeCookie, writeStorage } from '../lib/browserStorage'
 import { DISTRO_COOKIE, DISTRO_STORAGE_KEY, normalizeDistro, type Distro } from '../lib/distro'
 import {
   DEFAULT_PREFS,
@@ -19,29 +20,13 @@ import { t } from './i18n'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
-function writeCookie(name: string, value: string, maxAge = 31536000) {
-  try {
-    document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax`
-  } catch {
-    // ignore
-  }
-}
-
-function readStorage(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
 // ---- Theme ----
 
 const darkQuery = () => window.matchMedia('(prefers-color-scheme: dark)')
 
 export function themeMode(): ThemeMode {
   const raw = readStorage('bm-theme')
-  return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : 'system'
+  return raw === 'light' || raw === 'dark' ? raw : 'system'
 }
 
 function resolved(mode: ThemeMode): 'light' | 'dark' {
@@ -61,11 +46,7 @@ function applyTheme(mode: ThemeMode) {
 export function cycleTheme() {
   const mode = themeMode()
   const next: ThemeMode = mode === 'system' ? 'light' : mode === 'light' ? 'dark' : 'system'
-  try {
-    localStorage.setItem('bm-theme', next)
-  } catch {
-    // ignore
-  }
+  writeStorage('bm-theme', next)
   writeCookie('bm-theme', next)
   applyTheme(next)
   announce('theme', t('Theme: {mode}.', { mode: t(THEME_NAME[next]) }))
@@ -103,8 +84,7 @@ export function resetPrefs() {
 }
 
 /** The stored preferences on <html>, or none: an unset attribute is the default in globals.css. */
-export function syncPrefs() {
-  const stored = getStoredReadingPrefs()
+export function syncPrefs(stored = getStoredReadingPrefs()) {
   if (stored) applyPrefs(stored)
   else document.documentElement.removeAttribute(FONT_SIZE_ATTRIBUTE)
 }
@@ -133,11 +113,7 @@ export function preferredDistro(): Distro {
  * URL), so Debian drops the parameter and every other distro sets it.
  */
 export function setDefaultDistro(next: Distro) {
-  try {
-    localStorage.setItem(DISTRO_STORAGE_KEY, next)
-  } catch {
-    // ignore
-  }
+  writeStorage(DISTRO_STORAGE_KEY, next)
   writeCookie(DISTRO_COOKIE, next)
   navigateToDistro(next)
 }

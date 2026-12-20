@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useTransition } from 'react'
 import { useSearchParams } from 'next/navigation'
 
+import { readStorage, writeCookie } from '../../lib/browserStorage'
 import type { Distro } from '../../lib/distro'
 import { DISTRO_COOKIE, DISTRO_STORAGE_KEY, normalizeDistro } from '../../lib/distro'
 
@@ -16,23 +17,6 @@ type DistroContextValue = {
   isNavigating: boolean
   startNavigation: (action: () => void) => void
   startManualNavigation: (source: HTMLAnchorElement | 'palette') => void
-}
-
-function writeCookie(distro: Distro) {
-  try {
-    document.cookie = `${DISTRO_COOKIE}=${encodeURIComponent(distro)}; Path=/; Max-Age=31536000; SameSite=Lax`
-  } catch {
-    // ignore
-  }
-}
-
-function readStoredDistro(): Distro | null {
-  try {
-    return normalizeDistro(localStorage.getItem(DISTRO_STORAGE_KEY))
-  } catch {
-    // ignore
-  }
-  return null
 }
 
 const DistroContext = createContext<DistroContextValue | null>(null)
@@ -80,10 +64,10 @@ export function DistroProvider({
   const distro = urlDistro ?? preferred
 
   useEffect(() => {
-    const stored = readStoredDistro()
+    const stored = normalizeDistro(readStorage(DISTRO_STORAGE_KEY))
     if (!stored) return
     setPreferred(stored)
-    writeCookie(stored)
+    writeCookie(DISTRO_COOKIE, stored)
   }, [])
 
   const value = useMemo(
