@@ -341,6 +341,31 @@ const cachedLicensePage = unstable_cache(
   { revalidate: PUBLIC_REVALIDATE_SECONDS },
 )
 
+function warningPackages(manifest: LicensesResponse['packageManifest']): string[] {
+  const names: string[] = []
+  if (Array.isArray(manifest?.packages)) {
+    for (const entry of manifest.packages) {
+      if (typeof entry?.name === 'string' && Array.isArray(entry.standardLicenseIdentifiers) && entry.standardLicenseIdentifiers.length === 0) {
+        names.push(entry.name.toLowerCase())
+      }
+    }
+  }
+  return names
+}
+
+// A storage URL names an immutable manifest. Large manifests exceed the
+// data cache's 2 MiB limit, so keep just the package names the list needs.
+const cachedLicenseManifest = unstable_cache(
+  async (url: string, inline: boolean) => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('Failed to load package manifest')
+    const manifest = await response.json()
+    return { manifest: inline ? manifest : null, warnings: warningPackages(manifest) }
+  },
+  ['betterman', 'license-manifest'],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS },
+)
+
 // Cache bounded pages, not a joined 17k-package response (>Next's 2 MiB entry
 // limit). The license surface can join them without repeating backend reads.
 async function cachedLicenses(distro: Distro) {
@@ -368,23 +393,13 @@ async function licensesForRelease(distro: Distro, fresh: boolean) {
     if (page.nextCursor === cursor) throw new Error('License pagination did not advance')
     cursor = page.nextCursor
   }
-  let packageManifest = first.packageManifest
   const inlineManifest = (first.packageManifestBytes ?? 0) <= 64 * 1024
   // B2 coverage lives in opaque provenance; project only warning names into HTML.
-  if (first.packageManifestUrl && (inlineManifest || ['fedora', 'arch', 'alpine'].includes(distro))) {
-    const response = await fetch(first.packageManifestUrl)
-    if (!response.ok) throw new Error('Failed to load package manifest')
-    packageManifest = await response.json()
-  }
-  const warningOnly = new Set<string>()
-  if (Array.isArray(packageManifest?.packages)) {
-    for (const entry of packageManifest.packages) {
-      if (typeof entry?.name === 'string' && Array.isArray(entry.standardLicenseIdentifiers) && entry.standardLicenseIdentifiers.length === 0) {
-        warningOnly.add(entry.name.toLowerCase())
-      }
-    }
-  }
-  return { ...first, packageManifest: inlineManifest ? packageManifest : first.packageManifest,
+  const detached = first.packageManifestUrl && (inlineManifest || ['fedora', 'arch', 'alpine'].includes(distro))
+    ? await cachedLicenseManifest(first.packageManifestUrl, inlineManifest)
+    : null
+  const warningOnly = new Set(detached?.warnings ?? warningPackages(first.packageManifest))
+  return { ...first, packageManifest: detached && inlineManifest ? detached.manifest : first.packageManifest,
     packages: packages.map(p => warningOnly.has(p.name.toLowerCase()) ? { ...p, licenseWarning: NO_LICENSE_TEXT } : p) }
 }
 

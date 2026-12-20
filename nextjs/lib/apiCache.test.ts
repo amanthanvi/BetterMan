@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ action: vi.fn(), query: vi.fn(), writes: vi.fn(), cache: new Map<string, unknown>() }))
 vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Promise<unknown>, key: string[]) => async (...args: unknown[]) => {
   const id = JSON.stringify([key, args])
@@ -9,9 +9,30 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Prom
   return result
 } }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ action: mocks.action, query: mocks.query }) }))
-import { fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
+import { fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
 import { resolveManName } from './manLookup'
 beforeEach(() => { vi.clearAllMocks(); mocks.cache.clear() })
+afterEach(() => vi.unstubAllGlobals())
+
+it('reuses only warning names from large license manifests and follows a new storage URL', async () => {
+  const packages = [{ name: 'tool', version: '1', hasLicenseText: true }]
+  const page = { packages, nextCursor: null, packageManifest: null, packageManifestBytes: 3_000_000 }
+  mocks.query.mockResolvedValueOnce({ ...page, packageManifestUrl: 'https://files.example/first' })
+    .mockResolvedValueOnce({ ...page, packageManifestUrl: 'https://files.example/second' })
+  const fetch = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ packages: [{ name: 'Tool', standardLicenseIdentifiers: [] }], extra: 'only in storage' }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ packages: [] }) })
+  vi.stubGlobal('fetch', fetch)
+  const first = await fetchLicenses({ distro: 'arch' })
+  expect(first.packages[0].licenseWarning).toBeTruthy()
+  expect(await fetchLicenses({ distro: 'arch' })).toEqual(first)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(JSON.stringify([...mocks.cache.values()])).not.toContain('only in storage')
+  // Expire the package page but keep the first manifest's cached result.
+  for (const key of mocks.cache.keys()) if (key.includes('license-packages')) mocks.cache.delete(key)
+  expect((await fetchLicenses({ distro: 'arch' })).packages).toEqual(packages)
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
 it('returns an oversized manual without a cache write or a second Convex call', async () => {
   const data = { page: { name: 'gcc' }, content: { blocks: [{ type: 'paragraph', inlines: [{ type: 'text', text: 'a'.repeat(2_100_000) }] }] }, variants: [] }
   mocks.action.mockResolvedValue({ kind: 'page', data })
