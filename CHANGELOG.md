@@ -4,26 +4,13 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
-- Explain now reads flag availability in the same request as the definitions. A missing or invalid summary still leaves the definitions available.
-- Flag indexing skips a database write when a manual falls below the cutoff and the ranked results stay unchanged.
-- Manuals with long lists can paint sooner on a fresh visit. Opening a section link or returning to a reading position keeps the full layout.
-- Translated manuals now fetch related links alongside the document and verify the release pair before sharing an English fallback.
-- For alternate package providers, manuals fetch related links alongside the document once the provider is verified.
-- Package listings reuse the first page of results when generating the page title and description.
-- Manual pages show the publication date immediately and format the relative time in the footer after startup.
-- The roff scanner avoids repeated work on ordinary lines while tracking control characters and includes.
-- The manual parser spends less time looking up section headings, option definitions and links.
-- Translated manual ingestion reuses each resolved body instead of reading and validating it twice.
-- Adding or removing a flag in the command composer updates only the affected buttons.
-- Manuals now send ordinary text without extra markup, reducing page size and the work to find the first match.
-- Search, browse, the command palette and the dashboard open the chosen manual in one request and skip speculative manual downloads.
-- The manual parser skips unnecessary scans for DocBook metadata and SEE ALSO links.
-- The Licenses page shows the attribution and first package list in the initial HTML. The filter keeps text entered while the page starts up.
-- The Licenses page uses fewer elements to display and filter the same packages.
-- License requests reuse the warning list for each stored package manifest, avoiding repeated downloads of large manifests.
-- Search skips the description index when higher-ranked name matches already fill the requested results and lookahead. Exact symbol links and later pages still include their original matches.
-- Ingestion now avoids deep-copying page rows and carries only the text needed for search snippets between workers and the SQLite spool. The published document and snippet stay the same.
-- Archive ingestion now checks each cached package once per eviction and skips sorting whenever the cache is within its size limit.
+- Search, browse, the command palette and the dashboard open a manual in one request and skip speculative manual downloads.
+- Manuals render ordinary text with fewer elements. Long lists can paint sooner on fresh visits, Find does less work on its first match, and the composer updates only the affected buttons. The footer shows the dataset date before formatting the relative time.
+- The Licenses page includes the first package list in the initial HTML, keeps typing during startup and reuses warning lists for unchanged manifests.
+- Explain reads flag availability alongside the definitions. If one summary is missing or invalid, the definitions and other summaries still appear.
+- Translated manuals and verified alternate providers fetch related links alongside the document. English fallbacks verify both releases before caching. Package listings share the first page with their metadata.
+- Search skips the description index when higher-ranked name matches fill the page and its lookahead. Flag indexing skips writes when all ranked candidates stay unchanged.
+- Ingestion scans cached archives once per eviction, reuses checked translations and moves less text between workers and SQLite. The roff scanner and HTML parser also skip redundant work. See the [performance audit](docs/performance-audit.md) for measurements and tradeoffs.
 - Firewall: requests on the Chromium fingerprint `t13d1517h2_8daaf6152771_cb7bf5808d99` that claim Chrome 145–154 on Windows are now denied instead of challenged. The scraper on that fingerprint had learned to pass the challenge (40.5% solved in the 24 hours to 2026-12-23 02:05 UTC). It sent 84% of allowed requests and nearly all Web Analytics page views, which are billed per event. A real visitor on one of those outdated Windows Chrome versions can get a 403. Every other browser on the fingerprint still gets the challenge. See `docs/runbooks/abuse-scraping.md`.
 - Firewall review (2026-12-18): all three Firewall rules stay as they are, with their review moved to 2027-01-01. The Chromium fingerprint challenge still takes 22–109K challenge actions a day. The fingerprint's allowed traffic, mostly one Chrome 154 User-Agent, fetches `/favicon.svg` about 0.8 times per Web Analytics beacon, and its allowed beacon requests equaled 96–98% of betterman's billed Web Analytics Events each day on 12-05..17. The impossible-User-Agent deny fell to 2–34 denies a day after 12-05, nearly all the scraper's ten stale User-Agents, and stays active because that set returned 12 days after the last switch-off. The client-hints tripwire stays log-only: its two large groups (one academic network, two hosting networks) are not the residential, rotating scraper, and the sample includes a declared tool. The runbook also records the macOS User-Agent set's return: `GTT Communications Inc.` sent 218,870 requests from 12-04 to 12-18 (198K of them on 12-07..09), nearly all that set. It also records an ExaSearchBot surge from 12-16. Neither has a rule.
 - The home search box stays put as results arrive. Tap a flag or its description to jump to the definition. The command palette drops stale results as you type. Reopening a search like `@ubuntu tar` keeps the named distribution.
