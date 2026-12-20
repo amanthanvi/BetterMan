@@ -1,5 +1,6 @@
 import hashlib
 import io
+import os
 import sqlite3
 import threading
 from pathlib import Path
@@ -11,6 +12,21 @@ from ingestion import convex_client
 from ingestion import debian_indexes as indexes
 from ingestion import debian_pipeline as pipeline
 from ingestion.debian_indexes import Package
+
+
+def test_eviction_counts_active_archives_but_only_removes_oldest_idle_ones(tmp_path):
+    workspace = object.__new__(pipeline.Workspace)
+    workspace.cache = tmp_path
+    workspace.pins = {"archiveSuffix": ".rpm"}
+    workspace.cache_limit = 5
+    workspace._inflight = {"busy.rpm"}
+    for age, name in enumerate(("other.deb", "busy.rpm", "z.rpm", "a.rpm", "new.rpm")):
+        path = tmp_path / name
+        path.write_bytes(b"xx")
+        os.utime(path, (age, age))
+
+    workspace._evict_archives()
+    assert {p.name for p in tmp_path.iterdir()} == {"other.deb", "busy.rpm", "new.rpm"}
 
 
 @pytest.mark.parametrize("failure", ["download", "extract"])
