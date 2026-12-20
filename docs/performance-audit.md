@@ -3,15 +3,23 @@
 Measurements began at `402a7410c1eb233e2296e8f98a8eb70a242f7d74` with a clean checkout.
 The initial run of `pnpm perf:check` recorded 153 metrics before changes. Budgets,
 fixtures and tolerances in the performance gate are unchanged. Measurements
-below are local medians on Apple silicon, Node 26.5.0, pnpm 10.34.4, Next 16.4.5,
+below are local medians on a physical Mac with an Apple M5 Max, Node 26.5.0, pnpm 10.34.4, Next 16.4.5,
 Chromium 156 and Python 3.14.11. Each trial used the original implementation
 or isolated one change by holding the others constant. Counts are
 per operation unless otherwise noted. Delays are injected, and gains from
 different experiments cannot be added to estimate a production speedup.
 
+Production Web Analytics for seven complete UTC days, December 13–19, 2026,
+showed that manuals accounted for most recorded pageviews. Package listings
+were next. The license list saw little traffic. This supports prioritizing
+the reader. The sample includes automated activity and misses visits without
+a beacon. It cannot establish human usage, cache hit rates or user latency.
+The Mac supplies hardware timings. The iOS simulator supplies interaction
+and layout evidence.
+
 ## Integrated performance gate
 
-The baseline and the combined code at `64d2e3d5` passed all 153 measurements
+The baseline and the combined code at `15f4fccb` passed all 153 measurements
 with the same fixture digest and toolchain. Neither run reported a budget
 failure or warning. Both reported the same version drift from the benchmark
 pins, Next 16.4.5 vs 16.4.3 and Convex 1.49.0 vs 1.48.0.
@@ -260,7 +268,9 @@ the read limit in both versions. Production billing was not measured.
 Test with a production build and a local fixture of generated package and
 manifest records. Add 40 ms plus transfer at 50 MB/s to storage reads. A
 visible list is measured one animation frame after list rows have rectangles.
-After a warm-up, use nine fresh contexts against a warm server. For each
+After a warm-up, the original and route-only trials used nine fresh contexts
+against a warm server. The final trials used 11 alternating pairs against
+the script-free implementation at `8d9f837d`. For each
 cold case use five server restarts. Timings are in milliseconds at ordinary
 CPU speed. Package counts describe the full synthetic releases. Fedora and
 Debian show the first 200 rows initially. The other three show the full
@@ -270,11 +280,11 @@ warning index where available.
 
 | Packages | Warm original | Route alone | Warm combined | Cold original | Cold combined |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Arch (3,714) | 383 | 179 | 101 | 385 | 112 |
-| Fedora (9,970) | 342 | 138 | 40 | 343 | 59 |
-| Alpine (2,600) | 368 | 150 | 69 | 369 | 89 |
-| Ubuntu (220) | 340 | 72 | 30 | 343 | 85 |
-| Debian (17,323) | 63 | 47 | 49 | 342 | 86 |
+| Arch (3,714) | 383 | 179 | 44 | 385 | 57 |
+| Fedora (9,970) | 342 | 138 | 41 | 343 | 57 |
+| Alpine (2,600) | 368 | 150 | 39 | 369 | 50 |
+| Ubuntu (220) | 340 | 72 | 31 | 343 | 84 |
+| Debian (17,323) | 63 | 47 | 49 | 342 | 82 |
 
 For new large Arch, Fedora and Alpine manifests, ingestion records only the
 warning names needed by the list. Isolating this change with five cold
@@ -294,36 +304,83 @@ First byte and list appearance are distinct milestones.
   up typing before hydration. The original shell hid the list without
   JavaScript. The server now waits for a consistent release before sending
   headers so it can still return a real HTTP 307 during repeated promotions.
-  The final Arch page sent its first byte in 30.2 ms. At 4× the warm Arch
-  list appeared in 238 ms instead of 567 ms, while the load event moved
-  from 205 to 380 ms. Remote storage and edge caches can change the timings.
+  The final Arch page sent its first byte in 28.1 ms. At 4× the warm Arch
+  list appeared in 119 ms instead of 567 ms, with the load event at 204 ms
+  versus 205 ms. Remote storage and edge caches can change the timings.
 - With scripts off, the initial list shows names, versions and warnings.
   The manifest opens normally. Filtering, selection and pagination are hidden.
-  Adding one static list and moving separator styles out of each row
-  reduced decoded Arch HTML by 31,495 bytes versus the interactive-only
-  version. Compressed transfer grew from 36,968 to 48,351 bytes on that
-  fixture. Warm 4× list appearance moved from 233 to 238 ms. With scripts
-  enabled, keyboard selection worked and screenshots matched at 390 and
-  1,366 px.
+  The first script-free version added 11,383 compressed bytes on Arch.
+  The final version uses one set of labels with native buttons. The buttons
+  disappear when scripting is off. Keeping repeated row styles in the
+  route's stylesheet reduced decoded HTML from 1,585,329 to 779,272 bytes.
+  All five distributions sent less HTML with both gzip and Brotli.
 - The index is optional and capped at 4,096 names and 64 KiB of JSON.
   Existing releases and over-limit indexes use the cached download. All
   165 matched API responses agreed after normalizing the test origin.
   All five distributions worked without scripts and retained early typing.
   A 905,153-byte manifest on local Convex also preserved selectable notices,
-  disabled rows and the v1 responses across mixed versions and a
-  [backend rollback](runbooks/multi-distro-ops.md#license-manifests-and-rollback).
+  disabled rows and the v1 responses across mixed versions. The detached
+  row uses its existing JSON field for an array. The original functions
+  and schema could be restored unchanged with indexed data still active.
+  The [rollback test](runbooks/multi-distro-ops.md#license-manifests-and-rollback)
+  also replayed the original release declaration successfully.
 - A detached manifest has an immutable URL. Cache only warning names and any
   small manifest already needed inline. Over 33 requests the server fetched the Fedora
   manifest (2,430,953 bytes) once instead of 33 times. Median warm API time on
   loopback fell from 11.88 to 6.32 ms. All four measured API responses matched
-  byte for byte. A different URL starts a new entry.
-- Removing two elements per package took Arch from 22,695 to 15,267 elements.
-  In seven 4× trials with only the row edit, task time fell from 678 to
+  byte for byte. A different URL starts a new entry. In a separate production
+  build, the HTML and API routes had distinct entries. On three unindexed
+  releases, each route downloaded its file once. Both versions reused the
+  six entries after a server restart. Aging just those entries by two hours
+  caused six background downloads with hourly revalidation and zero with
+  the immutable cache. Eviction can still cause a cold read.
+- Removing two elements per package took Arch from 22,695 to 15,267 elements
+  in the initial experiment. In seven 4× trials, task time fell from 678 to
   549 ms. Clearing the filter took 339 → 305 ms of elapsed time and
   339 → 306 ms of main-thread work. Paginated releases keep the existing
   200-row initial window. Screenshots matched at 390
-  and 1,366 px, as did 180 edge-case layout comparisons. The truncated name
-  relies on the button's flex layout.
+  and 1,366 px, as did 180 edge-case layout comparisons.
+
+### Keeping one accessible license list
+
+These paired measurements isolate the final list changes against the
+two-list implementation. Times are in milliseconds. Transfer is the
+browser's encoded HTML size. The 200-row Fedora window shows the cost
+on shorter lists.
+
+| Fixture | Transfer, bytes | Visible on Mac | Visible at 4× | Main-thread time at 4× | Blocking at 4× |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Arch | 48,354 → 33,497 | 105.9 → 43.6 | 241 → 119 | 681 → 371 | 158 → 13 |
+| Alpine | 36,799 → 26,030 | 72.0 → 39.3 | 236 → 181 | 558 → 344 | 117 → 10 |
+| Fedora | 41,382 → 40,061 | 39.9 → 41.0 | 174 → 174 | 290 → 291 | 6 → 6 |
+
+Seven more pairs per distribution used 4 Mbps down, 1 Mbps up and 45 ms
+latency in Chromium. Counting the document and same-origin assets together,
+including 750 extra bytes of CSS, the median encoded size on Arch fell from
+311,141 to 297,023 bytes. The list appeared in 489 → 452 ms at ordinary
+speed and 608 → 482 ms at 4×. Alpine saved 10,029 bytes at ordinary speed.
+The three shorter lists saved 369–575 bytes each. Layout shift matched
+the control for every distribution.
+
+The smaller HTML alone delayed paint on a throttled CPU. Applying
+`content-visibility` to every row roughly doubled Arch task time. Instead
+the browser can defer layout for groups of 100. Keeping the first group and
+the final two at full height fixed a 121 px shortfall when scrolling to
+the end in Firefox and WebKit. At 390 and 1,366 px the three engines reached
+the last row within 1 px, and keyboard selection and filtering worked.
+Enabled Chromium screenshots matched the earlier version byte for byte.
+
+In seven alternating pairs, clearing a five-match filter to restore all
+3,714 Arch rows took 92 → 23 ms from input to the second animation frame
+and 322 → 53 ms at 4×. Main-thread work through the next 350 ms fell from
+98 → 27 ms and 341 → 62 ms. Narrowing the list was mixed, 15 → 27 ms at
+ordinary speed and 33 → 20 ms at 4×.
+
+Jumping more than two list heights per frame in Firefox sometimes reached
+a group before its rows were available to hit testing. The next frame
+resolved them. At both widths all three engines found rows in order at 81
+positions with two frames per jump. Firefox also found a row on every
+frame at 481 smaller steps through the full list.
 
 ## Archive processing
 
@@ -386,10 +443,21 @@ network upload, remote writes and activation.
 - The complete Romanian Debian translation produced 1,998 pages, 983 aliases
   and 29 notices. Source resolutions fell from 5,991 to 3,993. The single
   warm pair took 11.94 → 11.42 s, too little evidence for a timing estimate.
-- A pinned Alpine subset produced 3,419 pages. Across three pairs CPU fell
-  from 39.27 to 34.70 s. Elapsed time varied with external license data
-  fetching and showed no overall win. Six of 23 tested pins returned 404
-  from both mirrors, preventing a complete rebuild with the shipped pins.
+- Two full Alpine pairs ran offline in opposite orders on the same 4,532
+  verified APKs and pinned SPDX archive. Use a fresh extraction workspace,
+  four parse workers and four local serialization workers per run. Elapsed
+  time fell from 463.10 to 350.68 s and from 478.07 to 354.14 s. Median
+  CPU fell from 833.35 to 675.75 s and the SQLite spool shrank from
+  1,046,581,248 to 804,601,856 bytes. These runs shared the Mac with other
+  local work. Both orders showed a gain, with limited evidence for its
+  exact size.
+- All four runs agreed on 43,129 page rows (41,920 canonical), 16,945
+  canonical aliases, 4,498 license records and 24 command-owner checks.
+  The same 90 parse rejections and 27 missing sources fell within the 2%
+  gate. A [separate fallback rehearsal](roadmap/b2-alpine-evidence.md#pinned-indexes-and-apks-native-integrity-chain)
+  recovered 62 uncached APKs including the six missing from the initial
+  sample. The declaration differed only in the fallback URL, release ID
+  and timestamp. The offline timings exclude network recovery.
 - Holding a rejected catalog's traceback open reproduced a locked ownership
   index on retry. Explicitly closing the SQLite connection now permits the
   retry while the exception is still live. The full ingestion suite emitted
@@ -419,9 +487,6 @@ warnings, checked mixed versions and reduced reader storage work.
   samples per case and a 15-page seed. Maximum result fan-out remains untested.
 - Measure flag backfill job sizes and frequency before revisiting batching.
   A safe design needs exact progress on pause, restart and rollback.
-- Check slow-device scrolling and early interaction on physical phones.
-  The simulator and throttled browser trials cannot establish hardware latency.
-  Repeat whole-distribution timings when all pinned inputs are available.
 
 ## Rechecking
 
