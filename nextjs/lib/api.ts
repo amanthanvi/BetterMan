@@ -547,11 +547,13 @@ export async function fetchManByNameAndSectionOrAlias(opts: {
   section: string
   pkg?: string
   release?: string
+  onProviderVerified?: () => void
 }): Promise<ManByNameAndSectionResult> {
   const pkg = packageName(opts.pkg)
   if (pkg) {
     const providers = await providersFor(opts)
     if (!providers.packages.includes(pkg)) throw pageNotFound(servedRelease(providers))
+    opts.onProviderVerified?.()
   }
   const result = await mapConvexError(() =>
     cachedManByNameAndSection(opts.distro, opts.name, opts.section, opts.release ?? null, pkg ?? null),

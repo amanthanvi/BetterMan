@@ -10,7 +10,7 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Prom
 } }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ action: mocks.action, query: mocks.query }) }))
 import { fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
-import { resolveManName } from './manLookup'
+import { lookupManPage, resolveManName } from './manLookup'
 beforeEach(() => { vi.clearAllMocks(); mocks.cache.clear() })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -57,6 +57,20 @@ it.each(['lsb_release', 'SDL2_sound-devel', 'SDL_sound-devel', 'R'])('proves pro
   await fetchManByNameAndSectionOrAlias({ distro: 'fedora', name: 'shared', section: '1', pkg })
   expect(mocks.action).toHaveBeenCalledTimes(1)
 })
+it('starts related links after provider proof without waiting for the document', async () => {
+  const opts = { distro: 'fedora' as const, name: 'shared', section: '1', release: 'A' }
+  mocks.query.mockResolvedValueOnce({ packages: ['alternate'], datasetReleaseId: 'A' })
+  expect(await lookupManPage({ ...opts, pkg: 'invented' })).toMatchObject({ kind: 'miss' })
+  expect(mocks.action).not.toHaveBeenCalled()
+  expect(mocks.query).toHaveBeenCalledTimes(1)
+  mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'A' })
+  mocks.action.mockImplementationOnce(async () => {
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.anything(), { distro: 'fedora', name: 'shared', section: '1', reportRelease: true })
+    return { kind: 'page', data: { page: { datasetReleaseId: 'A' } } }
+  })
+  expect(await lookupManPage({ ...opts, pkg: 'alternate' })).toMatchObject({ kind: 'page', servedRelease: 'A' })
+})
+
 it('repeated invented selectors reuse only route metadata and cause no provider lookups or entries', async () => {
   mocks.query.mockResolvedValue({ packages: ['real'] })
   for (let repeat = 0; repeat < 3; repeat++) for (const pkg of ['made-up-one', 'Made_Up_Two', 'made-up-three']) {
