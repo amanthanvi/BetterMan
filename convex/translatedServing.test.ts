@@ -126,7 +126,8 @@ describe("translated pages (#395)", () => {
     const t = convexTest(schema, modules);
     await corpus(t);
     await t.run(async ctx => {
-      const pages = await ctx.db.query("manPages").collect();
+      // corpus seeds three English, two German and two French pages.
+      const pages = await ctx.db.query("manPages").take(7);
       for (const page of pages.filter(p => p.name === "tar" || p.name === "tail")) {
         const from = { releaseId: page.releaseId, fromPageId: page._id, fromExternalId: page.externalId, toSection: "1" };
         const toName = page.locale === "de" ? "nur-de" : "tarcat";
