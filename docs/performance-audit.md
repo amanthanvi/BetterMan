@@ -234,15 +234,17 @@ list. The “Route alone” column isolates sending the list in the initial HTML
   byte for byte. A different URL starts a new entry.
 - Removing two elements per package took Arch from 22,695 to 15,267 elements.
   In seven 4× trials with only the row edit, task time fell from 678 to
-  549 ms and clearing a filter from 339 to 306 ms. Paginated releases
-  keep the existing 200-row initial window. Screenshots matched at 390
+  549 ms. Clearing the filter took 339 → 305 ms of elapsed time and
+  339 → 306 ms of main-thread work. Paginated releases keep the existing
+  200-row initial window. Screenshots matched at 390
   and 1,366 px, as did 180 edge-case layout comparisons. The truncated name
   relies on the button's flex layout.
 
 ## Archive processing
 
-The following are measurements of individual stages. A full distribution
-rebuild also spends time on downloads, decompression, mandoc and uploads.
+Cache and SQLite timings measure elapsed time. Translation, scanning and
+HTML parsing timings measure process CPU time. A full distribution rebuild
+also spends time on downloads, decompression, mandoc and uploads.
 
 | Workload | Original | Revised |
 | --- | ---: | ---: |
@@ -251,7 +253,7 @@ rebuild also spends time on downloads, decompression, mandoc and uploads.
 | Replay those 600 pages | 95.12 ms | 73.77 ms |
 | SQLite file | 12.02 MiB | 10.02 MiB |
 | Worker transfer for 28 different pages | 423,945 B | 320,456 B |
-| Resolve translated sources, 224 paths | 408.18 ms | 208.17 ms |
+| Resolve translated sources, 224 paths | 408.18 ms CPU | 208.17 ms CPU |
 | Check roff syntax, 320 installed manuals | 212.36 ms CPU | 118.14 ms CPU |
 | Parse mandoc HTML, 512 installed manuals | 1,789.44 ms CPU | 1,395.36 ms CPU |
 
@@ -266,10 +268,12 @@ rebuild also spends time on downloads, decompression, mandoc and uploads.
   normalized characters for a 240-character snippet. Cutting at 240 lost a
   boundary space when the description was empty. Independent rechecks covered
   over 660,000 snippet cases.
-- On translations the last resolution already returned the checked body,
-  including a same-route alias target. The independent replay used 655 routes
-  and reduced resolutions from 1,369 to 774 with identical output. The English
-  pipeline can acquire another provider between passes and keeps its reread.
+- For translations, alternate eight pairs using seven German source bodies
+  repeated at 32 distinct sets of paths in one archive. The last resolution
+  already returned the checked body, including a same-route alias target.
+  The independent replay used 655 routes and reduced resolutions from
+  1,369 to 774 with identical output. The English pipeline can acquire
+  another provider between passes and keeps its reread.
 - For the scanner compare process CPU over 13 pairs without a resolver. Also
   compare returned bytes, failures and include order with the resolver enabled.
   Guards for request strings and single syntax states alone captured 57% of
