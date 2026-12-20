@@ -268,6 +268,21 @@ size in bytes. The driver logs at most 100 candidates across the entire sweep,
 then reports the omitted count; counters still cover every scanned batch.
 The one-time migration that moved inline release manifests into `releaseManifests` rows is complete and has been removed; see [ARCHITECTURE](../ARCHITECTURE.md).
 
+### License manifests and rollback
+
+New Arch, Fedora and Alpine releases with manifests larger than 64 KiB can
+store `releaseManifests.warningNames`. An empty list means no warnings. If
+the field is absent, the web app reads the immutable manifest. This covers
+older releases and lists exceeding 4,096 names or 64 KiB of JSON. No backfill
+or release change is required.
+
+For this change the web app and Convex functions can roll back in either
+order. **Keep the
+optional `warningNames` validator in the Convex schema** when restoring older
+functions while indexed records exist. Older functions ignore the field.
+Check the active release ID and package warnings in `/api/v1/licenses?distro=arch`
+and verify that a warning-only notice can still be opened on `/licenses?distro=arch`.
+Use a distribution with a known warning if Arch has none.
 
 License pagination restarts when a promotion changes its release. If repeated
 promotions exhaust the in-request restarts, `/licenses` redirects to a fresh

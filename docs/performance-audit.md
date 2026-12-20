@@ -11,17 +11,21 @@ different experiments cannot be added to estimate a production speedup.
 
 ## Integrated performance gate
 
-The baseline and the combined code at `ebbb6386` passed all 153 measurements
+The baseline and the combined code at `7fb05742` passed all 153 measurements
 with the same fixture digest and toolchain. Neither run reported a budget
 failure or warning. Both reported the same version drift from the benchmark
 pins, Next 16.4.5 vs 16.4.3 and Convex 1.49.0 vs 1.48.0.
 
-The standard manual's HTML shrank from 55,500 to 53,420 bytes. Its compressed
-JavaScript grew from 18,951 to 19,169 bytes. The home, search and section
-pages added 208–290 compressed JavaScript bytes each. The manual's largest
+The standard manual's HTML shrank from 55,500 to 53,420 bytes. Sharing
+storage helpers brought the reader back down from an intermediate 19,169
+gzip bytes to 18,940, compared with 18,951 originally. Across all nine
+languages the savings were 11–40 bytes. Home, search and section added
+149, 126 and 208 gzip bytes respectively. The manual's largest
 contentful paint measured 120 → 100 ms in this run. The repeated trials below
-give a better estimate of timing. The standard fixtures' request and document
-counts were unchanged. The targeted trials exercise larger and colder cases.
+give a better estimate of timing. In the gate, translated pages and English
+fallbacks each dropped from four backend calls to three. Document counts
+fell from 17 to 15 and 29 to 25 respectively. The targeted trials exercise
+different fixtures, including larger and colder cases.
 
 In the final stress run, the median gap between first and largest contentful
 paint was 0 ms in both 16× CPU runs and with a 650 ms font delay. The same
@@ -79,9 +83,25 @@ longest frame after startup on curl at 4× fell from 155 to 43 ms. On bash
 the first Find took 14.4 → 7.9 ms at ordinary speed and 38.2 → 19.3 ms at 4×.
 The ordinary-speed ls and ssh trials were repeated in isolation.
 
-The JavaScript heap showed no consistent reduction. At 4×, the median
-snapshot after startup fell from 3,098 to 2,934 KiB on curl and rose from
-2,754 to 2,821 KiB on bash. Those snapshots exclude native DOM memory.
+After consolidating storage reads, another nine pairs per manual at 4×
+measured curl paint at 392 → 216 ms and bash at 184 → 156 ms. Match counts
+were unchanged and layout shift was zero. A replay of 360 storage operations
+matched the original. For 240 bookmark toggles on a full list, storage reads
+fell from 480 to 240 and median elapsed time from 19.39 to 10.49 ms per batch.
+
+A separate 90-run comparison measured live memory after garbage collection
+at 4×. Sum the JavaScript, Blink and backing storage counters from Chromium's
+`Runtime.getHeapUsage` per run, then take the median. These counters exclude
+other process and GPU memory. JavaScript alone was mixed, including an
+increase of 22 KiB on bash, while the sum fell for all five manuals.
+
+| Manual | Original KiB | Revised KiB |
+| --- | ---: | ---: |
+| curl | 22,137 | 19,723 |
+| bash | 9,356 | 8,014 |
+| tar | 7,908 | 7,402 |
+| ssh | 6,452 | 6,148 |
+| ls | 4,472 | 4,313 |
 
 - Removing plain text spans took bash from 21,863 to 11,279 elements. On its own
   it cut the first Find for “shell” from 39.7 to 27.8 ms at 4×. Traversing
@@ -109,7 +129,16 @@ At 390 and 1366 px, Chromium, Firefox and Playwright WebKit matched
 the control on 48 restoration checks. Another 72 checks covered deep links,
 Find, the G key and scrolling to the end. None showed jumps on the way back.
 On mobile Chromium one ssh paragraph wrapped a line shorter after span
-removal. Text, IDs and print heights matched. Playwright WebKit does not cover Safari hardware.
+removal. Text, IDs and print heights matched.
+
+An iOS 26.5 simulator running Safari verified bookmark persistence through
+refresh, removal, Find and the `ls` option fragment. The test replayed
+production HTML and assets on loopback because the production policy
+upgrades HTTP subresources to HTTPS. On a 270-option fixture, a swipe
+settled before the 38-second script delay ended. The 740 × 1,290 pixel
+reading area was identical before and after the script arrived. This checks
+interaction and scroll position. Hardware latency and mobile TLS were outside
+the replay.
 
 ## Search and backend reads
 
@@ -125,32 +154,35 @@ For the following tests, use the production Next server against a local
 Convex test fixture. Give each cold request a new lookup key for the same
 fixture page. Take nine samples after a warm-up. Measure time to the first byte
 over loopback, then with 45 ms of extra latency per Next-to-Convex call.
-The added delay isolates dependencies between reads. Production latency and traffic
-shares are unknown.
+The added delay isolates dependencies between reads. A short sample of
+server invocations included automated traffic and missed cache hits. It
+cannot establish how often readers encounter each cold path.
 
 | Request | Loopback | With delay | Documents read |
 | --- | ---: | ---: | ---: |
-| Package, first 100 pages | 9.4 → 9.0 ms | 58 → 59 ms | 204 → 102 |
-| Alternate provider | 11.8 → 9.9 ms | 168 → 106 ms | 11 → 11 |
-| German translation | 10.3 → 8.7 ms | 111 → 61 ms | 14 → 14 |
-| French, translated release lacks page | 12.1 → 10.6 ms | 121 → 64 ms | 26 → 26 |
-| Brazilian Portuguese, no release | 11.6 → 9.7 ms | 119 → 63 ms | 24 → 24 |
+| Package, first 100 pages | 9.4 → 8.4 ms | 58 → 59 ms | 204 → 102 |
+| Alternate provider | 11.8 → 10.3 ms | 168 → 115 ms | 11 → 11 |
+| German translation | 10.3 → 7.6 ms | 111 → 62 ms | 14 → 12 |
+| French, translated release lacks page | 12.1 → 9.3 ms | 121 → 65 ms | 26 → 22 |
+| Brazilian Portuguese, no release | 11.6 → 8.8 ms | 119 → 64 ms | 24 → 21 |
+| Translated alias | 6.5 → 5.9 ms | 59 → 59 ms | 4 → 4 |
+| Translated miss | 17.4 → 14.6 ms | 171 → 168 ms | 13 → 13 |
 
 - Metadata can share the request's first package page. The two calls already
   overlapped. The benefit is fewer reads. Later pages keep both calls so
   metadata still uses the first version when a package spans versions.
 - Alternate providers must pass the existing proof before either expensive
   lookup starts. Invented selectors still stop at one query and two documents.
-- Translated pages can read related links in parallel. The cache keys use both
-  release IDs. An English fallback must prove the miss came from the expected
-  language release. Mixed or unproven results remain private. Cold translated
-  aliases and misses spend an extra query and three documents on links they
-  discard. They can finish before the links return. A repeat of a translated
-  page made no backend calls in either build.
-- The 200 matched request pairs had the same main content after excluding an
-  empty React loading marker. Status, redirects, cache headers, descriptions
-  and robots metadata also matched. Differences of a few milliseconds on
-  loopback are inconclusive. The isolated provider trial showed 10.8 → 10.9 ms
+- Translated canonical pages read related links in the transaction that resolved
+  the page. A speculative lookup cost three extra reads on aliases and misses,
+  so it was dropped. Older backends and special providers still load links
+  separately. The cache keys use both release IDs. An English fallback must
+  prove the miss came from the expected language release. Mixed or unproven
+  results remain private. Warm translated pages made no backend calls.
+- Across 200 matched requests, status, redirects, cache headers, descriptions
+  and robots metadata matched the original. All 200 main bodies matched the
+  previous reader build with the lighter markup. Differences of a few
+  milliseconds on loopback are inconclusive. The isolated provider trial showed 10.8 → 10.9 ms
   locally and 152 → 108 ms with delay.
 
 ### Explaining a command
@@ -178,8 +210,12 @@ Convex server, median time to first byte for `tar -c` fell from 13.86 to
 requests after a warm-up. All 24 section pairs matched. Treat differences
 this small as noisy. Invalid summaries drop the affected cells while
 preserving definitions. [The contract](explain-contract.md)
-describes page order and limits. The release workflow updates Convex before
-Next. Keep that order for the new page query and fallback release IDs.
+describes page order and limits. During a mixed release the HTML page uses
+the original queries only if Convex reports the new function is missing.
+Timeouts, limits and other errors do not trigger a second explanation.
+All four combinations of original and revised Next and Convex builds
+preserved explanation sections, cells, translations and redirects on the
+seeded local releases.
 
 ### Updating the flag index
 
@@ -211,22 +247,43 @@ cold case use five server restarts. Timings are in milliseconds at ordinary
 CPU speed. Package counts describe the full synthetic releases. Fedora and
 Debian show the first 200 rows initially. The other three show the full
 list. The “Route alone” column isolates sending the list in the initial HTML.
+The warm trials used cached manifests. The revised cold trials used the
+warning index where available.
 
 | Packages | Warm original | Route alone | Warm combined | Cold original | Cold combined |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Arch (3,714) | 383 | 179 | 98 | 385 | 182 |
-| Fedora (9,970) | 342 | 138 | 39 | 343 | 171 |
-| Alpine (2,600) | 368 | 150 | 66 | 369 | 154 |
+| Arch (3,714) | 383 | 179 | 98 | 385 | 105 |
+| Fedora (9,970) | 342 | 138 | 39 | 343 | 68 |
+| Alpine (2,600) | 368 | 150 | 66 | 369 | 87 |
 | Ubuntu (220) | 340 | 72 | 28 | 343 | 86 |
-| Debian (17,323) | 63 | 47 | 46 | 342 | 82 |
+| Debian (17,323) | 63 | 47 | 46 | 342 | 92 |
+
+For new large Arch, Fedora and Alpine manifests, ingestion records only the
+warning names needed by the list. Isolating this change with five cold
+restarts per distribution removed one manifest download on each of those
+paths. First byte and list appearance are distinct milestones.
+
+| Cold request | Original shell, first byte | Initial HTML, first byte | Indexed HTML, first byte | List visible, initial → indexed |
+| --- | ---: | ---: | ---: | ---: |
+| Arch | 6.4 ms | 100.5 ms | 29.0 ms | 183.4 → 104.9 ms |
+| Fedora | 6.1 ms | 139.1 ms | 29.5 ms | 174.6 → 68.3 ms |
+| Alpine | 5.9 ms | 80.7 ms | 23.0 ms | 153.7 → 86.6 ms |
 
 - Moving the route outside the home loading boundary puts the list in the
   initial HTML, also making it readable without JavaScript. The filter picks
-  up typing before hydration. There is a tradeoff. Arch cold time to first
-  byte rose from 6 to 98 ms. At 4× its warm list appeared at 224 instead of
-  567 ms, but the load event moved from 205 to 385 ms. Slow storage can
-  narrow the gain. Vercel's remote cache can have different timing from
-  the local server.
+  up typing before hydration. The original shell hid the list without
+  JavaScript. The server now waits for a consistent release before sending
+  headers so it can still return a real HTTP 307 during repeated promotions.
+  This costs time to first byte. At 4× the warm Arch list appeared in
+  212 ms instead of 567 ms, while the load event moved from 205 to 368 ms.
+  Remote storage and edge caches can change the timings.
+- The index is optional and capped at 4,096 names and 64 KiB of JSON.
+  Existing releases and over-limit indexes use the cached download. All
+  165 matched API responses agreed after normalizing the test origin.
+  All five distributions worked without scripts and retained early typing.
+  A 905,153-byte manifest on local Convex also preserved selectable notices,
+  disabled rows and the v1 responses across mixed versions and a
+  [backend rollback](runbooks/multi-distro-ops.md#license-manifests-and-rollback).
 - A detached manifest has an immutable URL. Cache only warning names and any
   small manifest already needed inline. Over 33 requests the server fetched the Fedora
   manifest (2,430,953 bytes) once instead of 33 times. Median warm API time on
@@ -286,11 +343,37 @@ also spends time on downloads, decompression, mandoc and uploads.
   Serialized results matched across 1,554 examples, plus 1,044 manuals in an
   independent replay.
 
+### Release-scale verification
+
+Use a local sink that serializes the real publisher's batches. Compare
+declarations, package and license data, aliases and every page after excluding
+generated IDs, timestamps and the parser source fingerprint. The payloads
+matched. As on other parser upgrades, the fingerprint change suppresses
+first-observed version marks across the version boundary. These trials omit
+network upload, remote writes and activation.
+
+- All 447 eligible macOS manuals parsed. Over nine alternating pairs the
+  median elapsed time fell from 2.051 to 1.837 s and process plus child CPU
+  from 6.143 to 5.631 s. The spool fell from 13,041,664 to 10,047,488 bytes.
+- The complete Romanian Debian translation produced 1,998 pages, 983 aliases
+  and 29 notices. Source resolutions fell from 5,991 to 3,993. The single
+  warm pair took 11.94 → 11.42 s, too little evidence for a timing estimate.
+- A pinned Alpine subset produced 3,419 pages. Across three pairs CPU fell
+  from 39.27 to 34.70 s. Elapsed time varied with external license data
+  fetching and showed no overall win. Six of 23 tested pins returned 404
+  from both mirrors, preventing a complete rebuild with the shipped pins.
+- Holding a rejected catalog's traceback open reproduced a locked ownership
+  index on retry. Explicitly closing the SQLite connection now permits the
+  retry while the exception is still live. The full ingestion suite emitted
+  no resource warning.
+
 ## Decisions by pass
 
 Each retained change had an independent review of its measured benefit,
 compatibility, maintenance cost and simpler alternatives. Discovery stopped
 at five passes. A pass can include work reviewed or committed later.
+Follow-up validation replaced speculative translation reads, bounded license
+warnings, checked mixed versions and reduced reader storage work.
 
 | Pass | Verified work | Discarded or deferred |
 | --- | --- | --- |
@@ -308,8 +391,9 @@ at five passes. A pass can include work reviewed or committed later.
   samples per case and a 15-page seed. Maximum result fan-out remains untested.
 - Measure flag backfill job sizes and frequency before revisiting batching.
   A safe design needs exact progress on pause, restart and rollback.
-- Check slow-device scrolling and early interaction on real phones. Local
-  browser engines and CPU throttling cover only a subset of those conditions.
+- Check slow-device scrolling and early interaction on physical phones.
+  The simulator and throttled browser trials cannot establish hardware latency.
+  Repeat whole-distribution timings when all pinned inputs are available.
 
 ## Rechecking
 
