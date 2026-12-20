@@ -3,12 +3,12 @@ import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import archive from './__fixtures__/explain-archive.json'
 const mocks = vi.hoisted(() => ({ action: vi.fn(), query: vi.fn(), writes: vi.fn(), cache: new Map<string, unknown>() }))
-vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Promise<unknown>, key: string[]) => async (...args: unknown[]) => {
+vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Promise<unknown>, key: string[], options: unknown) => async (...args: unknown[]) => {
   const id = JSON.stringify([key, args])
   if (mocks.cache.has(id)) return mocks.cache.get(id)
   const result = await fn(...args)
   mocks.cache.set(id, result)
-  mocks.writes()
+  mocks.writes(key, options)
   return result
 } }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ action: mocks.action, query: mocks.query }) }))
@@ -84,6 +84,9 @@ it('reuses only warning names from large license manifests and follows a new sto
   expirePage()
   expect((await fetchLicenses({ distro: 'arch' })).packages).toEqual(packages)
   expect(fetch).toHaveBeenCalledTimes(2)
+  expect(mocks.writes).toHaveBeenCalledWith(
+    expect.arrayContaining(['license-manifest']), expect.objectContaining({ revalidate: false }),
+  )
 })
 it('returns an oversized manual without a cache write or a second Convex call', async () => {
   const data = { page: { name: 'gcc' }, content: { blocks: [{ type: 'paragraph', inlines: [{ type: 'text', text: 'a'.repeat(2_100_000) }] }] }, variants: [] }
