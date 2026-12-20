@@ -2,6 +2,7 @@
 import { convexTest } from 'convex-test';
 import { describe, it, expect, vi } from 'vitest';
 import { makeFunctionReference } from 'convex/server';
+import { withDocumentBudget } from '../scripts/perf-metrics.mjs';
 import schema from './schema';
 import reviewR6 from './fixtures/explain-review-r6.json';
 import reviewR5 from './fixtures/explain-review-r5.json';
@@ -238,16 +239,29 @@ describe('stable prefix pagination', () => {
         const name = `lx${String(i).padStart(2,'0')}${i % 3 ? '_long_tail' : ''}`, section = ['3','8','1'][i % 3];
         const pageId = await ctx.db.insert('manPages', {...fields, name, section, externalId: name});
         await ctx.db.insert('manPageSearchDocuments', {...row, pageId, name, nameNorm: name, section, descNorm: i % 2 ? 'lx' : ''});
+        if (i === 0) await ctx.db.insert('manPageSymbols', {
+          pageId, releaseId: row.releaseId, name, section, title: name, description: '', kind: 'config',
+          term: 'lx', termNorm: 'lx', anchorId: 'lx-def', excerpt: 'meaning',
+        });
       }
+      const pageId = await ctx.db.insert('manPages', {...fields, name: 'other', externalId: 'other'});
+      await ctx.db.insert('manPageSearchDocuments', {...row, pageId, name: 'other', nameNorm: 'other', descNorm: 'lx'});
     });
     const query = (limit: number, offset: number) => t.query(api.queries.search, {distro:'debian',q:'lx',section:null,limit,offset});
+    // Two release reads, 15 prefixes, one symbol. Descriptions matter only at the tail.
+    const first = await withDocumentBudget(() => query(10, 0), 18);
+    expect(first.results).toContainEqual(expect.objectContaining({name: 'lx00', anchorId: 'lx-def'}));
+    expect(first.nextOffset).toBe(10);
+    // An exact fill still needs the description index to prove another page exists.
+    expect(await query(40, 0)).toMatchObject({ hasMore: true, nextOffset: 40 });
     const full = (await query(50,0)).results.map(r => `${r.name}(${r.section})`);
-    expect(full).toHaveLength(40);
+    expect(full).toHaveLength(41);
+    expect(full.at(-1)).toMatch(/^other\(/);
     for (const size of [10,7,13]) {
       const pages: string[] = [];
-      for (let offset=0; offset<40; offset+=size) pages.push(...(await query(size,offset)).results.map(r => `${r.name}(${r.section})`));
+      for (let offset=0; offset<full.length; offset+=size) pages.push(...(await query(size,offset)).results.map(r => `${r.name}(${r.section})`));
       expect(pages).toEqual(full);
-      expect(new Set(pages).size).toBe(40);
+      expect(new Set(pages).size).toBe(full.length);
     }
   });
 });

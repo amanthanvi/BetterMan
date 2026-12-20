@@ -741,9 +741,18 @@ async function textHits(
     releaseId, section, prefix: queryNorm, takeCount: Math.ceil(args.takeCount / 5) * 5,
   });
 
-  // Always merge the same description candidates so every offset slices one
-  // stable ranked set. The index read is bounded by MAX_DESCRIPTION_HITS.
-  const descriptionDocs = await searchDocsByDescription(ctx, { releaseId, section, queryNorm });
+  const ranked = new Map<Id<"manPages">, RankedHit>();
+  prefixDocs.forEach((doc, index) => {
+    const current = ranked.get(doc.pageId);
+    const rank = rankSearchDocument(doc, queryNorm, index);
+    if (!current || rank > current.rank) ranked.set(doc.pageId, searchDocumentHit(doc, queryText, rank));
+  });
+
+  // Distinct prefixes fill the window and its lookahead before any description
+  // can rank. Still read symbols: they can add an anchor to a visible prefix.
+  const descriptionDocs = ranked.size >= args.takeCount
+    ? []
+    : await searchDocsByDescription(ctx, { releaseId, section, queryNorm });
   // Exact symbols only: never scan definitions or fetch document bodies at query time.
   const symbols = section === null
     ? await ctx.db.query('manPageSymbols').withIndex('by_releaseId_and_termNorm', q => q.eq('releaseId', releaseId).eq('termNorm', queryNorm.replace(/=$/, ''))).take(8)
@@ -751,12 +760,6 @@ async function textHits(
   const prefixWord = queryNorm.match(/[a-z0-9_]+$/)?.[0];
   const contentWords = queryNorm.split(/[^a-z0-9_]+/).filter((word) => word && !SEARCH_STOP_WORDS.has(word));
 
-  const ranked = new Map<Id<"manPages">, RankedHit>();
-  prefixDocs.forEach((doc, index) => {
-    const current = ranked.get(doc.pageId);
-    const rank = rankSearchDocument(doc, queryNorm, index);
-    if (!current || rank > current.rank) ranked.set(doc.pageId, searchDocumentHit(doc, queryText, rank));
-  });
   descriptionDocs.forEach((doc, index) => {
     if (ranked.has(doc.pageId)) return;
     // Convex returns ranked any-term matches. Keep content-word overlap, not

@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Search skips the description index when higher-ranked name matches already fill the requested results and lookahead. Exact symbol links and later pages still include their original matches.
 - Ingestion now avoids deep-copying page rows and carries only the text needed for search snippets between workers and the SQLite spool. The published document and snippet stay the same.
 - Archive ingestion now checks each cached package once per eviction and skips sorting whenever the cache is within its size limit.
 - Firewall: requests on the Chromium fingerprint `t13d1517h2_8daaf6152771_cb7bf5808d99` that claim Chrome 145–154 on Windows are now denied instead of challenged. The scraper on that fingerprint had learned to pass the challenge (40.5% solved in the 24 hours to 2026-12-23 02:05 UTC). It sent 84% of allowed requests and nearly all Web Analytics page views, which are billed per event. A real visitor on one of those outdated Windows Chrome versions can get a 403. Every other browser on the fingerprint still gets the challenge. See `docs/runbooks/abuse-scraping.md`.
