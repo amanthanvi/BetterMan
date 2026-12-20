@@ -66,13 +66,13 @@ class _RoffScanner:
     def request(self, line, syntax, *, nested=False, depth=0):
         if depth > 32:
             raise RoffSourceError("Roff request nesting exceeds limit")
-        if not line or line[0] not in syntax.controls:
+        if not line or line[0] not in (syntax.control, syntax.no_break):
             return line, [syntax], None
         command = line[1:].lstrip()
         escape = bytes([syntax.escape]) if syntax.escape is not None else None
         if escape and command.startswith((escape + b'"', escape + b"#")):
             return line, [syntax], None
-        if escape:
+        if escape and command.startswith(escape + b"*"):
             # Resolve literal request-position strings; interpolation elsewhere
             # (for example an IP label) is formatting, not a command word.
             for _ in range(16):
@@ -161,6 +161,14 @@ class _RoffScanner:
         return line, [syntax], None
 
 
+def _continues(line: bytes, states: list[RoffSyntax]) -> bool:
+    """A final, non-doubled escape continues the line in any possible syntax."""
+    for syntax in states:
+        if len(line) >= 2 and line[-2] == syntax.escape and line.endswith(b"\n"):
+            return len(line) == 2 or line[-3] != syntax.escape
+    return False
+
+
 def checked_source(source: bytes, *, include=None) -> bytes:
     """Track roff's actual control/escape syntax while checking remaining includes.
 
@@ -189,12 +197,7 @@ def checked_source(source: bytes, *, include=None) -> bytes:
             states = list(dict.fromkeys(possible))
         pending = b""
         pending_original = b""
-        if any(
-            s.escape is not None
-            and line.endswith(bytes([s.escape]) + b"\n")
-            and not line.endswith(bytes([s.escape, s.escape]) + b"\n")
-            for s in states
-        ):
+        if _continues(line, states):
             pending = line[:-2]
             pending_original = original
             ambiguous_continuation |= len({s.escape for s in states}) > 1
@@ -221,7 +224,7 @@ def checked_source(source: bytes, *, include=None) -> bytes:
                 rendered = result
             if end is not None and definition is None:
                 definition, definition_states = end, states[:]
-        states = list(dict.fromkeys(next_states))
+        states = next_states if len(next_states) == 1 else list(dict.fromkeys(next_states))
         if len(states) > 32:
             raise RoffSourceError("Too many conditional roff syntaxes")
         checked.append(original if ambiguous_continuation and rendered == line else rendered)

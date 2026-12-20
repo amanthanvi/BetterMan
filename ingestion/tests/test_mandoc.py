@@ -176,3 +176,10 @@ def test_conditional_escape_changes_check_both_continuation_interpretations(body
 def test_conditional_escape_changes_preserve_benign_physical_lines():
     source = b".if n .eo\nordinary\\\nprose\n"
     assert mandoc.checked_source(source) == source
+
+
+def test_only_a_single_active_escape_before_newline_continues_prose():
+    assert mandoc.checked_source(b"\\\ntext\n") == b"text\n"
+    assert mandoc.checked_source(b".ec @\nfirst@\nsecond\n") == b".ec @\nfirstsecond\n"
+    for source in [b"\n", b"last\\", b"first\\\\\nsecond\n", b".eo\nfirst\\\nsecond\n"]:
+        assert mandoc.checked_source(source) == source
