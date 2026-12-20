@@ -1,4 +1,4 @@
-import { EXPLAIN_OUTPUT_LIMITS, TRUNCATED_DIAGNOSTIC, explanationBytes } from './_explainBounds';
+import { EXPLAIN_OUTPUT_LIMITS, TRUNCATED_DIAGNOSTIC, explanationBytes, portabilityPages } from './_explainBounds';
 import { findExpressionDiagnostic } from './_shellGrammar';
 import { ConvexError, convexToJson, v, type Infer } from 'convex/values';
 import { query, type QueryCtx } from './_generated/server';
@@ -35,7 +35,6 @@ export const explain = query({
   handler: async (ctx, args) => resolveExplanation(ctx, args),
 });
 
-const PORTABILITY_PAGES = 4;
 type Source = { release: Doc<'datasetReleases'>; page: Doc<'manPages'> };
 const citation = (page: { name: string; section: string }) => `${page.name}(${page.section})`;
 
@@ -45,17 +44,7 @@ export const explainPage = query({
   handler: async (ctx, args) => {
     const sources = new Map<string, Source>();
     const data = await resolveExplanation(ctx, args, sources);
-    // Match the reader's input order, including nested commands and truncated lines.
-    const pages = new Map<string, Set<string>>();
-    const tokens = data.stages.flatMap(stage => stage.tokens).sort((a, b) => a.start - b.start);
-    for (const token of tokens) {
-      if (token.kind !== 'option' || !token.page || !token.anchor) continue;
-      const key = citation(token.page);
-      if (!pages.has(key) && pages.size >= PORTABILITY_PAGES) continue;
-      const anchors = pages.get(key) ?? new Set<string>();
-      pages.set(key, anchors.add(token.anchor));
-    }
-    const portability = await Promise.all([...pages].map(async ([key, anchors]) => {
+    const portability = await Promise.all([...portabilityPages(data)].map(async ([key, { anchors }]) => {
       const source = sources.get(key);
       if (!source || anchors.size > MAX_CELL_ANCHORS) return [key, null] as const;
       try {

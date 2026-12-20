@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
+import archive from './__fixtures__/explain-archive.json'
 const mocks = vi.hoisted(() => ({ action: vi.fn(), query: vi.fn(), writes: vi.fn(), cache: new Map<string, unknown>() }))
 vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Promise<unknown>, key: string[]) => async (...args: unknown[]) => {
   const id = JSON.stringify([key, args])
@@ -9,10 +12,29 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Prom
   return result
 } }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ action: mocks.action, query: mocks.query }) }))
-import { fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
+import { fetchExplanation, fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
 import { lookupManPage, resolveManName } from './manLookup'
 beforeEach(() => { vi.clearAllMocks(); mocks.cache.clear() })
 afterEach(() => vi.unstubAllGlobals())
+
+it('keeps definitions and cells on an older Convex deployment without caching the command', async () => {
+  const opts = { distro: 'debian' as const, cmd: archive.input }
+  const cells = { systems: [], cells: { extract: 'aaa' } }
+  mocks.query.mockRejectedValueOnce(new Error("Server Error\nCould not find public function for 'explain:explainPage'."))
+    .mockResolvedValueOnce(archive).mockResolvedValueOnce(cells)
+  expect(await fetchExplanation(opts)).toEqual({ kind: 'ok', data: archive, portability: [['tar(1)', cells]] })
+  expect(mocks.query.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(['explain:explainPage', 'explain:explain', 'portability:getCells'])
+  expect(mocks.query.mock.calls[2][1]).toEqual({ distro: 'debian', name: 'tar', section: '1', anchors: ['extract', 'gzip', 'verbose', 'file', 'directory'] })
+  expect(mocks.writes).not.toHaveBeenCalled()
+})
+
+it('does not repeat a failed or over-limit explanation', async () => {
+  const opts = { distro: 'debian' as const, cmd: archive.input }
+  mocks.query.mockRejectedValueOnce(new Error('timeout')).mockRejectedValueOnce(new ConvexError({ code: 'EXPLAIN_TOO_MANY_TOKENS' }))
+  expect(await fetchExplanation(opts)).toEqual({ kind: 'unavailable' })
+  expect(await fetchExplanation(opts)).toEqual({ kind: 'limit' })
+  expect(mocks.query).toHaveBeenCalledTimes(2)
+})
 
 it('reuses only warning names from large license manifests and follows a new storage URL', async () => {
   const packages = [{ name: 'tool', version: '1', hasLicenseText: true }]

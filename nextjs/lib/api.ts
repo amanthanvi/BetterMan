@@ -1,6 +1,7 @@
 import { packageName } from './packageName'
 import { NO_LICENSE_TEXT } from './licenseText'
 import { api } from '../../convex/_generated/api'
+import { portabilityPages } from '../../convex/_explainBounds'
 import { unstable_cache } from 'next/cache'
 import type { FunctionReturnType } from 'convex/server'
 import type { Distro } from './distro'
@@ -771,10 +772,26 @@ export type ExplainResult =
 
 const EXPLAIN_LIMIT_CODES = new Set(['EXPLAIN_INPUT_TOO_LONG', 'EXPLAIN_TOO_MANY_TOKENS', 'EXPLAIN_TOO_MANY_STAGES', 'EXPLAIN_TOO_DEEP'])
 
+async function explanationPage(opts: { distro: Distro; cmd: string }) {
+  const client = convex()
+  try {
+    return await client.query(api.explain.explainPage, opts)
+  } catch (error) {
+    // An older deployment has only the v1 query. Never retry ordinary errors or limits.
+    if (!(error instanceof Error) || !error.message.includes("Could not find public function for 'explain:explainPage'")) throw error
+    const data = await client.query(api.explain.explain, opts)
+    const portability = await Promise.all([...portabilityPages(data)].map(async ([key, { name, section, anchors }]) => {
+      const cells = await client.query(api.portability.getCells, { distro: opts.distro, name, section, anchors: [...anchors] }).catch(() => null)
+      return [key, cells] as const
+    }))
+    return { data, portability }
+  }
+}
+
 /** Uncached: a command line can hold anything the reader pasted. */
 export async function fetchExplanation(opts: { distro: Distro; cmd: string }): Promise<ExplainResult> {
   try {
-    return { kind: 'ok', ...await mapConvexError(() => convex().query(api.explain.explainPage, opts)) }
+    return { kind: 'ok', ...await mapConvexError(() => explanationPage(opts)) }
   } catch (error) {
     if (isReleaseNotFoundError(error)) throw error
     const data = error instanceof ConvexError ? error.data : null

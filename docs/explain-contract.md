@@ -267,3 +267,9 @@ without cells. Anchors beyond a partial summary's loaded rows are `lll` (not
 loaded). A complete summary omits unknown anchors. Explain shows the cells
 on every flag that has them, including fully available ones, with a legend
 that says they show availability only.
+
+During a rolling update or rollback, an older Convex deployment can report
+that `explain:explainPage` does not exist. Only that error triggers the original
+v1 lookup and up to four `portability.getCells` reads. The page keeps its
+definitions if a cell lookup fails. Limits and other failures retain their
+normal handling, and neither path caches a command.
