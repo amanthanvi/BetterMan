@@ -248,6 +248,7 @@
   }
 
   /* A clicked link into a route without a loading boundary dims until the payload lands. */
+  a[data-bm-link-pending],
   a:has(> [data-bm-link-pending]) {
     opacity: 0.55;
   }
@@ -272,6 +273,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
+    a[data-bm-link-pending],
     a:has(> [data-bm-link-pending]) {
       transition: opacity 150ms var(--ease-out);
     }

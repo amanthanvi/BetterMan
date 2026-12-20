@@ -74,11 +74,11 @@ export default async function PackagePage({ params, searchParams }: PackagePageP
         <ul className="mt-2 border-b border-rule font-serif text-[1.0625rem] leading-[1.5]">
           {data.pages.map((page) => (
             <li key={`${page.name}.${page.section}`} className="border-t border-rule py-2">
-              <Link className="group no-underline" href={withDistro(`/man/${encodeURIComponent(page.name)}/${encodeURIComponent(page.section)}`, distro, urlLang)}>
+              <a className="group no-underline" href={withDistro(`/man/${encodeURIComponent(page.name)}/${encodeURIComponent(page.section)}`, distro, urlLang)}>
                 <span className="group-hover:text-accent">
                   <b className="font-semibold">{page.name}</b>({page.section})
                 </span>
-              </Link>
+              </a>
               {/* title is the citation itself (rmt(8)); the NAME line's description says what the page is. */}
               {page.description ? <span className="text-ink-2"> {page.description}</span> : null}
             </li>
