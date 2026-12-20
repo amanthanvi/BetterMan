@@ -271,10 +271,9 @@ The one-time migration that moved inline release manifests into `releaseManifest
 
 License pagination restarts when a promotion changes its release. If repeated
 promotions exhaust the in-request restarts, `/licenses` redirects to a fresh
-request, carrying only an explicit URL `?distro=`. A cookie/default never enters
-the recovery URL. The `(site)/loading.tsx` boundary can already have streamed
-HTTP 200; in that case Next emits its client/meta redirect. Before streaming,
-Next returns HTTP 307. This recovery is not a permanent canonical redirect.
+request, preserving explicit `distro` and `lang` URL parameters. A distribution
+chosen by cookie or default stays out of the recovery URL. The page waits for
+the list before sending HTML, so Next can return a temporary HTTP 307.
 
 ## Debian archive imports: explicit approval switches
 

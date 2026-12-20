@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
-import type { LicensesResponse } from '../../../lib/api'
+import type { LicensesResponse } from '../../lib/api'
 import { LicenseEntry, LicensesClient } from './LicensesClient'
 
-vi.mock('../../../components/state/lang', async () => {
-  const { testLang } = await import('../../../lib/i18n/testing')
+vi.mock('../../components/state/lang', async () => {
+  const { testLang } = await import('../../lib/i18n/testing')
   return { useLang: () => testLang, useT: () => testLang.t }
 })
 

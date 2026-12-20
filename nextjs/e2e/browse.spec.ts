@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { expectNoCriticalOrSeriousViolations } from './a11y'
 import { waitForInteractiveShell } from './shortcuts'
 
-test.describe('section browse without JavaScript', () => {
+test.describe('browse without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 
   test('section: A–Z is complete and works without JavaScript', async ({ page }) => {
@@ -48,6 +48,37 @@ test.describe('section browse without JavaScript', () => {
     await expect(page.getByRole('link', { name: 'tar(1)' })).toHaveAttribute('href', /\/man\/tar\/1\?distro=debian$/)
     await expect(page.getByText('1.35+dfsg-3')).toBeVisible()
   })
+
+  test('licenses: the attribution and manifest are readable without JavaScript', async ({ page }) => {
+    await page.goto('/licenses')
+    await expect(page.getByRole('heading', { level: 1, name: 'Licenses' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'SIL Open Font License' })).toBeVisible()
+    await expect(page.locator('summary', { hasText: 'Package manifest' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^tar / })).toBeVisible()
+  })
+})
+
+test('licenses: filtering before hydration narrows the list and keeps focus', async ({ page }) => {
+  let release!: () => void
+  const scripts = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/_next/static/chunks/*.js*', async (route) => {
+    await scripts
+    await route.continue()
+  })
+  const filter = page.getByRole('textbox', { name: 'Filter packages' })
+  try {
+    await page.goto('/licenses', { waitUntil: 'commit' })
+    await expect(page.getByRole('button', { name: /^gzip / })).toBeVisible()
+    await expect(page.locator('html')).not.toHaveAttribute('data-bm-hydrated', 'true')
+    await filter.fill('tar')
+  } finally {
+    release()
+  }
+  await waitForInteractiveShell(page)
+  await expect(filter).toBeFocused()
+  await expect(filter).toHaveValue('tar')
+  await expect(page.getByRole('button', { name: /^tar / })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^gzip / })).toHaveCount(0)
 })
 
 test('section: the filter narrows this page as you type', async ({ page }) => {

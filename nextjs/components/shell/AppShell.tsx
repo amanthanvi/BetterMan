@@ -198,6 +198,9 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     popRouteKeyRef.current = null
     lastRouteKeyRef.current = routeKey
 
+    // A reader can focus a server-rendered field before hydration. Leave the
+    // initial focus of pages with autofocus to the usual keyboard handling.
+    if (!prevKey && !window.location.hash && document.activeElement?.matches('input:not([autofocus])')) return
     // The reader may still be typing or have opened a dialog by the time
     // live results arrive. Preserve that focus and its scroll position.
     const samePage = prevKey?.startsWith(`${pathname}?`) && !window.location.hash

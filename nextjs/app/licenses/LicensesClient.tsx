@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { RunningHead } from '../../../components/man/RunningHead'
-import { useT } from '../../../components/state/lang'
-import { tRich } from '../../../lib/i18n/rich'
-import type { LicenseTextResponse, LicensesResponse } from '../../../lib/api'
+import { RunningHead } from '../../components/man/RunningHead'
+import { useT } from '../../components/state/lang'
+import { tRich } from '../../lib/i18n/rich'
+import type { LicenseTextResponse, LicensesResponse } from '../../lib/api'
 
 function buildLicenseTextUrl(opts: { distro: string; pkg: string }) {
   const url = new URL(`/api/v1/licenses/${encodeURIComponent(opts.pkg)}`, window.location.origin)
@@ -16,6 +16,10 @@ function buildLicenseTextUrl(opts: { distro: string; pkg: string }) {
 export function LicensesClient({ distro, data }: { distro: string; data: LicensesResponse }) {
   const t = useT()
   const [filter, setFilter] = useState('')
+  // The server-rendered field can already contain text when React takes over.
+  const readInitialFilter = useCallback((field: HTMLInputElement | null) => {
+    if (field?.value) setFilter(field.value)
+  }, [])
   const [visibleLimit, setVisibleLimit] = useState(data.packages.length <= 5000 ? 5000 : 200)
   const [selected, setSelected] = useState<string | null>(null)
   const [license, setLicense] = useState<LicenseTextResponse | null>(null)
@@ -115,6 +119,7 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
         <aside className="space-y-3">
           <input
             name="bm-licenses-filter"
+            ref={readInitialFilter}
             value={filter}
             onChange={(e) => { setFilter(e.target.value); setVisibleLimit(data.packages.length <= 5000 ? 5000 : 200) }}
             placeholder={t('Filter packages…')}
