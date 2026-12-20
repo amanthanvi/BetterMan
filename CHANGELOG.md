@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Flag indexing skips a database write when a manual falls below the cutoff and the ranked results stay unchanged.
 - Manuals with long lists can paint sooner on a fresh visit. Opening a section link or returning to a reading position keeps the full layout.
 - Translated manuals now fetch related links alongside the document and verify the release pair before sharing an English fallback.
 - For alternate package providers, manuals fetch related links alongside the document once the provider is verified.
