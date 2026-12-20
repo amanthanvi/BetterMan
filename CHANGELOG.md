@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Explain now reads flag availability in the same request as the definitions. A missing or invalid summary still leaves the definitions available.
 - Flag indexing skips a database write when a manual falls below the cutoff and the ranked results stay unchanged.
 - Manuals with long lists can paint sooner on a fresh visit. Opening a section link or returning to a reading position keeps the full layout.
 - Translated manuals now fetch related links alongside the document and verify the release pair before sharing an English fallback.

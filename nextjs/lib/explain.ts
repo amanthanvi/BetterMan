@@ -103,19 +103,6 @@ export function explainFacts(explanation: Explanation): ExplainStage['destructiv
   return explanation.stages.flatMap((stage) => stage.destructive)
 }
 
-/** Option anchors to look up per manual, for the portability cells. */
-export function optionAnchorsByPage(tokens: NumberedToken[]): Array<{ name: string; section: string; anchors: string[] }> {
-  const pages = new Map<string, { name: string; section: string; anchors: Set<string> }>()
-  for (const token of tokens) {
-    if (token.kind !== 'option' || !token.page || !token.anchor) continue
-    const key = `${token.page.name}\u0000${token.page.section}`
-    const entry = pages.get(key) ?? { name: token.page.name, section: token.page.section, anchors: new Set<string>() }
-    entry.anchors.add(token.anchor)
-    pages.set(key, entry)
-  }
-  return [...pages.values()].map((entry) => ({ name: entry.name, section: entry.section, anchors: [...entry.anchors] }))
-}
-
 /** Splits a hint such as "Run it with `ls -d` in place of `rm`" into text and code spans, as text. */
 export function codeSpans(text: string): Array<{ code: boolean; text: string }> {
   return text.split(/(`[^`]+`)/).filter(Boolean).map((part) =>

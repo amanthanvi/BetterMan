@@ -86,6 +86,63 @@ export async function explainFixture(documentsRead = 258, review = false) {
 }
 const explain = (t: Awaited<ReturnType<typeof explainFixture>>, cmd: string, distro = 'debian') => t.query(reference, { distro, cmd });
 describe('bounded explain resolution', () => {
+  it('uses one summary per cited manual for HTML and leaves the API tokens unchanged', async () => {
+    const t = await explainFixture();
+    const distro = 'debian' as const;
+    const anchors = { tar: ['extract', 'gzip', 'verbose', 'file', 'directory'], find: ['name', 'mtime', 'print0'], xargs: ['null'], rm: ['force'] };
+    await t.run(async ctx => {
+      const releaseId = (await ctx.db.query('activeReleases').withIndex('by_stage_and_locale_and_distro',
+        q => q.eq('stage', 'prod').eq('locale', 'en').eq('distro', distro)).unique())!.releaseId;
+      await ctx.db.patch(releaseId, { derivedCompletedKey: 'ready' });
+      for (const [name, ids] of Object.entries(anchors)) {
+        const page = (await ctx.db.query('manPages').withIndex('by_releaseId_and_name_and_section',
+          q => q.eq('releaseId', releaseId).eq('name', name).eq('section', '1')).unique())!;
+        await ctx.db.patch(page._id, { optionSignatureHash: name });
+        const rows = ids.map(id => [`debian-${id}`, 'aap']);
+        await ctx.db.insert('manPageDerived', {
+          releaseId, pageId: page._id, name, section: '1', locale: 'en', distro, key: 'ready',
+          sourceContentSha256: page.contentSha256, sourceSignatureHash: name,
+          summaryJson: JSON.stringify({ version: 2, portability: { systems: [], rows, total: rows.length } }),
+        });
+      }
+    });
+    for (const [cmd, names, reads] of [
+      ['tar -xzvf backup.tar.gz -C /srv/www', ['tar'], 8],
+      ["find . -name '*.log' -mtime +7 -print0 | xargs -0 rm -f", ['find', 'xargs', 'rm'], 12],
+    ] as const) {
+      const data = await withDocumentBudget(() => t.query(api.explain.explain, { distro, cmd }), reads);
+      const html = await withDocumentBudget(() => t.query(api.explain.explainPage, { distro, cmd }), reads + names.length);
+      expect(html.data).toEqual(data);
+      expect(data.stages.flatMap(stage => stage.tokens).every(token => token.portability === null)).toBe(true);
+      expect(html.portability).toEqual(await Promise.all(names.map(async name => [
+        `${name}(1)`, await t.query(api.portability.getCells, { distro, name, section: '1', anchors: anchors[name].map(id => `debian-${id}`) }),
+      ])));
+    }
+    // Three different enrichment failures must leave find's cells and every definition intact.
+    await t.run(async ctx => {
+      const rows = await ctx.db.query('manPageDerived').take(4);
+      const summary = (name: string) => rows.find(row => row.name === name)!;
+      await ctx.db.patch(summary('tar')._id, { summaryJson: 'invalid' });
+      const { _id, _creationTime, ...duplicate } = summary('xargs');
+      await ctx.db.insert('manPageDerived', duplicate);
+      const rm = summary('rm');
+      const flag = await ctx.db.query('manPageOptionFlags').withIndex('by_pageId_and_flag',
+        q => q.eq('pageId', rm.pageId).eq('flag', '-f')).first();
+      await ctx.db.patch(flag!._id, { anchorId: '$reserved' });
+      await ctx.db.patch(rm._id, {
+        summaryJson: JSON.stringify({ version: 2, portability: { systems: [], rows: [['$reserved', 'aap']], total: 1 } }),
+      });
+    });
+    const cmd = 'tar -xz | find . -print0 | xargs -0 rm -f; ls -n';
+    const html = await t.query(api.explain.explainPage, { distro, cmd });
+    expect(html.data).toEqual(await explain(t, cmd));
+    expect(html.portability.map(([key]) => key)).toEqual(['tar(1)', 'find(1)', 'xargs(1)', 'rm(1)']);
+    expect(html.portability[0][1]).toBeNull();
+    expect(html.portability[1][1]?.cells).toEqual({ 'debian-print0': 'aap' });
+    expect(html.portability[2][1]).toBeNull();
+    expect(html.portability[3][1]).toBeNull();
+  });
+
   it('resolves both bake-off commands with argument boundaries, exact anchors and excerpts', async () => {
     const t = await explainFixture(40);
     const archive = await explain(t, 'tar -xzvf backup.tar.gz -C /srv/www');

@@ -774,7 +774,7 @@ export async function fetchPortability(opts: { distro: Distro; name: string; sec
 
 export type { Explanation } from '../../convex/explain'
 export type ExplainResult =
-  | { kind: 'ok'; data: import('../../convex/explain').Explanation }
+  | ({ kind: 'ok' } & FunctionReturnType<typeof api.explain.explainPage>)
   | { kind: 'limit' }
   | { kind: 'unavailable' }
 
@@ -783,7 +783,7 @@ const EXPLAIN_LIMIT_CODES = new Set(['EXPLAIN_INPUT_TOO_LONG', 'EXPLAIN_TOO_MANY
 /** Uncached: a command line can hold anything the reader pasted. */
 export async function fetchExplanation(opts: { distro: Distro; cmd: string }): Promise<ExplainResult> {
   try {
-    return { kind: 'ok', data: await mapConvexError(() => convex().query(api.explain.explain, opts)) }
+    return { kind: 'ok', ...await mapConvexError(() => convex().query(api.explain.explainPage, opts)) }
   } catch (error) {
     if (isReleaseNotFoundError(error)) throw error
     const data = error instanceof ConvexError ? error.data : null
@@ -794,13 +794,3 @@ export async function fetchExplanation(opts: { distro: Distro; cmd: string }): P
 }
 
 export type PortabilityCells = NonNullable<FunctionReturnType<typeof api.portability.getCells>>
-
-/** The three-system cells for the options one explained line uses, per manual. */
-export async function fetchPortabilityCells(opts: { distro: Distro; name: string; section: string; anchors: string[] }): Promise<PortabilityCells | null> {
-  try {
-    return await mapConvexError(() => convex().query(api.portability.getCells, opts))
-  } catch {
-    // Cells are enrichment: without them the flags still explain.
-    return null
-  }
-}
