@@ -9,7 +9,7 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Prom
   return result
 } }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ action: mocks.action, query: mocks.query }) }))
-import { fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
+import { fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve, fetchRelated } from './api'
 import { lookupManPage, resolveManName } from './manLookup'
 beforeEach(() => { vi.clearAllMocks(); mocks.cache.clear() })
 afterEach(() => vi.unstubAllGlobals())
@@ -106,6 +106,24 @@ it('never stores provider proof from another release under the requested release
   expect(mocks.cache.size).toBe(2)
 })
 
+
+it('caches related links only for the release pair that answered, including an English fallback', async () => {
+  const opts = { distro: 'debian' as const, name: 'tar', section: '1', release: 'en1', translation: { lang: 'de' as const, known: true, datasetReleaseId: 'de1' } }
+  for (const translatedReleaseId of ['de2', null, undefined]) {
+    mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'en1', translatedReleaseId })
+    await fetchRelated(opts)
+    expect(mocks.cache.size).toBe(0)
+  }
+  mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'en1', translatedReleaseId: 'de1' })
+  await fetchRelated(opts)
+  await fetchRelated(opts)
+  expect(mocks.query).toHaveBeenCalledTimes(4)
+  mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'de2' })
+  const promoted = { ...opts, translation: { ...opts.translation, datasetReleaseId: 'de2' } }
+  expect((await fetchRelated(promoted)).datasetReleaseId).toBe('de2')
+  expect((await fetchRelated(opts)).datasetReleaseId).toBe('en1')
+  expect(mocks.query).toHaveBeenCalledTimes(5)
+})
 
 it.each(['de2', null, undefined])('does not cache or key an English fallback read against translated release %s under de1', async active => {
   mocks.query.mockResolvedValue({ kind: 'page', name: 'tar', section: '5', datasetReleaseId: 'en1', translatedReleaseId: active })

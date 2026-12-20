@@ -445,8 +445,12 @@ export const getRelated = query({
       name,
       section,
     });
+    // As in resolveManByName, identify the translated release that missed
+    // so an English fallback can be cached under both release keys.
+    const provenance = args.reportRelease && !translatedPage && locale !== DEFAULT_LOCALE
+      ? { translatedReleaseId: translated?.datasetReleaseId ?? null } : {};
     // Older callers, still live during a deploy, read a missing page as null.
-    if (!page) return args.reportRelease ? { items: [], found: false, datasetReleaseId: release.datasetReleaseId } : null;
+    if (!page) return args.reportRelease ? { items: [], found: false, datasetReleaseId: release.datasetReleaseId, ...provenance } : null;
 
     const [seeAlso, xrefs] = await Promise.all([
       ctx.db
@@ -477,7 +481,7 @@ export const getRelated = query({
     );
 
     // The release these links come from, so a caller caching them under an expected release can check.
-    return { items, datasetReleaseId: release.datasetReleaseId };
+    return { items, datasetReleaseId: release.datasetReleaseId, ...provenance };
   },
 });
 

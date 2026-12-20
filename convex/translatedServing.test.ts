@@ -119,6 +119,10 @@ describe("translated pages (#395)", () => {
     expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tar", section: "1", locale: "de", reportRelease: true }))
       .toEqual({ items: [], datasetReleaseId: "debian-de" });
     expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tail", section: "1", locale: "de", reportRelease: true }))
+      .toEqual({ items: [], datasetReleaseId: "debian-en", translatedReleaseId: "debian-de" });
+    expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tail", section: "1", locale: "ja", reportRelease: true }))
+      .toEqual({ items: [], datasetReleaseId: "debian-en", translatedReleaseId: null });
+    expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tail", section: "1", locale: "de" }))
       .toEqual({ items: [], datasetReleaseId: "debian-en" });
   });
 

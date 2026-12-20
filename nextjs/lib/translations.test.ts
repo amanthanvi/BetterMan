@@ -43,24 +43,36 @@ describe('translated lookups', () => {
   const lookup = (extra: object = {}) => lookupManPage({ name: 'tar', section: '1', distro: 'debian', release: 'en1', translation, ...extra })
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.fetchRelated.mockImplementation(async ({ release }: { release?: string }) => ({ items: [], datasetReleaseId: release }))
+    mocks.fetchRelated.mockResolvedValue({ items: [], datasetReleaseId: 'de1' })
     mocks.fetchManByNameAndSectionOrAlias.mockResolvedValue(page('en1'))
   })
 
-  it('serves the translation in one read, keyed only when both keys answered', async () => {
-    mocks.fetchTranslatedMan.mockResolvedValue({ ...page('de1', 'de'), translation: translated })
-    expect(await lookup()).toMatchObject({
+  it('starts related links beside the translation, keyed only when both keys answered', async () => {
+    mocks.fetchTranslatedMan.mockResolvedValueOnce({ ...page('de1', 'de'), translation: translated })
+    const pending = lookup()
+    expect(mocks.fetchRelated).toHaveBeenCalledWith({ distro: 'debian', name: 'tar', section: '1', translation, release: 'en1' })
+    expect(await pending).toMatchObject({
       kind: 'page', servedRelease: 'en1',
       translation: { lang: 'de', state: 'translated', englishHasRoute: true, englishIndexable: true, languages: ['en', 'de'] },
     })
     expect(mocks.fetchTranslatedMan).toHaveBeenCalledWith({ distro: 'debian', name: 'tar', section: '1', lang: 'de', english: 'en1', translated: 'de1' })
-    expect(mocks.fetchRelated).toHaveBeenCalledWith({ distro: 'debian', name: 'tar', section: '1', lang: 'de', release: 'de1' })
     expect(mocks.fetchManByNameAndSectionOrAlias).not.toHaveBeenCalled()
     // Another translated release, or an answer compared with another English release, is not the key's.
     mocks.fetchTranslatedMan.mockResolvedValue({ ...page('de0', 'de'), translation: translated })
     expect((await lookup()).servedRelease).toBeNull()
     mocks.fetchTranslatedMan.mockResolvedValue({ ...page('de1', 'de'), translation: { ...translated, englishReleaseId: 'en0' } })
     expect((await lookup()).servedRelease).toBeNull()
+  })
+
+  it('keeps the response private if related links came from a different release', async () => {
+    mocks.fetchTranslatedMan.mockResolvedValue({ ...page('de1', 'de'), translation: translated })
+    mocks.fetchRelated.mockResolvedValue({ items: [], datasetReleaseId: 'de2' })
+    expect((await lookup()).servedRelease).toBeNull()
+    mocks.fetchTranslatedMan.mockResolvedValue({ ...page('en1'), translation: { state: 'missing', locale: 'de', translatedReleaseId: 'de1' } })
+    for (const translatedReleaseId of ['de2', null, undefined]) {
+      mocks.fetchRelated.mockResolvedValue({ items: [], datasetReleaseId: 'en1', translatedReleaseId })
+      expect((await lookup()).servedRelease).toBeNull()
+    }
   })
 
   it('does not share a drift note compared with another English release (#474)', async () => {
@@ -75,6 +87,7 @@ describe('translated lookups', () => {
   })
 
   it('shows English with the claim only on a confirmed miss', async () => {
+    mocks.fetchRelated.mockResolvedValue({ items: [], datasetReleaseId: 'en1', translatedReleaseId: 'de1' })
     mocks.fetchTranslatedMan.mockResolvedValue({ ...page('en1'), translation: { state: 'missing', locale: 'de', translatedReleaseId: 'de1' } })
     expect(await lookup()).toMatchObject({ kind: 'page', translation: { lang: 'de', state: 'missing' }, servedRelease: 'en1' })
     // A miss reported by another translated release than the key's is not shared.
@@ -93,8 +106,11 @@ describe('translated lookups', () => {
     expect(mocks.fetchTranslatedMan).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the language on a translated alias', async () => {
+  it('returns translated aliases and misses without waiting for unused links', async () => {
+    mocks.fetchRelated.mockReturnValue(new Promise(() => {}))
     mocks.fetchTranslatedMan.mockResolvedValue({ kind: 'alias', name: 'tar', section: '1', datasetReleaseId: 'de1', translation: { state: 'translated', locale: 'de', englishReleaseId: 'en1' } })
     expect(await lookup({ name: 'gtar' })).toMatchObject({ kind: 'alias', name: 'tar', lang: 'de', servedRelease: 'en1' })
+    mocks.fetchTranslatedMan.mockResolvedValue({ kind: 'not_found', datasetReleaseId: 'en1', translation: { state: 'missing', locale: 'de', translatedReleaseId: 'de1' } })
+    expect(await lookup()).toEqual({ kind: 'miss', servedRelease: 'en1' })
   })
 })

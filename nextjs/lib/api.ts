@@ -4,6 +4,7 @@ import { api } from '../../convex/_generated/api'
 import { unstable_cache } from 'next/cache'
 import type { FunctionReturnType } from 'convex/server'
 import type { Distro } from './distro'
+import type { TranslationInfo } from './manRelease'
 import type { AmbiguousPageResponse, ManPage, ManPageResponse } from './docModel'
 import { getConvexClient } from './convexClient'
 import { ConvexError } from 'convex/values'
@@ -307,8 +308,14 @@ const cachedManMetaByNameAndSection = unstable_cache(
 )
 
 const cachedRelated = unstable_cache(
-  async (distro: Distro, name: string, section: string, _release: string | null, locale: string | null = null) =>
-    cacheableManPage(await convex().query(api.queries.getRelated, { distro, name, section, ...(locale ? { locale } : {}), reportRelease: true }), _release),
+  async (distro: Distro, name: string, section: string, release: string | null, lang: string | null, translated: string | null) => {
+    const result = await convex().query(api.queries.getRelated, {
+      distro, name, section, ...(lang ? { locale: lang } : {}), reportRelease: true,
+    })
+    if (!lang) return cacheableManPage(result, release)
+    if (!nameResolutionAnsweredBy(result, release, translated)) throw new UncacheableManPage(result)
+    return cacheableManPage(result)
+  },
   ['betterman', 'convex', 'related', 'v2'],
   { revalidate: PUBLIC_REVALIDATE_SECONDS },
 )
@@ -622,9 +629,11 @@ export async function fetchRelated(opts: {
   name: string
   section: string
   release?: string
-  lang?: string
+  translation?: TranslationInfo
 }): Promise<RelatedResponse> {
-  const result = await mapConvexError(() => cachedRelated(opts.distro, opts.name, opts.section, opts.release ?? null, ...(opts.lang ? [opts.lang] : [])))
+  const result = await mapConvexError(() => cachedRelated(
+    opts.distro, opts.name, opts.section, opts.release ?? null, opts.translation?.lang ?? null, opts.translation?.datasetReleaseId ?? null,
+  ))
   if (!result || ('found' in result && result.found === false)) throw pageNotFound(servedRelease(result))
   return result as RelatedResponse
 }

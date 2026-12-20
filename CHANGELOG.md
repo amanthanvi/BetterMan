@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Translated manuals now fetch related links alongside the document and verify the release pair before sharing an English fallback.
 - For alternate package providers, manuals fetch related links alongside the document once the provider is verified.
 - Package listings reuse the first page of results when generating the page title and description.
 - Manual pages show the publication date immediately and format the relative time in the footer after startup.
