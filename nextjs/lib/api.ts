@@ -354,8 +354,8 @@ const cachedLicensePage = unstable_cache(
   { revalidate: PUBLIC_REVALIDATE_SECONDS },
 )
 
-// A storage URL names an immutable manifest. Large manifests exceed the
-// data cache's 2 MiB limit, so keep just the package names the list needs.
+// A storage URL names an immutable manifest. Keep this small projection
+// across hourly page refreshes. Bump the key if the warning rules change.
 const cachedLicenseManifest = unstable_cache(
   async (url: string, inline: boolean) => {
     const response = await fetch(url)
@@ -363,8 +363,8 @@ const cachedLicenseManifest = unstable_cache(
     const manifest = await response.json()
     return { manifest: inline ? manifest : null, warnings: warningPackages(manifest) }
   },
-  ['betterman', 'license-manifest'],
-  { revalidate: PUBLIC_REVALIDATE_SECONDS },
+  ['betterman', 'license-manifest', 'v1'],
+  { revalidate: false },
 )
 
 // Cache bounded pages, not a joined 17k-package response (>Next's 2 MiB entry

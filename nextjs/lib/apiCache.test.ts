@@ -64,6 +64,7 @@ it('reuses only warning names from large license manifests and follows a new sto
   const packages = [{ name: 'tool', version: '1', hasLicenseText: true }]
   const page = { packages, nextCursor: null, packageManifest: null, packageManifestBytes: 3_000_000 }
   mocks.query.mockResolvedValueOnce({ ...page, packageManifestUrl: 'https://files.example/first' })
+    .mockResolvedValueOnce({ ...page, packageManifestUrl: 'https://files.example/first' })
     .mockResolvedValueOnce({ ...page, packageManifestUrl: 'https://files.example/second' })
   const fetch = vi.fn()
     .mockResolvedValueOnce({ ok: true, json: async () => ({ packages: [{ name: 'Tool', standardLicenseIdentifiers: [] }], extra: 'only in storage' }) })
@@ -74,8 +75,13 @@ it('reuses only warning names from large license manifests and follows a new sto
   expect(await fetchLicenses({ distro: 'arch' })).toEqual(first)
   expect(fetch).toHaveBeenCalledTimes(1)
   expect(JSON.stringify([...mocks.cache.values()])).not.toContain('only in storage')
-  // Expire the package page but keep the first manifest's cached result.
-  for (const key of mocks.cache.keys()) if (key.includes('license-packages')) mocks.cache.delete(key)
+  const expirePage = () => {
+    for (const key of mocks.cache.keys()) if (key.includes('license-packages')) mocks.cache.delete(key)
+  }
+  expirePage()
+  expect(await fetchLicenses({ distro: 'arch' })).toEqual(first)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expirePage()
   expect((await fetchLicenses({ distro: 'arch' })).packages).toEqual(packages)
   expect(fetch).toHaveBeenCalledTimes(2)
 })

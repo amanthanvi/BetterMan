@@ -285,6 +285,16 @@ with that release before checking warnings. Verify that a warning-only
 notice can still be opened on `/licenses?distro=arch`.
 Use a distribution with a known warning if Arch has none.
 
+For a release without an index, the first request in a cold cache needs
+the file to identify missing notices. To move that wait into a release
+smoke check, open both `/licenses?distro=arch` and
+`/api/v1/licenses?distro=arch` on the target deployment. Repeat for affected
+Fedora and Alpine releases. Check for HTTP 200 and the expected release ID
+on each surface. The HTML and API routes can have separate cache entries.
+A warm entry survives the hourly package refresh because the file URL is
+immutable. Eviction, another region or a new URL can require another read.
+If the warning rules change, bump the manifest cache key in `nextjs/lib/api.ts`.
+
 License pagination restarts when a promotion changes its release. If repeated
 promotions exhaust the in-request restarts, `/licenses` redirects to a fresh
 request, preserving explicit `distro` and `lang` URL parameters. A distribution
