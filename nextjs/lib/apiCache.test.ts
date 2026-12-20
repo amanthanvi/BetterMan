@@ -103,18 +103,27 @@ it.each(['lsb_release', 'SDL2_sound-devel', 'SDL_sound-devel', 'R'])('proves pro
   await fetchManByNameAndSectionOrAlias({ distro: 'fedora', name: 'shared', section: '1', pkg })
   expect(mocks.action).toHaveBeenCalledTimes(1)
 })
-it('starts related links after provider proof without waiting for the document', async () => {
+it('redirects a verified package alias without querying related links', async () => {
+  mocks.query.mockResolvedValueOnce({ packages: ['math-doc', 'other-doc'], datasetReleaseId: 'A' })
+  const alias = { kind: 'alias', name: 'acos', section: '3', pkg: 'math-doc', datasetReleaseId: 'A' }
+  mocks.action.mockResolvedValueOnce(alias)
+  expect(await lookupManPage({ distro: 'debian', name: 'acosf', section: '3', pkg: 'other-doc', release: 'A' }))
+    .toEqual({ ...alias, distro: 'debian', servedRelease: 'A' })
+  expect(mocks.query.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(['queries:providersFor'])
+})
+
+it('only queries related links for a provider that serves a page', async () => {
   const opts = { distro: 'fedora' as const, name: 'shared', section: '1', release: 'A' }
-  mocks.query.mockResolvedValueOnce({ packages: ['alternate'], datasetReleaseId: 'A' })
+  mocks.query.mockResolvedValueOnce({ packages: ['alternate', 'stub'], datasetReleaseId: 'A' })
   expect(await lookupManPage({ ...opts, pkg: 'invented' })).toMatchObject({ kind: 'miss' })
   expect(mocks.action).not.toHaveBeenCalled()
+  mocks.action.mockResolvedValueOnce({ kind: 'alias', name: 'shared', section: '1', pkg: 'alternate', datasetReleaseId: 'A' })
+  expect(await lookupManPage({ ...opts, pkg: 'stub' })).toMatchObject({ kind: 'alias', pkg: 'alternate' })
   expect(mocks.query).toHaveBeenCalledTimes(1)
-  mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'A' })
-  mocks.action.mockImplementationOnce(async () => {
-    expect(mocks.query).toHaveBeenLastCalledWith(expect.anything(), { distro: 'fedora', name: 'shared', section: '1', reportRelease: true })
-    return { kind: 'page', data: { page: { datasetReleaseId: 'A' } } }
-  })
-  expect(await lookupManPage({ ...opts, pkg: 'alternate' })).toMatchObject({ kind: 'page', servedRelease: 'A' })
+  mocks.action.mockResolvedValueOnce({ kind: 'page', data: { page: { datasetReleaseId: 'A' } } })
+  mocks.query.mockResolvedValueOnce({ items: [{ name: 'linked' }], datasetReleaseId: 'A' })
+  expect(await lookupManPage({ ...opts, pkg: 'alternate' })).toMatchObject({ kind: 'page', related: [{ name: 'linked' }], servedRelease: 'A' })
+  expect(mocks.query.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(['queries:providersFor', 'queries:getRelated'])
 })
 
 it('repeated invented selectors reuse only route metadata and cause no provider lookups or entries', async () => {
