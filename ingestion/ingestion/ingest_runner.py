@@ -13,7 +13,7 @@ from collections import Counter, deque
 from collections.abc import Iterable, Iterator, MutableMapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -460,7 +460,7 @@ class _PageSpool:
         ref = {key: getattr(page, key) for key in _PageRef.__dataclass_fields__}
         self.connection.execute(
             "INSERT INTO pages VALUES (?, ?, ?)",
-            (self.count, json_dumps(asdict(page)), json_dumps(ref)),
+            (self.count, json_dumps(vars(page)), json_dumps(ref)),
         )
         self.count += 1
         if self.count % 100 == 0:
