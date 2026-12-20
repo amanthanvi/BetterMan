@@ -16,16 +16,18 @@ function data(count: number): LicensesResponse {
 
 it('bounds initial large-corpus markup and exposes the full manifest separately', () => {
   const html = renderToStaticMarkup(<LicensesClient distro="debian" data={data(17_300)} />)
-  expect(html.split('<noscript>').map(part => part.match(/<li\b/g)?.length)).toEqual([200, 200])
+  expect(html.match(/<li\b/g)).toHaveLength(200)
   expect(html).toContain('Load more packages (200 of 17300)')
   expect(html).toContain('View full package manifest (JSON)')
   expect(html).toContain('https://files.example/manifest.json')
 })
 
 it('keeps current small-corpus listing and inline provenance', () => {
-  const input = { ...data(300), packageManifest: { source: 'curated' } }
+  const input = { ...data(413), packageManifest: { source: 'curated' } }
   const html = renderToStaticMarkup(<LicensesClient distro="debian" data={input} />)
-  expect(html.split('<noscript>').map(part => part.match(/<li\b/g)?.length)).toEqual([300, 300])
+  expect(html.match(/<li\b/g)).toHaveLength(413)
+  expect(html.match(/role="list"/g)).toHaveLength(1)
+  expect(html.match(/pkg412/g)).toHaveLength(1)
   expect(html).toContain('curated')
   expect(html).toMatch(/<pre[^>]*tabindex="0"[^>]*role="group"[^>]*aria-label="Package manifest"/i)
   expect(html).not.toContain('Load more packages')
@@ -59,10 +61,10 @@ it('dims warning-only packages and marks no license text while retaining the det
   const input = data(1)
   input.packages[0] = { ...input.packages[0], licenseWarning: 'No license text is available for this package.' }
   const html = renderToStaticMarkup(<LicensesClient distro="fedora" data={input} />)
-  expect(html).toContain('opacity-50')
-  const [interactive, fallback] = html.split('<noscript>')
-  expect(interactive).toContain('No license text.')
-  expect(fallback).toContain('pkg0 1 No license text.')
+  expect(html).toContain('data-warning')
+  expect(html.match(/No license text\./g)).toHaveLength(1)
+  expect(html).toContain('pkg0')
+  expect(html).toContain(' 1</label>')
   expect(html).not.toContain('disabled=""')
 })
 

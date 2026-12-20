@@ -1,0 +1,47 @@
+@reference "../globals.css";
+
+/* Keep styles out of the thousands of server-rendered package rows. */
+.packages {
+  @apply max-h-[70vh] overflow-y-auto;
+
+  label {
+    @apply relative flex items-baseline justify-between gap-3 py-1.5 whitespace-nowrap;
+  }
+
+  button {
+    @apply absolute inset-0 size-full;
+  }
+
+  label > span {
+    @apply truncate text-sm font-bold text-ink transition-colors;
+  }
+
+  @media (scripting: enabled) {
+    label[data-warning] { opacity: 0.5; }
+    button[aria-current] + span,
+    label:not([data-warning]):hover > span {
+      @apply text-accent;
+    }
+  }
+}
+
+@media (scripting: none) {
+  .packages {
+    max-height: none;
+    overflow-wrap: anywhere;
+
+    button { display: none; }
+    label { flex-wrap: wrap; }
+    label, label > span { white-space: normal; }
+  }
+}
+
+/* Keep the first group and both end groups at their real height. The last
+   group can be short. Estimating it can leave End above the final row. */
+@media screen and (scripting: enabled) {
+  .packages ul:not(:first-child, :nth-last-child(-n+2)) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 205rem; /* roughly 100 single-line rows */
+    overflow-clip-margin: 4px;
+  }
+}
