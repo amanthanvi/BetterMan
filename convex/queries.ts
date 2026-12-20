@@ -4,7 +4,7 @@ import { pageIsIndexable, sitemapPageCount } from "./_indexPolicy";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { MAX_MANIFEST_SECTIONS } from "./_releaseManifest";
-import { resolveRelatedItems } from "./_relatedLinks";
+import { relatedForPage } from "./_relatedLinks";
 import { flagTakesArgument, parseOptionQuery } from "./_optionFlags";
 import { symbolInput } from './_symbols';
 import { briefFromRecord } from "./_generatedLayer";
@@ -40,7 +40,6 @@ const MAX_SEARCH_OFFSET = 200;
 const MAX_SECTION_LIMIT = 500;
 const MAX_LEGACY_SECTION_SCAN = 5_000;
 const SITEMAP_CHUNK_ITEMS = 5_000;
-const MAX_RELATED = 50;
 const MAX_DESCRIPTION_HITS = 24;
 // Curated task vocabulary only: keep command names, flags and explain input literal.
 const TASK_SYNONYMS = new Map([["tarball", "tar archive"], ["tarballs", "tar archive"]]);
@@ -445,43 +444,12 @@ export const getRelated = query({
       name,
       section,
     });
-    // As in resolveManByName, identify the translated release that missed
-    // so an English fallback can be cached under both release keys.
-    const provenance = args.reportRelease && !translatedPage && locale !== DEFAULT_LOCALE
-      ? { translatedReleaseId: translated?.datasetReleaseId ?? null } : {};
     // Older callers, still live during a deploy, read a missing page as null.
-    if (!page) return args.reportRelease ? { items: [], found: false, datasetReleaseId: release.datasetReleaseId, ...provenance } : null;
+    if (!page) return args.reportRelease ? { items: [], found: false, datasetReleaseId: release.datasetReleaseId } : null;
 
-    const [seeAlso, xrefs] = await Promise.all([
-      ctx.db
-        .query("manPageLinks")
-        .withIndex("by_fromPageId_and_linkType", (q) =>
-          q.eq("fromPageId", page._id).eq("linkType", "see_also"),
-        )
-        .take(MAX_RELATED),
-      ctx.db
-        .query("manPageLinks")
-        .withIndex("by_fromPageId_and_linkType", (q) =>
-          q.eq("fromPageId", page._id).eq("linkType", "xref"),
-        )
-        .take(MAX_RELATED),
-    ]);
-
-    // The page renders SEE ALSO itself, so RELATED is only what the body cites beyond it.
-    const listed = new Set(seeAlso.map((link) => JSON.stringify([link.toName, link.toSection])));
-    const items = await resolveRelatedItems(
-      xrefs.filter((link) => !listed.has(JSON.stringify([link.toName, link.toSection]))),
-      (targetName, targetSection) =>
-        pageByNameAndSection(ctx, {
-          releaseId: release._id,
-          name: targetName,
-          section: targetSection,
-        }),
-      MAX_RELATED,
-    );
-
+    const items = await relatedForPage(ctx, page);
     // The release these links come from, so a caller caching them under an expected release can check.
-    return { items, datasetReleaseId: release.datasetReleaseId, ...provenance };
+    return { items, datasetReleaseId: release.datasetReleaseId };
   },
 });
 

@@ -4,7 +4,6 @@ import { api } from '../../convex/_generated/api'
 import { unstable_cache } from 'next/cache'
 import type { FunctionReturnType } from 'convex/server'
 import type { Distro } from './distro'
-import type { TranslationInfo } from './manRelease'
 import type { AmbiguousPageResponse, ManPage, ManPageResponse } from './docModel'
 import { getConvexClient } from './convexClient'
 import { ConvexError } from 'convex/values'
@@ -308,14 +307,8 @@ const cachedManMetaByNameAndSection = unstable_cache(
 )
 
 const cachedRelated = unstable_cache(
-  async (distro: Distro, name: string, section: string, release: string | null, lang: string | null, translated: string | null) => {
-    const result = await convex().query(api.queries.getRelated, {
-      distro, name, section, ...(lang ? { locale: lang } : {}), reportRelease: true,
-    })
-    if (!lang) return cacheableManPage(result, release)
-    if (!nameResolutionAnsweredBy(result, release, translated)) throw new UncacheableManPage(result)
-    return cacheableManPage(result)
-  },
+  async (distro: Distro, name: string, section: string, _release: string | null, locale: string | null = null) =>
+    cacheableManPage(await convex().query(api.queries.getRelated, { distro, name, section, ...(locale ? { locale } : {}), reportRelease: true }), _release),
   ['betterman', 'convex', 'related', 'v2'],
   { revalidate: PUBLIC_REVALIDATE_SECONDS },
 )
@@ -578,7 +571,7 @@ export type TranslationAnswer =
   | { state: 'translated'; locale: string; englishReleaseId: string; englishHasRoute?: boolean; englishIndexable?: boolean; languages?: string[] }
   | { state: 'missing'; locale: string; translatedReleaseId: string | null }
 
-export type TranslatedManResult = (ManByNameAndSectionResult | { kind: 'not_found'; datasetReleaseId?: string }) & { translation: TranslationAnswer }
+export type TranslatedManResult = (ManByNameAndSectionResult | { kind: 'not_found'; datasetReleaseId?: string }) & { translation: TranslationAnswer; related?: SectionPage[] }
 
 /**
  * Whether the proxy's two keys answered a `?lang=` read: the language's release
@@ -629,11 +622,9 @@ export async function fetchRelated(opts: {
   name: string
   section: string
   release?: string
-  translation?: TranslationInfo
+  lang?: string
 }): Promise<RelatedResponse> {
-  const result = await mapConvexError(() => cachedRelated(
-    opts.distro, opts.name, opts.section, opts.release ?? null, opts.translation?.lang ?? null, opts.translation?.datasetReleaseId ?? null,
-  ))
+  const result = await mapConvexError(() => cachedRelated(opts.distro, opts.name, opts.section, opts.release ?? null, ...(opts.lang ? [opts.lang] : [])))
   if (!result || ('found' in result && result.found === false)) throw pageNotFound(servedRelease(result))
   return result as RelatedResponse
 }

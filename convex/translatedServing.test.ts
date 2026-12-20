@@ -119,11 +119,31 @@ describe("translated pages (#395)", () => {
     expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tar", section: "1", locale: "de", reportRelease: true }))
       .toEqual({ items: [], datasetReleaseId: "debian-de" });
     expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tail", section: "1", locale: "de", reportRelease: true }))
-      .toEqual({ items: [], datasetReleaseId: "debian-en", translatedReleaseId: "debian-de" });
-    expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tail", section: "1", locale: "ja", reportRelease: true }))
-      .toEqual({ items: [], datasetReleaseId: "debian-en", translatedReleaseId: null });
-    expect(await t.query(api.queries.getRelated, { distro: "debian", name: "tail", section: "1", locale: "de" }))
       .toEqual({ items: [], datasetReleaseId: "debian-en" });
+  });
+
+  it("returns only the resolved page’s related links with a translation or English fallback", async () => {
+    const t = convexTest(schema, modules);
+    await corpus(t);
+    await t.run(async ctx => {
+      const pages = await ctx.db.query("manPages").collect();
+      for (const page of pages.filter(p => p.name === "tar" || p.name === "tail")) {
+        const from = { releaseId: page.releaseId, fromPageId: page._id, fromExternalId: page.externalId, toSection: "1" };
+        const toName = page.locale === "de" ? "nur-de" : "tarcat";
+        await ctx.db.insert("manPageLinks", { ...from, linkType: "xref", toName });
+        for (const linkType of ["see_also", "xref"] as const) {
+          await ctx.db.insert("manPageLinks", { ...from, linkType, toName: "tar" });
+        }
+      }
+    });
+    const read = (name: string, locale?: string) => t.action(api.content.getManByNameAndSection, {
+      name, section: "1", distro: "debian", reportRelease: true, ...(locale ? { locale } : {}),
+    });
+    expect(await read("tar", "de")).toMatchObject({ related: [{ name: "nur-de", description: "nur auf Deutsch" }] });
+    expect(await read("tail", "de")).toMatchObject({ related: [{ name: "tarcat" }] });
+    expect(await read("tar", "ja")).toMatchObject({ related: [{ name: "tarcat" }] });
+    expect(await read("tar")).not.toHaveProperty("related");
+    expect(await read("missing", "de")).not.toHaveProperty("related");
   });
 
   it("searches the reader's language first and falls back to English for the rest", async () => {

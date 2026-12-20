@@ -9,7 +9,7 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Prom
   return result
 } }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ action: mocks.action, query: mocks.query }) }))
-import { fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve, fetchRelated } from './api'
+import { fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
 import { lookupManPage, resolveManName } from './manLookup'
 beforeEach(() => { vi.clearAllMocks(); mocks.cache.clear() })
 afterEach(() => vi.unstubAllGlobals())
@@ -107,22 +107,25 @@ it('never stores provider proof from another release under the requested release
 })
 
 
-it('caches related links only for the release pair that answered, including an English fallback', async () => {
+it('caches translated links together with the page only under the release pair that answered', async () => {
   const opts = { distro: 'debian' as const, name: 'tar', section: '1', release: 'en1', translation: { lang: 'de' as const, known: true, datasetReleaseId: 'de1' } }
-  for (const translatedReleaseId of ['de2', null, undefined]) {
-    mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'en1', translatedReleaseId })
-    await fetchRelated(opts)
+  const fallback = (translatedReleaseId?: string | null) => ({
+    kind: 'page', data: { page: { datasetReleaseId: 'en1' } }, related: [],
+    translation: { state: 'missing', locale: 'de', translatedReleaseId },
+  })
+  for (const active of ['de2', null, undefined]) {
+    mocks.action.mockResolvedValueOnce(fallback(active))
+    expect((await lookupManPage(opts)).servedRelease).toBeNull()
     expect(mocks.cache.size).toBe(0)
   }
-  mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'en1', translatedReleaseId: 'de1' })
-  await fetchRelated(opts)
-  await fetchRelated(opts)
-  expect(mocks.query).toHaveBeenCalledTimes(4)
-  mocks.query.mockResolvedValueOnce({ items: [], datasetReleaseId: 'de2' })
+  mocks.action.mockResolvedValueOnce(fallback('de1'))
+  for (let i = 0; i < 2; i++) expect((await lookupManPage(opts)).servedRelease).toBe('en1')
   const promoted = { ...opts, translation: { ...opts.translation, datasetReleaseId: 'de2' } }
-  expect((await fetchRelated(promoted)).datasetReleaseId).toBe('de2')
-  expect((await fetchRelated(opts)).datasetReleaseId).toBe('en1')
-  expect(mocks.query).toHaveBeenCalledTimes(5)
+  mocks.action.mockResolvedValueOnce({ ...fallback('de2'), related: [{ name: 'new' }] })
+  expect(await lookupManPage(promoted)).toMatchObject({ related: [{ name: 'new' }] })
+  expect(await lookupManPage(opts)).toMatchObject({ related: [] })
+  expect(mocks.action).toHaveBeenCalledTimes(5)
+  expect(mocks.query).not.toHaveBeenCalled()
 })
 
 it.each(['de2', null, undefined])('does not cache or key an English fallback read against translated release %s under de1', async active => {
