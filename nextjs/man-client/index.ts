@@ -154,7 +154,9 @@ function init() {
   syncPrefs()
   bindHeader()
   initOffline()
-  initRelativeTimes()
+  // The footer already shows the date. Localize its relative time after startup.
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(initRelativeTimes, { timeout: 1000 })
+  else window.setTimeout(initRelativeTimes, 0)
   if (isManPage) {
     initActions()
     initToc()

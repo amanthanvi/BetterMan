@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Manual pages show the publication date immediately and format the relative time in the footer after startup.
 - The roff scanner avoids repeated work on ordinary lines while tracking control characters and includes.
 - The manual parser spends less time looking up section headings, option definitions and links.
 - Translated manual ingestion reuses each resolved body instead of reading and validating it twice.
