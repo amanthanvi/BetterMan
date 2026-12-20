@@ -130,22 +130,18 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
                   <li key={p.name} className="border-b border-rule last:border-b-0">
                     <button
                       type="button"
-                      className={`w-full py-1.5 text-left transition-colors ${p.hasLicenseText && !p.licenseWarning ? 'hover:text-accent' : 'opacity-50'}`}
+                      className={`flex w-full items-baseline justify-between gap-3 py-1.5 text-left transition-colors ${p.hasLicenseText && !p.licenseWarning ? 'hover:text-accent' : 'opacity-50'}`}
                       aria-current={isSelected ? 'true' : undefined}
                       onClick={() => setSelected(p.hasLicenseText ? p.name : null)}
                       disabled={!p.hasLicenseText}
                     >
-                      <div className="flex items-baseline justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className={`truncate font-mono text-sm font-bold ${isSelected ? 'text-accent' : ''}`}>
-                            {p.name}
-                          </div>
-                          {!p.hasLicenseText || p.licenseWarning ? (
-                            <div className="text-xs text-ink-3">{t('No license text.')}</div>
-                          ) : null}
-                        </div>
-                        <div className="shrink-0 font-mono text-xs text-ink-3">{p.version}</div>
-                      </div>
+                      <span className={`truncate font-mono text-sm font-bold ${isSelected ? 'text-accent' : ''}`}>
+                        {p.name}
+                        {!p.hasLicenseText || p.licenseWarning ? (
+                          <span className="block whitespace-normal font-sans text-xs font-normal text-ink-3">{t('No license text.')}</span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 font-mono text-xs text-ink-3">{p.version}</span>
                     </button>
                   </li>
                 )

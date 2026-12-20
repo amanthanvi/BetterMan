@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- The Licenses page uses fewer elements to display and filter the same packages.
 - License requests reuse the warning list for each stored package manifest, avoiding repeated downloads of large manifests.
 - Search skips the description index when higher-ranked name matches already fill the requested results and lookahead. Exact symbol links and later pages still include their original matches.
 - Ingestion now avoids deep-copying page rows and carries only the text needed for search snippets between workers and the SQLite spool. The published document and snippet stay the same.
