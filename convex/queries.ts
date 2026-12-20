@@ -4,6 +4,7 @@ import { pageIsIndexable, sitemapPageCount } from "./_indexPolicy";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { MAX_MANIFEST_SECTIONS } from "./_releaseManifest";
+import { boundedWarnings } from "./_manifestStorage";
 import { relatedForPage } from "./_relatedLinks";
 import { flagTakesArgument, parseOptionQuery } from "./_optionFlags";
 import { symbolInput } from './_symbols';
@@ -19,6 +20,7 @@ import {
   DISTROS,
   type Distro,
   normalizeName,
+  parseJsonField,
   parseJsonObject,
   normalizeSection,
   prefixUpperBound,
@@ -1177,6 +1179,7 @@ async function licensePage(
   const manifest = await ctx.db.query("releaseManifests")
     .withIndex("by_releaseId", (q) => q.eq("releaseId", release._id)).unique();
   const manifestMetadata = manifest?.storageId ? await ctx.db.system.get(manifest.storageId) : null;
+  const warningNames = includeWarnings && manifest?.storageId ? boundedWarnings(parseJsonField(manifest.json)) : undefined;
   const packages = await ctx.db
     .query("licensePackages")
     .withIndex("by_releaseId_and_packageName", (q) => {
@@ -1191,9 +1194,9 @@ async function licensePage(
     ingestedAt: release.ingestedAt,
     imageRef: release.imageRef,
     imageDigest: release.imageDigest,
-    packageManifest: parseJsonObject(manifest?.json),
+    packageManifest: manifest?.storageId ? null : parseJsonObject(manifest?.json),
     packageManifestUrl: manifest?.storageId ? await ctx.storage.getUrl(manifest.storageId) : null,
-    ...(includeWarnings && manifest?.warningNames ? { warningNames: manifest.warningNames } : {}),
+    ...(warningNames ? { warningNames } : {}),
     packageManifestBytes: manifestMetadata?.size ?? null,
     nextCursor: packages.length > 5000 ? visible[visible.length - 1].packageName : null,
     packages: visible.map((pkg) => ({

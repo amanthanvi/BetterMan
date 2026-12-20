@@ -401,7 +401,12 @@ export const createRelease = internalMutation({
     });
 
     if (packageManifestStorageId || args.packageManifest !== undefined) {
-      await ctx.db.insert("releaseManifests", { releaseId, storageId: packageManifestStorageId, json: jsonField(args.packageManifest), warningNames });
+      // Old readers accept only objects as inline manifests. An array on a
+      // file-backed row leaves both their response and their schema intact.
+      await ctx.db.insert("releaseManifests", {
+        releaseId, storageId: packageManifestStorageId,
+        json: jsonField(packageManifestStorageId ? warningNames : args.packageManifest),
+      });
     }
     for (const [batchIndex, batch] of (args.packageBatches ?? []).entries()) {
       await ctx.db.insert("releasePackageBatches", { releaseId, batchIndex, ...batch, uploaded: false });

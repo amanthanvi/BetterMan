@@ -270,15 +270,15 @@ The one-time migration that moved inline release manifests into `releaseManifest
 
 ### License manifests and rollback
 
-New Arch, Fedora and Alpine releases with manifests larger than 64 KiB can
-store `releaseManifests.warningNames`. An empty list means no warnings. If
-the field is absent, the web app reads the immutable manifest. This covers
-older releases and lists exceeding 4,096 names or 64 KiB of JSON. No backfill
-or release change is required.
+For new Arch, Fedora and Alpine manifests larger than 64 KiB, the file-backed
+row can store a complete array of warning names in `releaseManifests.json`.
+An empty array means no warnings. Missing or invalid indexes and those over
+4,096 names or 64 KiB of JSON use the immutable file. Rows without a file
+still hold their original inline manifest object.
 
-For this change the web app and Convex functions can roll back in either
-order. **Keep the optional `warningNames` validator in the Convex schema** when restoring older
-functions while indexed records exist. Older functions ignore the field.
+The web app, functions and original schema can roll back in either order.
+Older functions ignore the array and return the original file URL. No
+backfill, record edits or special rollback schema are required.
 Confirm the active release with `queries:getInfo` in Convex. The web app
 caches license lists, so compare the ID in `/api/v1/licenses?distro=arch`
 with that release before checking warnings. Verify that a warning-only

@@ -6,7 +6,7 @@ import { ingestClientError } from "./_ingestErrors";
 import { serializeStoredPayload, storedPayloadDigest } from "./_storedPayload";
 import { packOptionSignature } from "./_derivedInputs";
 import { optionFlagRows } from "./_optionFlags";
-import { boundedWarnings, INLINE_MANIFEST_BYTES, LICENSE_CONTENT_TYPE, MANIFEST_CONTENT_TYPE, usesStandardLicenses } from "./_manifestStorage";
+import { boundedWarnings, INLINE_MANIFEST_BYTES, LICENSE_CONTENT_TYPE, MANIFEST_CONTENT_TYPE, usesStandardLicenses, warningPackages } from "./_manifestStorage";
 import { INGEST_CONTRACT, INGEST_CONTRACT_HEADER } from "./ingestContract";
 import { canonicalJson } from "./ingest";
 import { releaseAcquisition } from "./_releaseManifest";
@@ -101,7 +101,8 @@ http.route({
     try {
       const result = await ctx.runMutation(internal.ingest.createRelease, {
         ...metadata, acquisition, packageManifestStorageId: storageId, packageManifestDigest: await storedPayloadDigest(text),
-        warningNames: usesStandardLicenses(metadata.distro) && blob.size > INLINE_MANIFEST_BYTES ? boundedWarnings(packageManifest) : undefined,
+        warningNames: usesStandardLicenses(metadata.distro) && blob.size > INLINE_MANIFEST_BYTES
+          ? boundedWarnings(warningPackages(packageManifest)) : undefined,
       } as never);
       if (result.existed) await ctx.storage.delete(storageId);
       return jsonResponse(result);

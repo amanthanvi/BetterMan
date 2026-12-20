@@ -25,8 +25,8 @@ export function warningPackages(manifest: unknown): string[] {
 }
 
 // Keep the whole index or omit it. A truncated index would hide warnings.
-export function boundedWarnings(manifest: unknown): string[] | undefined {
-  const names = warningPackages(manifest);
-  if (names.length > 4096 || new TextEncoder().encode(JSON.stringify(names)).length > 64 * 1024) return;
+export function boundedWarnings(names: unknown): string[] | undefined {
+  if (!Array.isArray(names) || names.length > 4096 || !names.every(name => typeof name === "string")) return;
+  if (new TextEncoder().encode(JSON.stringify(names)).length > 64 * 1024) return;
   return names;
 }
