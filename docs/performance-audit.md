@@ -197,10 +197,11 @@ still read the page and links together.
 | Alternate manual | 11 | 11 | 11 |
 | Unknown provider | 2 | 2 | 2 |
 
-Each local production build served 100 requests, including the
-ordinary English control and warm-ups. Final document counts, status,
-redirects, cache headers, descriptions and robots metadata matched the
-original. Main HTML matched the revised reader in every case.
+The comparison covered 100 primary requests per build, including the
+ordinary English control and warm-ups, plus 20 separate warm-cache probes.
+Across the primary requests, final document counts, status, redirects,
+cache headers, descriptions and robots metadata matched the original.
+Main HTML matched the revised reader in every case.
 
 ### Explaining a command
 

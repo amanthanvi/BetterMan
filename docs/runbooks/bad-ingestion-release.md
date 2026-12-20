@@ -7,7 +7,7 @@
 
 **Immediate checks**
 
-- Confirm each affected distro's active `datasetReleaseId` via public `getInfo` (exposed at `/api/v1/info?distro=…`) and compare it with the previous prod ID saved before promotion. A failed promotion may already have changed prod if the response was lost; rollback is always manual.
+- Run the public Convex query `queries:getInfo` directly for each affected distro and compare its `datasetReleaseId` with the previous prod ID saved before promotion. The web endpoint `/api/v1/info?distro=…` may still show a cached ID. A promotion can succeed even if the response is lost. Rollback is always manual.
 - Compare success/hard-fail rates from ingestion logs against thresholds.
 
 **Mitigations**

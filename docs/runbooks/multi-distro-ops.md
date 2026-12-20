@@ -43,7 +43,7 @@ Workflow: `.github/workflows/update-docs.yml` (`update-dataset`)
 **Notes**
 
 - The workflow ingests into Convex staging (`BETTERMAN_CONVEX_HTTP_URL`, `BETTERMAN_CONVEX_INGEST_SECRET`). Scheduled runs also promote; manual ingest dispatches promote only with `promote=true`.
-- Before promotion, the workflow records each affected distro's current prod `datasetReleaseId` through public `getInfo` in its result artifact and summary as the rollback target. For manual promotion, save the same ID yourself (exposed at `/api/v1/info?distro=…`). See [Bad ingestion release published](bad-ingestion-release.md) for manual rollback. An `uninitialized` pointer has no previous release to restore.
+- Before promotion, the workflow records each affected distro's current prod `datasetReleaseId` through the public Convex query `queries:getInfo` in its result artifact and summary as the rollback target. For manual promotion, run the same query directly with the distro and save the ID. The web endpoint `/api/v1/info?distro=…` can still return a cached release. See [Bad ingestion release published](bad-ingestion-release.md) for manual rollback. An `uninitialized` pointer has no previous release to restore.
 - Verification dependencies install before ingestion, and the longer BSD legs are scheduled first. Promotion, source verification and the public prod-ID read retry network errors and HTTP 5xx up to three times, with 60-second request timeouts and two- then four-second backoff. The contract read uses the same bounded retries/backoff and its client's 30-second timeout. Contract mismatches and client rejections (including auth, unsealed/unverified releases and CAS conflicts) do not retry.
 - Each selected distro runs in its own matrix job (`fail-fast: false`, at most two concurrent jobs). Linux still uses Docker, FreeBSD its VM, and macOS its host runner. The workflow-level `update-dataset` concurrency group continues to serialize refreshes and pruning. A failed, timed-out, or cancelled distro does not block healthy siblings from building, uploading, activating to staging, or promoting. The run still fails overall.
 - Release creation declares page count, section totals, alias count (including zero), and license count. License declarations identify packages whose text must be uploaded; packages without available license text do not create a text requirement. Activation verifies the declarations before sealing and waits for related-metadata hydration before changing its staging pointer. HTTP 409 with `pending: true` is not publication; the client polls until `pending: false`, with a 45-minute default/maximum further capped by the matrix job’s remaining budget. Resume the same release with `pnpm ingest:activate --release-id <id> --stage staging`; this does not re-parse or upload. Failed or canceled hydration jobs resume their persisted cursor. Sealed releases cannot accept new rows: use a new release ID for further data. Promotion rejects missing, unverified, unsealed, incomplete, or pruning source releases atomically.
@@ -277,11 +277,12 @@ older releases and lists exceeding 4,096 names or 64 KiB of JSON. No backfill
 or release change is required.
 
 For this change the web app and Convex functions can roll back in either
-order. **Keep the
-optional `warningNames` validator in the Convex schema** when restoring older
+order. **Keep the optional `warningNames` validator in the Convex schema** when restoring older
 functions while indexed records exist. Older functions ignore the field.
-Check the active release ID and package warnings in `/api/v1/licenses?distro=arch`
-and verify that a warning-only notice can still be opened on `/licenses?distro=arch`.
+Confirm the active release with `queries:getInfo` in Convex. The web app
+caches license lists, so compare the ID in `/api/v1/licenses?distro=arch`
+with that release before checking warnings. Verify that a warning-only
+notice can still be opened on `/licenses?distro=arch`.
 Use a distribution with a known warning if Arch has none.
 
 License pagination restarts when a promotion changes its release. If repeated
