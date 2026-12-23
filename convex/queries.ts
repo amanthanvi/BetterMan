@@ -1,7 +1,7 @@
 import { readProviderPackages } from "./_providers";
 import { compareFlagCandidates } from "./_flagSearch";
 import { pageIsIndexable, sitemapPageCount } from "./_indexPolicy";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { MAX_MANIFEST_SECTIONS } from "./_releaseManifest";
 import { relatedForPage } from "./_relatedLinks";
@@ -1159,7 +1159,7 @@ export const listLicenses = query({
       stage: PUBLIC_DATASET_STAGE,
       distro: args.distro,
     });
-    if (args.datasetReleaseId && args.datasetReleaseId !== release.datasetReleaseId) throw new Error("RELEASE_CHANGED");
+    if (args.datasetReleaseId && args.datasetReleaseId !== release.datasetReleaseId) throw new ConvexError("RELEASE_CHANGED");
     const manifest = await ctx.db.query("releaseManifests")
       .withIndex("by_releaseId", (q) => q.eq("releaseId", release._id)).unique();
     const manifestMetadata = manifest?.storageId ? await ctx.db.system.get(manifest.storageId) : null;

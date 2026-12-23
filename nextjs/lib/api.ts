@@ -127,8 +127,9 @@ export async function withDistroFallback<T>(
   }
 }
 
-function isMissingActiveReleaseError(err: unknown): boolean {
-  return err instanceof Error && err.message.includes('ACTIVE_RELEASE_NOT_FOUND')
+// Production can redact the message. Older backends only sent the message.
+function isReleaseError(err: unknown, code: 'ACTIVE_RELEASE_NOT_FOUND' | 'RELEASE_CHANGED'): boolean {
+  return err instanceof ConvexError ? err.data === code : err instanceof Error && err.message.includes(code)
 }
 
 // Next's data cache rejects entries above 2 MiB; return large manuals once without a retry.
@@ -180,7 +181,7 @@ async function mapConvexError<T>(fn: () => Promise<T>): Promise<T> {
     return await fn()
   } catch (err) {
     if (err instanceof UncacheableManPage) return err.value as T
-    if (isMissingActiveReleaseError(err)) {
+    if (isReleaseError(err, 'ACTIVE_RELEASE_NOT_FOUND')) {
       throw apiError(404, 'RELEASE_NOT_FOUND', 'Dataset release not found')
     }
     throw err
@@ -375,7 +376,7 @@ async function cachedLicenses(distro: Distro) {
     try {
       return await licensesForRelease(distro, attempt > 0)
     } catch (error) {
-      if (!(error instanceof Error) || !error.message.includes('RELEASE_CHANGED')) throw error
+      if (!isReleaseError(error, 'RELEASE_CHANGED')) throw error
     }
   }
   throw new FastApiError(503, 'RELEASE_CHANGED', 'Dataset changed during pagination; retry shortly')
