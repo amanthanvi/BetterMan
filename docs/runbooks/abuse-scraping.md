@@ -143,7 +143,7 @@ If the scraper changes fingerprint, group allowed traffic by **JA4 Digest** in t
 Review by 2027-01-01. The custom rule `Cost guard: deny Windows Chrome 145-154 on Chromium JA4 cb7bf5808d99 (review 2027-01-01)` (id `rule_cost_guard_deny_windows_chrome_145_154_on_chromium_ja_4_cb7bf580_Uh8CEg`) went live on 2026-12-23 at 02:24 UTC (config version 33), on the owner's decision. It sits directly before the challenge rule above. It **denies** a request when both conditions hold:
 
 - JA4 digest equals `t13d1517h2_8daaf6152771_cb7bf5808d99`.
-- User-Agent matches `^Mozilla/5\.0 \(Windows NT 10\.0; Win64; x64\) AppleWebKit/537\.36 \(KHTML, like Gecko\) Chrome/(14[5-9]|15[0-4])\.0\.0\.0 Safari/537\.36$`: exactly ten strings. Edge, macOS, Linux, ChromeOS, Android, Chrome 155 or later and anything with a suffix do not match, and still meet the challenge.
+- User-Agent matches `^Mozilla/5\.0 \(Windows NT 10\.0; Win64; x64\) AppleWebKit/537\.36 \(KHTML, like Gecko\) Chrome/(14[5-9]|15[0-4])\.0\.0\.0 Safari/537\.36$`: exactly ten strings. Edge, macOS, Linux, ChromeOS, Android, Chrome 155 or later and anything with a suffix do not match. They still meet the challenge, unless the User-Agent contains `bot`, which the challenge rule exempts.
 
 Why deny here, in the 24 hours to 2026-12-23 02:05 UTC:
 
