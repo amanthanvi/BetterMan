@@ -2,12 +2,32 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import type { BlockNode, InlineNode } from '../../lib/docModel'
-import { DocRenderer } from './DocRenderer'
+import { DocRenderer, SKIP_OFFSCREEN_MIN_BLOCKS } from './DocRenderer'
 import { tServer } from '../../lib/i18n/testing'
 
 const paragraph = (...inlines: InlineNode[]): BlockNode[] => [{ type: 'paragraph', inlines }]
 const text = (value: string): InlineNode => ({ type: 'text', text: value })
 const render = (blocks: BlockNode[]) => renderToStaticMarkup(<DocRenderer blocks={blocks} urlDistro={null} urlLang={null} t={tServer} />)
+
+describe('DocRenderer long manuals', () => {
+  it('defers only long unwrapped lists, keeping their anchors and prose in the HTML', () => {
+    const item = { termInlines: [text('--file')], definitionBlocks: paragraph(text('Read the file.')) }
+    const items = Array.from({ length: 10 }, (_, i) => ({ ...item, id: `flag-${i}` }))
+    const list: BlockNode = { type: 'definition_list', items }
+    const html = render([list])
+    expect(html).toContain('<dl class="bm-long-list"')
+    expect(html).toContain('<dt id="flag-0">--file</dt><dd><p>Read the file.</p></dd>')
+    expect(render([{ ...list, items: items.slice(1) }])).not.toContain('bm-long-list')
+    expect(render([{ type: 'list', ordered: false, items: [[list]] }])).not.toContain('bm-long-list')
+    expect(render([{ type: 'list', ordered: true, items: items.map(it => it.definitionBlocks) }])).toContain('<ol class="bm-long-list"')
+    expect(render([list, ...Array(SKIP_OFFSCREEN_MIN_BLOCKS).fill(paragraph(text('body'))[0])])).not.toContain('bm-long-list')
+  })
+})
+
+it('emits ordinary text directly alongside formatted runs', () => {
+  expect(render(paragraph(text('Use '), { type: 'code', text: '--file' }, text('.'))))
+    .toContain('<p>Use <code>--file</code>.</p>')
+})
 
 describe('DocRenderer plain-text URLs', () => {
   it('links validated URLs in text and table cells as external links', () => {

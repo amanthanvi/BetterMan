@@ -2,11 +2,11 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
 import { LicensesClient } from './LicensesClient'
-import { FastApiError, fetchLicenses, withDistroFallback } from '../../../lib/api'
-import { withDistro } from '../../../lib/distro'
-import { localizedSeo } from '../../../lib/i18n/seo'
-import { getI18n } from '../../../lib/i18n/server'
-import { explicitDistro, explicitLang, resolveRequestDistro, resolveRequestLang, type SearchParams } from '../../../lib/requestContext'
+import { FastApiError, fetchLicenses, withDistroFallback } from '../../lib/api'
+import { withDistro } from '../../lib/distro'
+import { localizedSeo } from '../../lib/i18n/seo'
+import { getI18n } from '../../lib/i18n/server'
+import { explicitDistro, explicitLang, resolveRequestDistro, resolveRequestLang, type SearchParams } from '../../lib/requestContext'
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<SearchParams> }): Promise<Metadata> {
   const sp = await searchParams
@@ -32,9 +32,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
     // request rather than returning an HTML 500 or mixing release generations.
     if (error instanceof FastApiError && error.code === 'RELEASE_CHANGED') {
       const urlDistro = explicitDistro(sp)
-      // (site)/loading.tsx may already have streamed HTTP 200. Next then emits
-      // a client/meta redirect; before streaming it returns HTTP 307. This is
-      // request recovery, not a permanent URL move. Carry only URL state (#417).
+      // Keep only explicit URL state when retrying the request (#417).
       redirect(withDistro('/licenses', urlDistro, explicitLang(sp)))
     }
     throw error

@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
 import { withDistro, type Distro } from '../../lib/distro'
@@ -25,7 +24,6 @@ import type { ClientT } from '../../lib/i18n/server'
 import { ManSectionLabel } from '../../components/man/RunningHead'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Kbd } from '../../components/ui/Kbd'
-import { LinkPendingHint } from '../../components/ui/LinkPendingHint'
 import { formatRelativeTime } from '../../lib/time'
 
 type RecentPageItem = Extract<RecentItem, { kind: 'page' }>
@@ -61,13 +59,12 @@ function EntryRow({
 
   return (
     <>
-      <Link href={href} className="group min-w-0 flex-1 truncate py-2 no-underline sm:py-1">
+      <a href={href} className="group min-w-0 flex-1 truncate py-2 no-underline sm:py-1">
         <span className="group-hover:text-accent">
           <b className="font-semibold">{name}</b>({section})
         </span>
         {description ? <span className="text-ink-2"> {description}</span> : null}
-        <LinkPendingHint />
-      </Link>
+      </a>
       <span className="shrink-0 font-sans text-xs text-ink-3">{formatRelativeFromMs(timestamp, lang, t)}</span>
     </>
   )

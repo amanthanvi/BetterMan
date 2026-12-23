@@ -46,18 +46,31 @@ SHA256, data SHA256 and verified data offset. Resume restores that proof before
 accepting extracted receipts; an absent/mismatched native identity forces a fresh
 verified extraction. No unknown digest can enter the published package manifest.
 
-**Availability limit:** Alpine's versioned repository is not an immutable package
-snapshot service. The bundled indexes remain reproducible, but upstream may remove
-an older APK. Both mirrors must serve bytes matching the pinned chain/size; if
-neither can, acquisition fails before release creation. Refresh indexes and reviewed
-version pins in a new commit before a later run when required. Do not substitute
-a newer package or mutable index to get past the failure.
+**Availability limit** — Alpine can remove older APKs from its versioned
+repositories. Acquisition requires verified bytes from the cache or either
+mirror. If none can supply a pin, it stops before release creation. Refresh
+indexes and reviewed version pins in a new commit when required.
+
+On 2026-12-20 the CDN and the previous fallback both returned 404 for 61
+locked APKs. The [Alpine-listed](https://mirrors.alpinelinux.org/)
+`alpine.mirror.net.za` fallback served the original two indexes and every
+missing file. A fresh publisher rehearsal started with 4,470 cached inputs
+and fetched 62. The CDN supplied one and the fallback supplied 61. All 4,532
+archives matched the native checks and committed whole-file SHA256s.
+Only the fallback URL changed in the lock. Its file hash selects a new
+extraction workspace. The index-set digest and package pins are unchanged.
+
+Keep the verified APK cache after a full run. To repeat a rehearsal with
+these inputs, set `BETTERMAN_ALPINE_CACHE_DIR` to an absolute path to a copy
+of that cache. Start with a fresh work directory and copy the pinned
+`spdx-license-list-data.tar.gz` there for an offline run. The publisher
+checks the archives again. See the [full comparison](../performance-audit.md#release-scale-verification).
 
 ## Pin refresh
 
 The current index files are `alpine-v3.23-{main,community}-20261109.tar.gz`, with the
 sizes and hashes listed above, fetched over HTTPS from
-`<mirror>/<main|community>/x86_64/APKINDEX.tar.gz` on **both** configured mirrors
+`<mirror>/<main|community>/x86_64/APKINDEX.tar.gz` on both mirrors used for the November refresh
 (byte-identical). Hashing the canonical `repositories` array (`json.dumps(...,
 sort_keys=True, separators=(",", ":"))`) gives `releaseSha256`
 `619682f92ab56d43c0b8241c1f30445ea87147ce6f214598aee7351323bd8873`.

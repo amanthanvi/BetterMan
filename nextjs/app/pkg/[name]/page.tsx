@@ -2,9 +2,10 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
+import { cache } from 'react'
 import { FastApiError, fetchPackage, withDistroFallback } from '../../../lib/api'
 import { ManSectionLabel, RunningHead } from '../../../components/man/RunningHead'
-import { canonicalWithDistro, DISTRO_LABEL, withDistro } from '../../../lib/distro'
+import { canonicalWithDistro, DISTRO_LABEL, withDistro, type Distro } from '../../../lib/distro'
 import { getPublicOrigin } from '../../../lib/public-origin'
 import { localizedSeo } from '../../../lib/i18n/seo'
 import { getI18n } from '../../../lib/i18n/server'
@@ -15,12 +16,18 @@ type PackagePageProps = {
   searchParams: Promise<SearchParams>
 }
 
+// Metadata and the first page can miss the data cache together. Later pages
+// still need the first page's version for their canonical description.
+const readPackage = cache((distro: Distro, name: string, cursor: string | undefined) =>
+  withDistroFallback(distro, (served) => fetchPackage({ distro: served, name, cursor })),
+)
+
 export async function generateMetadata({ params, searchParams }: PackagePageProps): Promise<Metadata> {
   const { name } = await params
   const sp = await searchParams
   const requestedDistro = await resolveRequestDistro(sp)
   const { t, lang } = await getI18n(resolveRequestLang(sp))
-  const { data, distro } = await withDistroFallback(requestedDistro, (distro) => fetchPackage({ distro, name }))
+  const { data, distro } = await readPackage(requestedDistro, name, undefined)
     .catch((error: unknown) => {
       if (error instanceof FastApiError && error.status === 404) return { data: null, distro: requestedDistro }
       throw error
@@ -45,7 +52,7 @@ export default async function PackagePage({ params, searchParams }: PackagePageP
   const { t } = await getI18n(resolveRequestLang(sp))
   const urlLang = explicitLang(sp)
   const cursor = getFirst(sp.cursor)
-  const { data, distro } = await withDistroFallback(requestedDistro, (distro) => fetchPackage({ distro, name, cursor })).catch((error: unknown) => {
+  const { data, distro } = await readPackage(requestedDistro, name, cursor).catch((error: unknown) => {
     if (error instanceof FastApiError && error.status === 404) notFound()
     throw error
   })
@@ -74,11 +81,11 @@ export default async function PackagePage({ params, searchParams }: PackagePageP
         <ul className="mt-2 border-b border-rule font-serif text-[1.0625rem] leading-[1.5]">
           {data.pages.map((page) => (
             <li key={`${page.name}.${page.section}`} className="border-t border-rule py-2">
-              <Link className="group no-underline" href={withDistro(`/man/${encodeURIComponent(page.name)}/${encodeURIComponent(page.section)}`, distro, urlLang)}>
+              <a className="group no-underline" href={withDistro(`/man/${encodeURIComponent(page.name)}/${encodeURIComponent(page.section)}`, distro, urlLang)}>
                 <span className="group-hover:text-accent">
                   <b className="font-semibold">{page.name}</b>({page.section})
                 </span>
-              </Link>
+              </a>
               {/* title is the citation itself (rmt(8)); the NAME line's description says what the page is. */}
               {page.description ? <span className="text-ink-2"> {page.description}</span> : null}
             </li>

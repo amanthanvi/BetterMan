@@ -255,10 +255,24 @@ outgoing event, span and breadcrumb (`beforeSend`, `beforeSendSpan`,
 `transaction`), in both Sentry configs (client, and the server config that the
 Node and edge runtimes share).
 
-Portability cells are not in this response (`portability` stays null). The
-page reads them separately with `portability.getCells({distro, name, section,
-anchors})`: three reads per manual (release, page, compact derived summary), at
-most 64 anchors, and at most four manuals per line. Anchors past the summary's
-loaded rows are `lll` (not loaded); anchors a complete summary lacks are
-omitted. Explain shows the cells on every flag that has them, including fully
-available ones, with a legend that says they show availability only.
+The version-1 response keeps `portability` null on every token. The HTML page
+uses `explain.explainPage({cmd, distro})` to get that same explanation and a
+separate list of portability cells in one transaction. The query reuses the
+release and manuals it resolved. It looks up one compact summary for each of
+the first four manuals with resolved flags, in input order. Those lookups
+add up to four documents to the resolver's 66-document budget on valid data.
+A duplicate summary makes that manual's lookup fail. A manual with
+more than 64 distinct anchors or an unavailable summary keeps its definitions
+without cells. Anchors beyond a partial summary's loaded rows are `lll` (not
+loaded). A complete summary omits unknown anchors. Explain shows the cells
+on every flag that has them, including fully available ones, with a legend
+that says they show availability only.
+
+[Deploy Convex first and roll the web app back first](runbooks/vercel-ops.md#manual-deployment-or-rollback).
+The old web app keeps using the v1 query on either backend. If an older
+backend explicitly reports that `explain:explainPage` is missing, the new
+page can use the v1 query and up to four `portability.getCells` reads.
+A failed cell lookup leaves the definitions intact. Production redaction
+can hide the function name, so this fallback cannot guarantee a functions-first
+rollback. The page never retries a generic server error or a limit, and
+neither path caches a command.

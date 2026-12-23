@@ -4,11 +4,11 @@ const mocks = vi.hoisted(() => ({ cookieDistro: undefined as string | undefined,
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => mocks.cookieDistro ? { value: mocks.cookieDistro } : undefined }) }))
 vi.mock('./LicensesClient', () => ({ LicensesClient: () => null }))
-vi.mock('../../../lib/api', async original => ({
-  ...await original<typeof import('../../../lib/api')>(),
+vi.mock('../../lib/api', async original => ({
+  ...await original<typeof import('../../lib/api')>(),
   fetchLicenses: mocks.fetchLicenses,
 }))
-import { FastApiError } from '../../../lib/api'
+import { FastApiError } from '../../lib/api'
 import LicensesPage from './page'
 
 beforeEach(() => { vi.clearAllMocks(); mocks.cookieDistro = undefined })

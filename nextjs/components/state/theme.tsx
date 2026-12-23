@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { readStorage, writeCookie, writeStorage } from '../../lib/browserStorage'
+
 export type ThemeMode = 'system' | 'light' | 'dark'
 
 type ThemeContextValue = {
@@ -15,22 +17,9 @@ const THEME_KEY = 'bm-theme'
 const COOKIE_MODE = 'bm-theme'
 const COOKIE_RESOLVED = 'bm-theme-resolved'
 
-function writeCookie(name: string, value: string) {
-  try {
-    document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=31536000; SameSite=Lax`
-  } catch {
-    // ignore
-  }
-}
-
 function readStoredTheme(): ThemeMode {
-  try {
-    const raw = localStorage.getItem(THEME_KEY)
-    if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
-  } catch {
-    // ignore
-  }
-  return 'system'
+  const raw = readStorage(THEME_KEY)
+  return raw === 'light' || raw === 'dark' ? raw : 'system'
 }
 
 function resolveTheme(mode: ThemeMode): 'light' | 'dark' {
@@ -47,11 +36,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next)
-    try {
-      localStorage.setItem(THEME_KEY, next)
-    } catch {
-      // ignore
-    }
+    writeStorage(THEME_KEY, next)
     writeCookie(COOKIE_MODE, next)
   }, [])
 

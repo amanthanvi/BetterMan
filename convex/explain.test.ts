@@ -2,6 +2,7 @@
 import { convexTest } from 'convex-test';
 import { describe, it, expect, vi } from 'vitest';
 import { makeFunctionReference } from 'convex/server';
+import { withDocumentBudget } from '../scripts/perf-metrics.mjs';
 import schema from './schema';
 import reviewR6 from './fixtures/explain-review-r6.json';
 import reviewR5 from './fixtures/explain-review-r5.json';
@@ -85,6 +86,63 @@ export async function explainFixture(documentsRead = 258, review = false) {
 }
 const explain = (t: Awaited<ReturnType<typeof explainFixture>>, cmd: string, distro = 'debian') => t.query(reference, { distro, cmd });
 describe('bounded explain resolution', () => {
+  it('uses one summary per cited manual for HTML and leaves the API tokens unchanged', async () => {
+    const t = await explainFixture();
+    const distro = 'debian' as const;
+    const anchors = { tar: ['extract', 'gzip', 'verbose', 'file', 'directory'], find: ['name', 'mtime', 'print0'], xargs: ['null'], rm: ['force'] };
+    await t.run(async ctx => {
+      const releaseId = (await ctx.db.query('activeReleases').withIndex('by_stage_and_locale_and_distro',
+        q => q.eq('stage', 'prod').eq('locale', 'en').eq('distro', distro)).unique())!.releaseId;
+      await ctx.db.patch(releaseId, { derivedCompletedKey: 'ready' });
+      for (const [name, ids] of Object.entries(anchors)) {
+        const page = (await ctx.db.query('manPages').withIndex('by_releaseId_and_name_and_section',
+          q => q.eq('releaseId', releaseId).eq('name', name).eq('section', '1')).unique())!;
+        await ctx.db.patch(page._id, { optionSignatureHash: name });
+        const rows = ids.map(id => [`debian-${id}`, 'aap']);
+        await ctx.db.insert('manPageDerived', {
+          releaseId, pageId: page._id, name, section: '1', locale: 'en', distro, key: 'ready',
+          sourceContentSha256: page.contentSha256, sourceSignatureHash: name,
+          summaryJson: JSON.stringify({ version: 2, portability: { systems: [], rows, total: rows.length } }),
+        });
+      }
+    });
+    for (const [cmd, names, reads] of [
+      ['tar -xzvf backup.tar.gz -C /srv/www', ['tar'], 8],
+      ["find . -name '*.log' -mtime +7 -print0 | xargs -0 rm -f", ['find', 'xargs', 'rm'], 12],
+    ] as const) {
+      const data = await withDocumentBudget(() => t.query(api.explain.explain, { distro, cmd }), reads);
+      const html = await withDocumentBudget(() => t.query(api.explain.explainPage, { distro, cmd }), reads + names.length);
+      expect(html.data).toEqual(data);
+      expect(data.stages.flatMap(stage => stage.tokens).every(token => token.portability === null)).toBe(true);
+      expect(html.portability).toEqual(await Promise.all(names.map(async name => [
+        `${name}(1)`, await t.query(api.portability.getCells, { distro, name, section: '1', anchors: anchors[name].map(id => `debian-${id}`) }),
+      ])));
+    }
+    // Three different enrichment failures must leave find's cells and every definition intact.
+    await t.run(async ctx => {
+      const rows = await ctx.db.query('manPageDerived').take(4);
+      const summary = (name: string) => rows.find(row => row.name === name)!;
+      await ctx.db.patch(summary('tar')._id, { summaryJson: 'invalid' });
+      const { _id, _creationTime, ...duplicate } = summary('xargs');
+      await ctx.db.insert('manPageDerived', duplicate);
+      const rm = summary('rm');
+      const flag = await ctx.db.query('manPageOptionFlags').withIndex('by_pageId_and_flag',
+        q => q.eq('pageId', rm.pageId).eq('flag', '-f')).first();
+      await ctx.db.patch(flag!._id, { anchorId: '$reserved' });
+      await ctx.db.patch(rm._id, {
+        summaryJson: JSON.stringify({ version: 2, portability: { systems: [], rows: [['$reserved', 'aap']], total: 1 } }),
+      });
+    });
+    const cmd = 'tar -xz | find . -print0 | xargs -0 rm -f; ls -n';
+    const html = await t.query(api.explain.explainPage, { distro, cmd });
+    expect(html.data).toEqual(await explain(t, cmd));
+    expect(html.portability.map(([key]) => key)).toEqual(['tar(1)', 'find(1)', 'xargs(1)', 'rm(1)']);
+    expect(html.portability[0][1]).toBeNull();
+    expect(html.portability[1][1]?.cells).toEqual({ 'debian-print0': 'aap' });
+    expect(html.portability[2][1]).toBeNull();
+    expect(html.portability[3][1]).toBeNull();
+  });
+
   it('resolves both bake-off commands with argument boundaries, exact anchors and excerpts', async () => {
     const t = await explainFixture(40);
     const archive = await explain(t, 'tar -xzvf backup.tar.gz -C /srv/www');
@@ -238,16 +296,29 @@ describe('stable prefix pagination', () => {
         const name = `lx${String(i).padStart(2,'0')}${i % 3 ? '_long_tail' : ''}`, section = ['3','8','1'][i % 3];
         const pageId = await ctx.db.insert('manPages', {...fields, name, section, externalId: name});
         await ctx.db.insert('manPageSearchDocuments', {...row, pageId, name, nameNorm: name, section, descNorm: i % 2 ? 'lx' : ''});
+        if (i === 0) await ctx.db.insert('manPageSymbols', {
+          pageId, releaseId: row.releaseId, name, section, title: name, description: '', kind: 'config',
+          term: 'lx', termNorm: 'lx', anchorId: 'lx-def', excerpt: 'meaning',
+        });
       }
+      const pageId = await ctx.db.insert('manPages', {...fields, name: 'other', externalId: 'other'});
+      await ctx.db.insert('manPageSearchDocuments', {...row, pageId, name: 'other', nameNorm: 'other', descNorm: 'lx'});
     });
     const query = (limit: number, offset: number) => t.query(api.queries.search, {distro:'debian',q:'lx',section:null,limit,offset});
+    // Two release reads, 15 prefixes, one symbol. Descriptions matter only at the tail.
+    const first = await withDocumentBudget(() => query(10, 0), 18);
+    expect(first.results).toContainEqual(expect.objectContaining({name: 'lx00', anchorId: 'lx-def'}));
+    expect(first.nextOffset).toBe(10);
+    // An exact fill still needs the description index to prove another page exists.
+    expect(await query(40, 0)).toMatchObject({ hasMore: true, nextOffset: 40 });
     const full = (await query(50,0)).results.map(r => `${r.name}(${r.section})`);
-    expect(full).toHaveLength(40);
+    expect(full).toHaveLength(41);
+    expect(full.at(-1)).toMatch(/^other\(/);
     for (const size of [10,7,13]) {
       const pages: string[] = [];
-      for (let offset=0; offset<40; offset+=size) pages.push(...(await query(size,offset)).results.map(r => `${r.name}(${r.section})`));
+      for (let offset=0; offset<full.length; offset+=size) pages.push(...(await query(size,offset)).results.map(r => `${r.name}(${r.section})`));
       expect(pages).toEqual(full);
-      expect(new Set(pages).size).toBe(40);
+      expect(new Set(pages).size).toBe(full.length);
     }
   });
 });

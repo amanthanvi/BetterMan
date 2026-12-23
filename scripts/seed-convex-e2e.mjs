@@ -293,6 +293,13 @@ function makePages(distro) {
   return pages
 }
 
+// Two rows exercise package filtering. Match the ingest contract's canonical key order.
+const licensePackages = [
+  // Escaped text in the script-free label must not replace a focused filter during hydration.
+  { hasLicenseText: false, name: 'gzip', version: '1.13&test' },
+  { hasLicenseText: false, name: 'tar', version: '1.35+dfsg-3' },
+]
+const licenseDigest = crypto.createHash('sha256').update(JSON.stringify(licensePackages)).digest('base64')
 const now = new Date().toISOString()
 for (const distro of ['debian', 'ubuntu', 'fedora', 'freebsd', 'macos']) {
   const pages = makePages(distro)
@@ -363,16 +370,16 @@ for (const distro of ['debian', 'ubuntu', 'fedora', 'freebsd', 'macos']) {
     imageRef: 'e2e',
     imageDigest: 'e2e',
     ingestedAt: now,
-    packageManifest: { packages: [] },
+    packageManifest: { packages: licensePackages.map(({ name, version }) => ({ name, version })) },
     pageCount: pages.length,
     ...(distro === 'macos' || unscored ? {} : { indexablePageCount: pages.filter(p => p.indexable).length }),
     providerCount: 5,
-    packageBatches: [],
+    packageBatches: [{ digest: licenseDigest, count: licensePackages.length, licenseCount: 0 }],
     aliasCount: 3,
     licenseCount: 0,
     sectionTotals,
-    licensePackages: [],
   })
+  await post('/ingest/license-packages', { datasetReleaseId, batchIndex: 0, packages: licensePackages })
   await post('/ingest/pages', { datasetReleaseId, pages })
   if (distro === 'debian') {
     // The generated layer (B6) for tar(1): a summary and sourced examples for the man page's In brief.
