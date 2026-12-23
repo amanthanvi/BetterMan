@@ -91,6 +91,8 @@ it("classifies the messages the Convex runtime hands to an action", () => {
   // validation fails before the handler runs and arrives bare.
   expect(ingestClientError(new Error("Uncaught Error: RELEASE_SEALED\n    at handler (../convex/ingest.ts:376:11)\n")))
     .toEqual({ status: 409, code: "RELEASE_SEALED", message: "RELEASE_SEALED" });
+  expect(ingestClientError(new Error("Uncaught ConvexError: ACTIVE_RELEASE_NOT_FOUND\n    at handler")))
+    .toEqual({ status: 404, code: "ACTIVE_RELEASE_NOT_FOUND", message: "ACTIVE_RELEASE_NOT_FOUND" });
   expect(ingestClientError(new Error("Uncaught Error: RELATED_METADATA_BACKFILL_FAILED\n    at handler")))
     .toMatchObject({ status: 409, code: "RELATED_METADATA_BACKFILL_FAILED", message: expect.stringContaining("re-arm") });
   expect(ingestClientError(new Error("RELEASE_NOT_FOUND"))).toMatchObject({ status: 404 });

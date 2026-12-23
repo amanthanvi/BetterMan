@@ -164,14 +164,14 @@ export const providersFor = query({
   handler: async (ctx, args) => {
     const active = await ctx.db.query("activeReleases")
       .withIndex("by_stage_and_locale_and_distro", q => q.eq("stage", PUBLIC_DATASET_STAGE).eq("locale", "en").eq("distro", args.distro)).unique();
-    if (!active) throw new Error("ACTIVE_RELEASE_NOT_FOUND");
+    if (!active) throw new ConvexError("ACTIVE_RELEASE_NOT_FOUND");
     const name = normalizeName(args.name);
     const section = normalizeSection(args.section);
     const page = await pageByNameAndSection(ctx, { releaseId: active.releaseId, name, section });
     if (page?.providerPackages) return { packages: page.providerPackages, datasetReleaseId: active.datasetReleaseId };
     // Legacy and alias-owned routes have no cached list; use their bounded indexed providers.
     const release = await ctx.db.get(active.releaseId);
-    if (!release) throw new Error("ACTIVE_RELEASE_NOT_FOUND");
+    if (!release) throw new ConvexError("ACTIVE_RELEASE_NOT_FOUND");
     const packages = await readProviderPackages(ctx, release, name, section, page);
     if (page?.sourcePackage && !packages.includes(page.sourcePackage)) packages.push(page.sourcePackage);
     return { packages, datasetReleaseId: active.datasetReleaseId };
