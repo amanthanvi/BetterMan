@@ -23,7 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TARGETS = ['app', 'components', 'pages', 'man-client']
-const SOURCE = /\.(tsx|ts)$/
+const SOURCE = /\.(tsx?|css)$/
 const TEST = /\.(test|spec)\.(tsx|ts)$/
 
 // Things that float above the document may carry an edge, a raised fill and a shadow.
@@ -156,13 +156,13 @@ function arbitraryProperty(utility) {
 }
 
 /** Findings for one source file. `file` is relative to nextjs/. */
-export function checkSource(file, text) {
+export function checkSource(file, text, firstLine = 1) {
   const findings = []
   const fail = (reason, where) => findings.push({ reason, where })
 
   text.split('\n').forEach((line, idx) => {
     if (/^\s*(\/\/|\/?\*)/.test(line)) return
-    const where = `${file}:${idx + 1}: ${line.trim()}`
+    const where = `${file}:${idx + firstLine}: ${line.trim()}`
     const tokens = lineTokens(line)
     const utilities = tokens.map((t) => t.utility)
     const has = (predicate) => utilities.some(predicate)
@@ -219,10 +219,15 @@ export function checkSource(file, text) {
   return findings
 }
 
-/** Findings for the stylesheet: square, and only BM Text as a web font. */
+/** Check stylesheet rules and the same Tailwind utilities as in markup. */
 export function checkCss(file, css) {
   const findings = []
   const fail = (reason, where) => findings.push({ reason, where })
+  css = css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
+  for (const match of css.matchAll(/@apply\s+([^;}]+)/g)) {
+    const line = css.slice(0, match.index).split('\n').length
+    findings.push(...checkSource(file, match[1].replace(/\s+/g, ' '), line))
+  }
   css.split('\n').forEach((line, idx) => {
     const where = `${file}:${idx + 1}: ${line.trim()}`
     const radius = /border-radius\s*:\s*([^;]+)/.exec(line)
@@ -251,10 +256,10 @@ function walk(dir) {
 }
 
 function main() {
-  const findings = [
-    ...TARGETS.flatMap(walk).flatMap((file) => checkSource(file, readFileSync(path.join(root, file), 'utf8'))),
-    ...checkCss('app/globals.css', readFileSync(path.join(root, 'app/globals.css'), 'utf8')),
-  ]
+  const findings = TARGETS.flatMap(walk).flatMap((file) => {
+    const check = file.endsWith('.css') ? checkCss : checkSource
+    return check(file, readFileSync(path.join(root, file), 'utf8'))
+  })
   if (findings.length) {
     const byReason = new Map()
     for (const { reason, where } of findings) byReason.set(reason, [...(byReason.get(reason) ?? []), where])

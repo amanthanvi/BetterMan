@@ -137,6 +137,14 @@ describe('checkSource', () => {
 })
 
 describe('checkCss', () => {
+  it('checks utilities applied in route stylesheets', () => {
+    const css = '.row { @apply text-ink; /* @apply border; */ }\n.selected { @apply rounded\n bg-accent; }'
+    expect(checkCss('app/licenses/licenses.module.css', css).map((f) => f.reason)).toEqual([
+      'rounded corners are banned (the grammar is square)',
+      'the red is for selection, focus and warnings, not fills',
+    ])
+  })
+
   it('rejects rounding and web fonts other than BM Text', () => {
     const css = `.x { border-radius: 4px; }\n@font-face { font-family: "Geist Sans"; src: url("/fonts/geist/g.woff2"); }`
     expect(checkCss('app/globals.css', css).map((f) => f.reason)).toEqual([
