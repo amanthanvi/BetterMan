@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import os
 import sqlite3
 import threading
@@ -357,6 +358,18 @@ def test_snapshot_same_host_https_redirect_and_neutral_header(tmp_path, monkeypa
 
     monkeypatch.setattr(indexes, "urlopen", fetch)
     indexes.download(target, tmp_path / "a", hashlib.sha256(b"x").hexdigest(), 1)
+
+
+def test_pinned_alpine_fallback_accepts_same_host_https_redirects():
+    from urllib.request import Request
+
+    pins = json.loads(indexes.PINS.with_name("alpine-v3.23.json").read_text())
+    mirror = pins["fallbackMirror"]
+    target = f"{mirror}/main/x86_64/tool.apk"
+    redirected = indexes.DebianRedirects().redirect_request(
+        Request(f"{mirror}/tool.apk"), None, 302, "Found", {}, target
+    )
+    assert redirected.full_url == target
 
 
 @pytest.mark.parametrize(

@@ -108,7 +108,7 @@ class DebianRedirects(HTTPRedirectHandler):
                 "archive.archlinux.org",
                 "geo.mirror.pkgbuild.com",
                 "dl-cdn.alpinelinux.org",
-                "dl-3.alpinelinux.org",
+                "alpine.mirror.net.za",
             }
             or after.netloc not in {before.hostname, f"{before.hostname}:443"}
         ):
