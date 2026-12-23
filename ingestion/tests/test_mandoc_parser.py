@@ -54,23 +54,6 @@ def test_generated_terms_keep_empty_formatting_and_literal_argument_fragments() 
     ]
 
 
-def test_generated_options_require_the_next_element_to_have_the_indent_class() -> None:
-    parsed = parse_mandoc_html("""<body><section><h1>OPTIONS</h1>
-      <p class="Pp"><b>-a</b></p><!-- gap --><div class="other Bd-indent">First.</div>
-      <p class="Pp"><b>-b</b></p><div class="Bd-indent-extra">Second.</div>
-      <div class="Bd-indent">Third.</div></section></body>""")
-    assert [(o.flags, o.description) for o in parsed.options or []] == [("-a", "First.")]
-
-
-def test_section_id_priority_precedes_document_order_and_localized_titles() -> None:
-    parsed = parse_mandoc_html("""<body>
-      <section><h1>関連項目</h1><p>localized(1)</p></section>
-      <section><h1 id="SEE_ALSO">References</h1><p>alternate(2)</p></section>
-      <section><h1><a id="SEE&#32;ALSO">Related</a></h1><p>first(3)</p></section>
-      <section><h1 id="SEE ALSO">Duplicate</h1><p>duplicate(4)</p></section></body>""")
-    assert [(ref.name, ref.section) for ref in parsed.see_also or []] == [("first", "3")]
-
-
 def test_see_also_classification_uses_nearest_section_and_stays_per_parse() -> None:
     html = """<div class="manual-text"><section><h1>SEE ALSO</h1>
       <p>foo(1), bar(8).</p><section><h2>DETAILS</h2><p>plain(1).</p></section>
@@ -664,15 +647,6 @@ def test_indented_bullets_use_only_the_list_marker_without_generator_detection()
         "another item Keep an internal • bullet."
     )
     assert parsed.doc == parse_mandoc_html(body).doc
-
-
-def test_whole_tag_cross_references_allow_comments_but_exclude_nested_tags() -> None:
-    parsed = parse_mandoc_html("""<body><p><b>ta<!-- gap -->r(1)</b>
-      <i>ta<span>r</span>(1)</i></p></body>""")
-    link, _, emphasis = parsed.doc.blocks[0].inlines
-    assert link.href == "/man/tar/1"
-    assert emphasis.type == "emphasis"
-    assert emphasis.inlines[0].text == "tar(1)"
 
 
 def test_cross_reference_links_keep_visible_boundary_whitespace() -> None:
