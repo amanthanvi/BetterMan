@@ -12,21 +12,31 @@
     @apply truncate text-sm font-bold text-ink transition-colors;
   }
 
-  button[data-warning] { opacity: 0.5; }
+  button:disabled { opacity: 0.5; }
+  button[data-warning] > span { @apply text-ink-2; }
   button[aria-current] > span,
-  button:not([data-warning]):hover > span {
+  button:enabled:hover > span {
     @apply text-accent;
   }
 }
 
-@media (scripting: none) {
+@media (scripting: none), print {
   .packages {
     max-height: none;
+    overflow: visible;
     overflow-wrap: anywhere;
 
-    button { display: none; }
     li { @apply py-1.5 text-sm text-ink; }
   }
+}
+
+@media (scripting: none) {
+  .packages button { display: none; }
+}
+
+/* The print reset hides controls. Keep the package text in the document. */
+@media print and (scripting: enabled) {
+  .packages button, .packages button > span { display: contents !important; }
 }
 
 /* Keep the first group and both end groups at their real height. The last

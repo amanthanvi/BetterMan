@@ -146,7 +146,7 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
                       <li key={p.name} role="listitem">
                         <button
                           type="button"
-                          data-warning={warning ? '' : undefined}
+                          data-warning={p.licenseWarning ? '' : undefined}
                           aria-current={isSelected ? 'true' : undefined}
                           onClick={() => setSelected(p.hasLicenseText ? p.name : null)}
                           disabled={!p.hasLicenseText}
