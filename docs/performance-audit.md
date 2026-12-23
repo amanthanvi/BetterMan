@@ -319,8 +319,8 @@ The original warm Debian list took 68 ms once and 358–364 ms in the other
 eight trials. The revised list took 49–53 ms. Treat list visibility as a
 browser estimate. A rectangle can precede the browser's recorded paint
 by a frame. On cold Arch the original shell painted at 32 ms and the
-populated page at 132 ms. The cold load event came later, from 111 to
-145 ms on Arch and from 142 to 193 ms on Fedora.
+populated page at 132 ms. The cold load event came later on all five
+distributions, from 111 to 145 ms on Arch and from 142 to 193 ms on Fedora.
 
 ### Rendering and interaction
 
