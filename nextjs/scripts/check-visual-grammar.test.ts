@@ -138,7 +138,7 @@ describe('checkSource', () => {
 
 describe('checkCss', () => {
   it('checks utilities applied in route stylesheets', () => {
-    const css = '.row { @apply text-ink; /* @apply border; */ }\n.selected { @apply rounded\n bg-accent; }'
+    const css = '.row { @apply text-ink; /* @apply border; */ }\n.selected { @apply *:rounded\n bg-accent; }'
     expect(checkCss('app/licenses/licenses.module.css', css).map((f) => f.reason)).toEqual([
       'rounded corners are banned (the grammar is square)',
       'the red is for selection, focus and warnings, not fills',

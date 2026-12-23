@@ -161,7 +161,7 @@ export function checkSource(file, text, firstLine = 1) {
   const fail = (reason, where) => findings.push({ reason, where })
 
   text.split('\n').forEach((line, idx) => {
-    if (/^\s*(\/\/|\/?\*)/.test(line)) return
+    if (!file.endsWith('.css') && /^\s*(\/\/|\/?\*)/.test(line)) return
     const where = `${file}:${idx + firstLine}: ${line.trim()}`
     const tokens = lineTokens(line)
     const utilities = tokens.map((t) => t.utility)
