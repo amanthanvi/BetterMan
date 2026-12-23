@@ -86,13 +86,9 @@ atomically without contending on release/stat counters during parallel upload. T
 surface paginates those rows and Next.js retrieves provenance separately, so page
 lookups do not read it. Releases created before the scale schema kept their
 manifest inline on the release row; a one-time migration moved those into
-`releaseManifests` rows and has been removed. Without a `storageId`, the row's
-`json` is an inline manifest object. With a `storageId`, the file is the
-authoritative manifest. In that case `json` can hold a bounded array of
-package names with missing license text. Old readers accept only objects
-as inline manifests, so they still follow the file URL. Only `licenseIndex`
-returns the array. The [rollback procedure](runbooks/multi-distro-ops.md#license-manifests-and-rollback)
-covers releases without an index.
+`releaseManifests` rows that hold the JSON in `json`, and has been removed. A
+`releaseManifests` row therefore holds either a `storageId` file (newer
+releases) or inline `json` (the migrated ones); `/licenses` reads both.
 
 Legacy releases without original alias declarations are not assumed complete by counting their current rows. They require original ingestion evidence and explicit validation, or fresh ingestion under a new release ID. Search/content maintenance is not an exception to release immutability; shared content must not be changed indirectly through another mutable release.
 

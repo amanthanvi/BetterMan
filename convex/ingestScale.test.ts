@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { canonicalJson } from "./ingest";
 import { storedPayloadDigest } from "./_storedPayload";
-import { parseJsonObject } from "./lib";
 import schema from "./schema";
 import { INGEST_CONTRACT } from "./ingestContract";
 
@@ -16,59 +15,6 @@ const declaration = {
   sectionTotals: [{ section: "1", total: 1 }],
 };
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
-
-it("derives bounded warnings from the uploaded manifest without changing replay identity or legacy output", async () => {
-  vi.stubEnv("CONVEX_INGEST_SECRET", "local-test");
-  const t = convexTest(schema, modules);
-  const { packageManifest: _, ...metadata } = { ...declaration, distro: "arch" as const };
-  const upload = (datasetReleaseId: string, packages: unknown[]) => t.fetch("/ingest/release", { method: "POST",
-    headers: { authorization: "Bearer local-test", "content-type": "application/json", "x-betterman-ingest-contract": String(INGEST_CONTRACT.schemaVersion) },
-    body: JSON.stringify({ ...metadata, datasetReleaseId, packageManifest: { packages }, warningNames: ["forged"] }),
-  });
-  const packages = [
-    { name: "Gap", standardLicenseIdentifiers: [] },
-    { name: "partial", standardLicenseIdentifiers: ["MIT"] },
-    { name: "own", description: "a".repeat(70_000) },
-  ];
-  const response = await upload("scale", packages);
-  expect(response.status).toBe(200);
-  const { releaseId } = await response.json();
-  const row = await t.run(ctx => ctx.db.query("releaseManifests").unique());
-  // The original backend reads only JSON objects. Restoring its exact
-  // schema must leave it a normal detached manifest, including on replay.
-  expect(row).toEqual({
-    _id: expect.any(String), _creationTime: expect.any(Number),
-    releaseId, storageId: expect.any(String), json: expect.any(String),
-  });
-  expect(parseJsonObject(row!.json)).toBeNull();
-  const digest = await storedPayloadDigest(canonicalJson({ packages }));
-  // Simulate the same declaration from the previous HTTP action.
-  expect((await t.mutation(internal.ingest.createRelease, {
-    ...metadata, packageManifestStorageId: row!.storageId, packageManifestDigest: digest,
-  })).existed).toBe(true);
-  await t.run(ctx => ctx.db.insert("activeReleases", { releaseId, datasetReleaseId: "scale", stage: "prod", locale: "en", distro: "arch", activatedAt: "now" }));
-  const legacy = await t.query(api.queries.listLicenses, { distro: "arch" });
-  expect(legacy.packageManifest).toBeNull();
-  expect(legacy.packageManifestUrl).toEqual(expect.any(String));
-  expect(legacy).not.toHaveProperty("warningNames");
-  expect(await t.query(api.queries.licenseIndex, { distro: "arch" })).toEqual({ ...legacy, warningNames: ["gap"] });
-  for (const json of [undefined, "invalid", '["gap",42]', '{"names":["gap"]}']) {
-    await t.run(ctx => ctx.db.patch(row!._id, { json }));
-    expect(await t.query(api.queries.licenseIndex, { distro: "arch" })).toEqual(legacy);
-  }
-  const empty = await upload("empty", packages.slice(1));
-  const { releaseId: noWarnings } = await empty.json();
-  const withoutGaps = await t.run(ctx => ctx.db.query("releaseManifests")
-    .withIndex("by_releaseId", q => q.eq("releaseId", noWarnings)).unique());
-  expect(withoutGaps?.json).toBe("[]");
-  for (const [id, count, name] of [["count", 9000, "x"], ["bytes", 100, "界".repeat(400)]] as const) {
-    const oversized = await upload(id, Array.from({ length: count }, (_, i) => ({ name: name + i, standardLicenseIdentifiers: [] })));
-    expect(oversized.status).toBe(200);
-    const { releaseId } = await oversized.json();
-    const item = await t.run(ctx => ctx.db.query("releaseManifests").withIndex("by_releaseId", q => q.eq("releaseId", releaseId)).unique());
-    expect(item?.json).toBeUndefined();
-  }
-});
 
 it("keeps a >1 MiB manifest with 20k package entries off the release and reclaims replay files", async () => {
   vi.stubEnv("CONVEX_INGEST_SECRET", "local-test");

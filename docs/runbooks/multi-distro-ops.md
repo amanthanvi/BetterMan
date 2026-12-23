@@ -270,23 +270,19 @@ The one-time migration that moved inline release manifests into `releaseManifest
 
 ### License manifests and rollback
 
-For new Arch, Fedora and Alpine manifests larger than 64 KiB, the file-backed
-row can store a complete array of warning names in `releaseManifests.json`.
-An empty array means no warnings. Missing or invalid indexes and those over
-4,096 names or 64 KiB of JSON use the immutable file. Rows without a file
-still hold their original inline manifest object.
+Deploy Convex before the web app. [Roll back the web app first](vercel-ops.md#manual-deployment-or-rollback)
+if the functions also need to go back. Both versions can read the same
+license manifests. The new Explain page needs a query that older functions
+lack, and production error redaction can hide the missing function's name.
 
-The web app, functions and original schema can roll back in either order.
-Older functions ignore the array and return the original file URL. No
-backfill, record edits or special rollback schema are required.
 Confirm the active release with `queries:getInfo` in Convex. The web app
 caches license lists, so compare the ID in `/api/v1/licenses?distro=arch`
 with that release before checking warnings. Verify that a warning-only
 notice can still be opened on `/licenses?distro=arch`.
 Use a distribution with a known warning if Arch has none.
 
-For a release without an index, the first request in a cold cache needs
-the file to identify missing notices. To move that wait into a release
+For a large Arch, Fedora or Alpine manifest, the first request in a cold
+cache needs the file to identify missing notices. To move that wait into a release
 smoke check, open both `/licenses?distro=arch` and
 `/api/v1/licenses?distro=arch` on the target deployment. Repeat for affected
 Fedora and Alpine releases. Check for HTTP 200 and the expected release ID

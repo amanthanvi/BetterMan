@@ -36,30 +36,6 @@ it('does not repeat a failed or over-limit explanation', async () => {
   expect(mocks.query).toHaveBeenCalledTimes(2)
 })
 
-it.each([{ names: [] }, { names: ['gap'] }])('uses warning index $names without fetching the large manifest', async ({ names }) => {
-  const packages = [{ name: 'Gap', version: '1', hasLicenseText: true }]
-  const page = { datasetReleaseId: 'r', nextCursor: null, packageManifest: null, packageManifestBytes: 900_000,
-    packageManifestUrl: 'https://files.example/large' }
-  mocks.query.mockResolvedValueOnce({ ...page, packages: [{ ...packages[0], name: 'cursor' }], nextCursor: 'cursor', warningNames: names })
-    .mockResolvedValueOnce({ ...page, packages })
-  const fetch = vi.fn()
-  vi.stubGlobal('fetch', fetch)
-  const result = await fetchLicenses({ distro: 'arch' })
-  expect(result).not.toHaveProperty('warningNames')
-  expect(result.packages[1].licenseWarning).toBe(names.length ? 'No license text is available for this package.' : undefined)
-  expect(fetch).not.toHaveBeenCalled()
-  expect(mocks.query.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(['queries:licenseIndex', 'queries:listLicenses'])
-})
-
-it('reads legacy license data on an older deployment and never retries an ordinary failure', async () => {
-  const page = { datasetReleaseId: 'r', packages: [], nextCursor: null, packageManifest: { packages: [] } }
-  mocks.query.mockRejectedValueOnce(new Error("Could not find public function for 'queries:licenseIndex'."))
-    .mockResolvedValueOnce(page).mockRejectedValueOnce(new Error('timeout'))
-  expect(await fetchLicenses({ distro: 'arch' })).toEqual(page)
-  await expect(fetchLicenses({ distro: 'alpine' })).rejects.toThrow('timeout')
-  expect(mocks.query.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(['queries:licenseIndex', 'queries:listLicenses', 'queries:licenseIndex'])
-})
-
 it('reuses only warning names from large license manifests and follows a new storage URL', async () => {
   const packages = [{ name: 'tool', version: '1', hasLicenseText: true }]
   const page = { packages, nextCursor: null, packageManifest: null, packageManifestBytes: 3_000_000 }

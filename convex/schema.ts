@@ -93,8 +93,8 @@ export default defineSchema({
     .index("by_datasetReleaseId", ["datasetReleaseId"]),
 
   // Large provenance is read only by the license/provenance surface, never
-  // by ordinary release lookups. Without a storageId, json is the inline
-  // manifest object. With a file, json can hold its bounded warning array.
+  // by ordinary release lookups. Rows carry a `storageId` file or inline `json`;
+  // both shapes are read.
   releaseManifests: defineTable({
     releaseId: v.id("datasetReleases"),
     json: v.optional(v.string()),

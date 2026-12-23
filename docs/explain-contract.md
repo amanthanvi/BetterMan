@@ -268,8 +268,11 @@ loaded). A complete summary omits unknown anchors. Explain shows the cells
 on every flag that has them, including fully available ones, with a legend
 that says they show availability only.
 
-During a rolling update or rollback, an older Convex deployment can report
-that `explain:explainPage` does not exist. Only that error triggers the original
-v1 lookup and up to four `portability.getCells` reads. The page keeps its
-definitions if a cell lookup fails. Limits and other failures retain their
-normal handling, and neither path caches a command.
+[Deploy Convex first and roll the web app back first](runbooks/vercel-ops.md#manual-deployment-or-rollback).
+The old web app keeps using the v1 query on either backend. If an older
+backend explicitly reports that `explain:explainPage` is missing, the new
+page can use the v1 query and up to four `portability.getCells` reads.
+A failed cell lookup leaves the definitions intact. Production redaction
+can hide the function name, so this fallback cannot guarantee a functions-first
+rollback. The page never retries a generic server error or a limit, and
+neither path caches a command.
