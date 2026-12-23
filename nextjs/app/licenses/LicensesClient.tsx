@@ -141,25 +141,25 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
                 <ul key={i} role="none" className="divide-y divide-rule">
                   {group.map((p) => {
                     const isSelected = p.name === selected
-                    const warning = !p.hasLicenseText || p.licenseWarning
+                    const warning = !p.hasLicenseText || p.licenseWarning ? t('No license text.') : null
                     return (
                       <li key={p.name} role="listitem">
-                        {/* The label names the full-row button and stays readable without it. */}
-                        <label data-warning={warning ? '' : undefined}>
-                          <button
-                            type="button"
-                            aria-current={isSelected ? 'true' : undefined}
-                            onClick={() => setSelected(p.hasLicenseText ? p.name : null)}
-                            disabled={!p.hasLicenseText}
-                          />
+                        <button
+                          type="button"
+                          data-warning={warning ? '' : undefined}
+                          aria-current={isSelected ? 'true' : undefined}
+                          onClick={() => setSelected(p.hasLicenseText ? p.name : null)}
+                          disabled={!p.hasLicenseText}
+                        >
                           <span>
                             {p.name}
                             {warning ? (
-                              <span className="block whitespace-normal font-sans text-xs font-normal text-ink-3">{t('No license text.')}</span>
+                              <span className="block whitespace-normal font-sans text-xs font-normal text-ink-3">{warning}</span>
                             ) : null}
                           </span>
                           {` ${p.version}`}
-                        </label>
+                        </button>
+                        <noscript>{`${p.name} ${p.version}${warning ? ` ${warning}` : ''}`}</noscript>
                       </li>
                     )
                   })}

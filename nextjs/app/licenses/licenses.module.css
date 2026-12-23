@@ -4,24 +4,18 @@
 .packages {
   @apply max-h-[70vh] overflow-y-auto;
 
-  label {
-    @apply relative flex items-baseline justify-between gap-3 py-1.5 whitespace-nowrap;
-  }
-
   button {
-    @apply absolute inset-0 size-full;
+    @apply flex w-full items-baseline justify-between gap-3 py-1.5 text-left whitespace-nowrap;
   }
 
-  label > span {
+  button > span {
     @apply truncate text-sm font-bold text-ink transition-colors;
   }
 
-  @media (scripting: enabled) {
-    label[data-warning] { opacity: 0.5; }
-    button[aria-current] + span,
-    label:not([data-warning]):hover > span {
-      @apply text-accent;
-    }
+  button[data-warning] { opacity: 0.5; }
+  button[aria-current] > span,
+  button:not([data-warning]):hover > span {
+    @apply text-accent;
   }
 }
 
@@ -31,8 +25,7 @@
     overflow-wrap: anywhere;
 
     button { display: none; }
-    label { flex-wrap: wrap; }
-    label, label > span { white-space: normal; }
+    li { @apply py-1.5 text-sm text-ink; }
   }
 }
 

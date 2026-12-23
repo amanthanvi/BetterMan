@@ -27,7 +27,7 @@ it('keeps current small-corpus listing and inline provenance', () => {
   const html = renderToStaticMarkup(<LicensesClient distro="debian" data={input} />)
   expect(html.match(/<li\b/g)).toHaveLength(413)
   expect(html.match(/role="list"/g)).toHaveLength(1)
-  expect(html.match(/pkg412/g)).toHaveLength(1)
+  expect(html).toContain('<noscript>pkg412 1</noscript>')
   expect(html).toContain('curated')
   expect(html).toMatch(/<pre[^>]*tabindex="0"[^>]*role="group"[^>]*aria-label="Package manifest"/i)
   expect(html).not.toContain('Load more packages')
@@ -62,9 +62,8 @@ it('dims warning-only packages and marks no license text while retaining the det
   input.packages[0] = { ...input.packages[0], licenseWarning: 'No license text is available for this package.' }
   const html = renderToStaticMarkup(<LicensesClient distro="fedora" data={input} />)
   expect(html).toContain('data-warning')
-  expect(html.match(/No license text\./g)).toHaveLength(1)
-  expect(html).toContain('pkg0')
-  expect(html).toContain(' 1</label>')
+  expect(html).toMatch(/<button[^>]*>.*pkg0.*No license text\..* 1<\/button>/)
+  expect(html).toContain('<noscript>pkg0 1 No license text.</noscript>')
   expect(html).not.toContain('disabled=""')
 })
 
