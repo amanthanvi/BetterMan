@@ -19,7 +19,7 @@ and layout evidence.
 
 ## Integrated performance gate
 
-The baseline and the combined code at `55e07f53` passed all 153 measurements
+The baseline and the combined code at `da483257` passed all 153 measurements
 with the same fixture digest and toolchain. Neither run reported a budget
 failure or warning. Both reported the same version drift from the benchmark
 pins, Next 16.4.5 vs 16.4.3 and Convex 1.49.0 vs 1.48.0.
@@ -28,9 +28,10 @@ The standard manual's HTML shrank from 55,500 to 53,420 bytes. Sharing
 storage helpers brought the reader back down from an intermediate 19,169
 gzip bytes to 18,940, compared with 18,951 originally. Across all nine
 languages the savings were 11–40 bytes. Home, search and section added
-149, 126 and 208 gzip bytes respectively. Largest contentful paint measured
-120 → 112 ms for the manual and 76 → 92 ms for home in this run. In all,
-25 metrics fell, four rose and 124 were unchanged. Translated pages and English
+149, 126 and 208 gzip bytes respectively. Largest contentful paint was
+120 ms for the manual on both builds and went from 76 to 92 ms for home.
+An earlier run measured 112 ms on the revised manual. In the final run,
+24 metrics fell, four rose and 125 were unchanged. Translated pages and English
 fallbacks each dropped from four backend calls to three. Document counts
 fell from 17 to 15 and 29 to 25 respectively. The targeted trials exercise
 different fixtures, including larger and colder cases.
@@ -227,6 +228,13 @@ Across the primary requests, final document counts, status, redirects,
 cache headers, descriptions and robots metadata matched the original.
 Main HTML matched the revised reader in every case.
 
+When Convex hid error messages, an absent Arch release gave a 500 on
+package-specific requests. Passing the missing-release code as typed data
+restored the Debian alternate manual for HTML, plain text and the share
+card. The v1 API returned 404. An unknown package returned 404 on all four
+surfaces. The generated-layer candidates and inputs endpoints also kept
+their original 404 responses with redaction on and off.
+
 ### Explaining a command
 
 The same fixture included compact availability summaries for the manuals.
@@ -311,7 +319,8 @@ The original warm Debian list took 68 ms once and 358–364 ms in the other
 eight trials. The revised list took 49–53 ms. Treat list visibility as a
 browser estimate. A rectangle can precede the browser's recorded paint
 by a frame. On cold Arch the original shell painted at 32 ms and the
-populated page at 132 ms.
+populated page at 132 ms. The cold load event came later, from 111 to
+145 ms on Arch and from 142 to 193 ms on Fedora.
 
 ### Rendering and interaction
 
@@ -320,9 +329,15 @@ populated page at 132 ms.
   script-free label per row keeps names, versions and warnings available
   without showing inactive controls. The manifest still opens. Typing
   before hydration and reading without scripts worked on all five lists.
+  In a separate test, escaped versions in the script-free label caused
+  React to replace the filter in 12 of 15 delayed-start trials. Accepting
+  the browser's raw text only inside `noscript` preserved early input in
+  all 15 trials across Chromium, Firefox and WebKit.
   On a real local Arch fixture, disabled items stayed disabled and a
   warning-only notice remained selectable. Axe found no violations in the
-  tested light and dark views. Print retained the package names.
+  tested light and dark views. Long names and versions wrapped within
+  a 720 px print layout in Chromium and Firefox. Text extracted from
+  Chromium PDFs matched the full labels with scripts enabled and disabled.
   The script-free labels add 7.5 kB of encoded Arch HTML and 5.0 kB on
   Alpine even though the decoded Arch HTML fell from 1.76 to 0.90 MB.
 - Browser layout can skip groups of 100 rows. Earlier trials found that
