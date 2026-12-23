@@ -57,7 +57,7 @@ test.describe('browse without JavaScript', () => {
     await expect(packages.getByRole('list')).toHaveCount(1)
     await expect(packages.getByRole('listitem')).toHaveCount(2)
     await expect(packages.getByRole('listitem').filter({ hasText: 'tar' })).toContainText('1.35+dfsg-3')
-    await expect(packages.getByRole('listitem').filter({ hasText: 'gzip' })).toBeVisible()
+    await expect(packages.getByRole('listitem').filter({ hasText: 'gzip' })).toContainText('gzip 1.13&test', { useInnerText: true })
     await expect(packages.getByRole('textbox')).toHaveCount(0)
     await expect(packages.getByRole('button')).toHaveCount(0)
     await expect(page.getByText('Select a package to view its license text.')).toBeHidden()

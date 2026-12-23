@@ -159,7 +159,8 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
                           </span>
                           {` ${p.version}`}
                         </button>
-                        <noscript>{`${p.name} ${p.version}${warning ? ` ${warning}` : ''}`}</noscript>
+                        {/* With scripting enabled, noscript contains raw HTML entities during hydration. */}
+                        <noscript suppressHydrationWarning>{`${p.name} ${p.version}${warning ? ` ${warning}` : ''}`}</noscript>
                       </li>
                     )
                   })}

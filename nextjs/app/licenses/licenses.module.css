@@ -36,7 +36,10 @@
 
 /* The print reset hides controls. Keep the package text in the document. */
 @media print and (scripting: enabled) {
-  .packages button, .packages button > span { display: contents !important; }
+  .packages button, .packages button > span {
+    display: contents !important;
+    white-space: normal;
+  }
 }
 
 /* Keep the first group and both end groups at their real height. The last
