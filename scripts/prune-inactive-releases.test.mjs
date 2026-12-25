@@ -293,8 +293,28 @@ test('sweeps orphan blobs across every page and honours dry run', async () => {
   const run = async (name, args) => { calls.push([name, args]); return pages.shift() }
   const totals = await cleanupOrphanBlobs(run, { dryRun: true, ...quiet, retry: noPause })
   assert.deepEqual(totals, { scanned: 57, orphans: 3, blobDeletes: 0, chunkDeletes: 0, storageDeletes: 0, oversizedSkipped: 1, pages: 2 })
-  assert.ok(calls.every(([name, args]) => name === 'maintenance:cleanupOrphanContentBlobsBatch' && args.dryRun === true && args.limit === 250))
+  assert.ok(calls.every(([name, args]) => name === 'maintenance:cleanupOrphanContentBlobsBatch' && args.dryRun === true))
+  // The first page ended early at 50 rows, so the second asks for twice that.
+  assert.deepEqual(calls.map(([, args]) => args.limit), [250, 100])
   await assert.rejects(cleanupOrphanBlobs(async () => ({ isDone: false, scanned: 1 }), { dryRun: true, ...quiet, retry: noPause }), /continuation cursor/)
+})
+
+test('a sweep asks for about twice what fitted after a page ends early, and grows back on full pages', async () => {
+  // Three large rows fill a page; from row 60 on, rows are small and every page is full.
+  const total = 60 + 20_000
+  const limits = []
+  let at = 0
+  const run = async (_name, { limit }) => {
+    limits.push(limit)
+    const scanned = Math.min(at < 60 ? 3 : limit, total - at)
+    at += scanned
+    return { isDone: at === total, continueCursor: String(at), scanned, orphans: 0, deleted: 0, unknownSkipped: 0 }
+  }
+  const totals = await cleanupOrphanDerivedCaches(run, { table: 'derivedSignatureCache', dryRun: true, ...quiet, retry: noPause })
+  assert.equal(totals.scanned, total)
+  assert.deepEqual(limits.slice(0, 3), [500, 6, 6])
+  assert.ok(limits.slice(1, 20).every(limit => limit <= 12), `asked for ${Math.max(...limits.slice(1, 20))} rows where 3 fit`)
+  assert.equal(Math.max(...limits.slice(20)), 500)
 })
 
 test('bounded concurrency preserves order and stops handing out work after a failure', async () => {

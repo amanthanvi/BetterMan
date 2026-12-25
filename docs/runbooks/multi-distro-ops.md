@@ -267,7 +267,8 @@ for scan-only work, subject to latency, retries and orphan density. These are
 measurement-based planning ranges, not verified runtimes for this client.
 
 A content-blob, signature-cache or symbol page also ends at the row that brings
-it to 2 MiB, so pages of large signatures hold only a few rows.
+it to 2 MiB, so pages of large signatures hold only a few rows. The run then asks
+for about twice what fitted, and grows back on full pages.
 `derivedLegacySignatures` keeps its maximum of 8 rows per call. The other derived
 tables had that maximum too until December 2026: on 2026-12-06 the run hit the
 5-hour job limit after 3h06m in `derivedSignatureCache`, with that table

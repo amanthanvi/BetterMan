@@ -208,6 +208,11 @@ export function adaptiveLimit(bounds, { growAfter = GROW_AFTER, maxGrowAfter = G
         probing = true
       }
     },
+    // A page the server ended early: ask for about twice what fitted, so it does not load rows it will not use.
+    sized(scanned) {
+      const fit = Math.max(bounds.min, scanned * 2)
+      if (fit < start) { start = fit; cleanStreak = 0 }
+    },
     get current() {
       return start
     },
@@ -286,6 +291,7 @@ async function sweepTable(run, { table, functionName, bounds, totals, counters, 
       if (!result.isDone && (typeof result.continueCursor !== 'string' || !result.continueCursor || result.continueCursor === cursor)) {
         throw new Error(`${table} sweep did not advance: missing or stalled continuation cursor`)
       }
+      if (!result.isDone) limit.sized(result.scanned)
       pages++
       if ('pages' in totals) totals.pages++
       for (const key of counters) totals[key] += result[key] ?? 0
