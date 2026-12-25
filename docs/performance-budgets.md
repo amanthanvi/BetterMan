@@ -85,6 +85,8 @@ delayed-font controls and five correctly failing client-only controls.
   the long man page. Chromium uses 1280×800, device scale 1, light theme,
   reduced motion, 4× CPU slowdown and no network throttle. Observers start
   before navigation; after fonts/network idle, observe another five seconds.
+  Pages load one at a time. The next one loads while earlier, already idle pages
+  finish those five seconds, which cuts about 40 seconds of waiting per run.
   CLS uses the largest session window (one-second gap, five-second maximum),
   excluding recent input. Budgets compare medians of five, including the
   median per-navigation **LCP minus FCP**, which must be **≤100 ms**.

@@ -106,7 +106,10 @@ async function ready(url) {
   throw new Error('Next did not become ready in 10 seconds')
 }
 
-async function sample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, clientLcp = false } = {}) {
+// Loads a page and returns a function that finishes the sample. A lab sample then watches the
+// idle page for five seconds, so a late paint or shift still counts. The caller can load the
+// next page during that time; each page has its own context, CPU throttle and observers.
+async function openSample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, clientLcp = false } = {}) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1,
     colorScheme: 'light', reducedMotion: 'reduce', serviceWorkers: 'block',
@@ -148,7 +151,7 @@ async function sample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, c
       document.querySelector('article').prepend(paragraph)
     }, 1200), { once: true })
   })
-  try {
+  const load = async () => {
     // App Router pages fetch dataset info for their footer; plain-HTML man pages render it from the proxy's release.
     const infoReady = name.startsWith('man') ? null : page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/info', { timeout: 30_000 })
     const response = await page.goto(url, { waitUntil: 'networkidle', timeout: 30_000 })
@@ -159,6 +162,9 @@ async function sample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, c
     if (name === 'search') assert.equal(await page.getByRole('link', { name: /^tar\d+\(1\)$/ }).count(), 20, 'Expected a full search result page')
     if (name === 'section') assert.equal(await page.locator('main a[href^="/man/"]').count(), 32, 'Expected all section fixture pages')
     await page.evaluate(() => document.fonts.ready)
+    return response
+  }
+  const finish = async response => {
     if (!cost) await page.waitForTimeout(5000)
     await page.waitForLoadState('networkidle')
     const vitals = await page.evaluate(() => ({
@@ -173,9 +179,24 @@ async function sample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, c
     return { ...vitals, cpuRate, fontDelayMs, scripts: [...scripts].sort(), apiRequests,
       ...(cost ? { html: (await response.body()).toString('utf8'), costs: { ...metrics } } : {}),
     }
-  } finally {
-    await context.close()
   }
+  try {
+    const watched = finish(await load()).finally(() => context.close())
+    watched.catch(() => {}) // The caller awaits it; a later page failing first must not crash the process.
+    return () => watched
+  } catch (error) {
+    await context.close()
+    throw error
+  }
+}
+
+const sample = async (...args) => (await openSample(...args))()
+
+// Pages load one at a time; only the idle five seconds of each overlap.
+async function labSamples(url, name, count) {
+  const finishers = []
+  for (let i = 0; i < count; i++) finishers.push(await openSample(url, name))
+  return Promise.all(finishers.map(finish => finish()))
 }
 
 try {
@@ -305,8 +326,7 @@ try {
       actual['man.derivedBytes'] = manDerivedBytes
     }
     for (const [metric, value] of Object.entries(costs)) actual[`${name}.${metric}`] = value
-    const samples = []
-    for (let i = 0; i < (name === 'home' || name === 'man' ? 5 : 0); i++) samples.push(await sample(`${baseUrl}${path}`, name))
+    const samples = await labSamples(`${baseUrl}${path}`, name, name === 'home' || name === 'man' ? 5 : 0)
     const chunks = [...new Set([pageView, ...samples].flatMap(s => s.scripts))].sort()
     let jsBytes = 0, jsGzipBytes = 0
     for (const chunk of chunks) {
