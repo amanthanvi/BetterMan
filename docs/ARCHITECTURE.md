@@ -112,4 +112,4 @@ Man pages also carry a generated layer: a summary, sourced examples and task phr
 
 CI runs on every push and pull request (`.github/workflows/ci.yml`). A successful CI run on `main` triggers `.github/workflows/deploy.yml`, which deploys the Convex functions for that exact SHA, builds and stages the Next.js app, verifies it, and promotes it. `docs/runbooks/vercel-ops.md` covers rollback.
 
-The dataset is refreshed monthly by `.github/workflows/update-docs.yml`. `docs/runbooks/multi-distro-ops.md` covers manual dispatch and promotion.
+The dataset is refreshed monthly by `.github/workflows/update-docs.yml`. `.github/workflows/alpine-archives.yml` keeps a copy of the pinned Alpine packages for it, because Alpine deletes superseded builds. `docs/runbooks/multi-distro-ops.md` covers manual dispatch and promotion.

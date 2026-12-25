@@ -28,13 +28,13 @@ Anonymous command-line requests may receive Vercel's intentional bot challenge. 
 
 Workflow: `.github/workflows/update-docs.yml` (`update-dataset`)
 
-- Trigger manually:
-  - Ingest to staging: `gh workflow run update-dataset`
-  - Arch-only (skip BSD): `gh workflow run update-dataset -f linux_distro=arch -f bsd=false`
+- Trigger manually. **Pass `<distro>_full=true` for every Linux distro you ingest.** Production serves full archives, and a manual run ignores the `BETTERMAN_<DISTRO>_FULL` repository variables that scheduled runs use. Without the input it imports only the small curated package set. Promoting that set, in the same run or in a later promote-only run, replaces the distro's full archive in production, and nothing stops it. A scheduled run does the same for any distro whose `BETTERMAN_<DISTRO>_FULL` variable is not exactly `1`, so never turn one off to pause a distro.
+  - Ingest to staging: `gh workflow run update-dataset -f debian_full=true -f ubuntu_full=true -f fedora_full=true -f arch_full=true -f alpine_full=true`
+  - Arch-only (skip BSD): `gh workflow run update-dataset -f linux_distro=arch -f arch_full=true -f bsd=false`
   - FreeBSD sample only: `gh workflow run update-dataset -f linux=false -f bsd=true -f bsd_distro=freebsd -f sample=true -f promote=false`
-  - Ingest + promote: `gh workflow run update-dataset -f promote=true`
-  - Promote-only: `gh workflow run update-dataset -f ingest=false -f promote=true`
-  - Promote an inspected Debian release: `gh workflow run update-dataset -f ingest=false -f promote=true -f 'expected_release_ids={"debian":"<inspected-release-id>"}'` (replace the placeholder; full-Debian also requires `-f debian_full_promote=true`)
+  - Ingest + promote: `gh workflow run update-dataset -f debian_full=true -f ubuntu_full=true -f fedora_full=true -f arch_full=true -f alpine_full=true -f debian_full_promote=true -f ubuntu_full_promote=true -f fedora_full_promote=true -f arch_full_promote=true -f alpine_full_promote=true -f promote=true`. A full release whose `<distro>_full_promote` input and `BETTERMAN_<DISTRO>_FULL_PROMOTE` variable are both off stops at staging.
+  - Promote-only: `gh workflow run update-dataset -f ingest=false -f promote=true -f debian_full_promote=true -f ubuntu_full_promote=true -f fedora_full_promote=true -f arch_full_promote=true -f alpine_full_promote=true`. Without `<distro>_full_promote=true` or its repository variable, a full archive stays in staging and the run still succeeds.
+  - Promote an inspected Debian release: `gh workflow run update-dataset -f ingest=false -f promote=true -f debian_full_promote=true -f 'expected_release_ids={"debian":"<inspected-release-id>"}'` (replace the placeholder). This also promotes the other six distros' staging releases, so [check their page counts](convex-production-cutover.md#verify-staging-import) first.
 - Watch:
   - `gh run list --workflow update-docs.yml --limit 5`
   - `gh run watch <RUN_ID>`
@@ -45,18 +45,29 @@ Workflow: `.github/workflows/update-docs.yml` (`update-dataset`)
 - The workflow ingests into Convex staging (`BETTERMAN_CONVEX_HTTP_URL`, `BETTERMAN_CONVEX_INGEST_SECRET`). Scheduled runs also promote; manual ingest dispatches promote only with `promote=true`.
 - Before promotion, the workflow records each affected distro's current prod `datasetReleaseId` through the public Convex query `queries:getInfo` in its result artifact and summary as the rollback target. For manual promotion, run the same query directly with the distro and save the ID. The web endpoint `/api/v1/info?distro=…` can still return a cached release. See [Bad ingestion release published](bad-ingestion-release.md) for manual rollback. An `uninitialized` pointer has no previous release to restore.
 - Verification dependencies install before ingestion, and the longer BSD legs are scheduled first. Promotion, source verification and the public prod-ID read retry network errors and HTTP 5xx up to three times, with 60-second request timeouts and two- then four-second backoff. The contract read uses the same bounded retries/backoff and its client's 30-second timeout. Contract mismatches and client rejections (including auth, unsealed/unverified releases and CAS conflicts) do not retry.
-- Each selected distro runs in its own matrix job (`fail-fast: false`, at most two concurrent jobs). Linux still uses Docker, FreeBSD its VM, and macOS its host runner. The workflow-level `update-dataset` concurrency group continues to serialize refreshes and pruning. A failed, timed-out, or cancelled distro does not block healthy siblings from building, uploading, activating to staging, or promoting. The run still fails overall.
+- Each selected distro runs in its own matrix job (`fail-fast: false`, at most two concurrent jobs). Full Linux archives and macOS run on the host runner, curated Linux imports in Docker, and FreeBSD in its VM. The workflow-level `update-dataset` concurrency group continues to serialize refreshes and pruning. A failed, timed-out, or cancelled distro does not block healthy siblings from building, uploading, activating to staging, or promoting. The run still fails overall.
 - Release creation declares page count, section totals, alias count (including zero), and license count. License declarations identify packages whose text must be uploaded; packages without available license text do not create a text requirement. Activation verifies the declarations before sealing and waits for related-metadata hydration before changing its staging pointer. HTTP 409 with `pending: true` is not publication; the client polls until `pending: false`, with a 45-minute default/maximum further capped by the matrix job’s remaining budget. Resume the same release with `pnpm ingest:activate --release-id <id> --stage staging`; this does not re-parse or upload. Failed or canceled hydration jobs resume their persisted cursor. Sealed releases cannot accept new rows: use a new release ID for further data. Promotion rejects missing, unverified, unsealed, incomplete, or pruning source releases atomically.
 - Ingest+promote dispatches and scheduled runs promote each successful distro independently. Eligibility requires exit zero and the CLI completion record with `published: true` and a release ID: activation has finished manifest verification, sealing and metadata hydration. A distro whose ingest fails is never replaced by its old staging pointer in the candidate set; its prod pointer keeps the last good release (or stays uninitialized). The server still atomically rejects unsafe source pointers for each promotion. A later production smoke-check failure is reported after promotion and does not automatically roll back a sealed, verified release.
 - Sample dispatches use `--sample --no-activate` and cannot promote. They validate the real acquisition/parser/upload path without moving staging or production active pointers.
 - Explicit promote-only dispatches intentionally ignore distro selectors and independently attempt all active staging pointers without ingestion. Each job reads `/ingest/promotion-source` with the ingest secret to verify sealing, manifest and metadata completion and capture its staging ID, then passes that ID as its CAS expectation. Inspect all staging pointers before dispatching. An invalid distro pointer fails that job while other valid pointers can promote. Samples never promote, including when `ingest=false` is also selected.
 - Use `expected_release_ids` to promote a release you inspected: it is an optional JSON object of distro to release ID, bound to the dispatch before the run waits in the concurrency queue. Each listed distro fails before promotion if its verified source differs, even when `debian_full_promote` is true; the saved ID is sent as the CAS value on a match. A partial map pins only listed distros; unlisted distros retain the job-time capture above. To pin the whole dispatch, supply all seven IDs. The plan rejects unknown/duplicate/unselected distro keys, non-string IDs, invalid JSON and inputs over 4096 UTF-8 bytes. IDs must be 1–256 ASCII characters, start with a letter/digit, and contain only letters, digits, `.`, `_`, `:`, `+`, `-`; this accepts the timestamp+distro+SHA+mandoc IDs emitted by ingestion. The value enters Python through an environment variable and is never interpolated into shell. Combined dispatch pins must also match that run's completed ingest ID.
 - The final **Dataset summary** job always runs after selected distro jobs, writes a table of distro, stage reached, result, and sanitized error excerpt, and fails if any job failed. Missing or damaged results (setup failure, timeout, cancellation or artifact loss) fail closed without hiding sibling rows. Selection runs independently of configuration preflight, so a preflight failure produces blocked rows for all requested distros; failed selection can be reconstructed from dispatch inputs for reporting. Per-distro result artifacts are retained for 14 days; full package/build logs stay in the corresponding job. A whole-run cancellation can prevent artifact upload or summary execution; the cancelled run is never a successful refresh.
-- Recover an ingest-stage failure by fixing the failed distro and dispatching only it (for example `-f linux_distro=debian -f bsd=false -f promote=true`). Successful siblings need no rollback or re-ingestion.
-- Recover a promote-stage failure after successful staging activation with a new promote-only dispatch: `gh workflow run update-dataset -f ingest=false -f promote=true`. Do not re-run the failed matrix leg: it re-ingests for 20–50 minutes and creates another release that may displace the previous month's rollback candidate when pruning with `keep_per_distro=1`. A failed promotion may already have changed prod if its response was lost; check public `getInfo` before retrying. Rollback remains manual via the [rollback runbook](bad-ingestion-release.md), including after a failed production smoke check.
+- Recover an ingest-stage failure by fixing the failed distro and dispatching only it. A Linux distro needs both of its full-archive inputs, for example `gh workflow run update-dataset -f linux_distro=debian -f debian_full=true -f debian_full_promote=true -f bsd=false -f promote=true`. For FreeBSD: `gh workflow run update-dataset -f linux=false -f bsd_distro=freebsd -f promote=true` (for macOS, `bsd_distro=macos`). Successful siblings need no rollback or re-ingestion.
+- Recover a promote-stage failure after successful staging activation with a new promote-only dispatch, authorizing the failed distro if it is a full archive: `gh workflow run update-dataset -f ingest=false -f promote=true -f debian_full_promote=true`. This also promotes the other six distros' staging releases, so [check their page counts](convex-production-cutover.md#verify-staging-import) first. Do not re-run the failed matrix leg: it re-ingests for 20–50 minutes and creates another release that may displace the previous month's rollback candidate when pruning with `keep_per_distro=1`. A failed promotion may already have changed prod if its response was lost; check public `getInfo` before retrying. Rollback remains manual via the [rollback runbook](bad-ingestion-release.md), including after a failed production smoke check.
 - Manual HTTP operations do not participate in the workflow concurrency group. Every workflow promotion sends `expectedDatasetReleaseId: {"<distro>": "<verified-release-id>"}`: cron and combined dispatches use the completed ingest ID; promotion-only jobs use their authenticated verified staging read. If staging changes before the transaction commits, HTTP `409 STAGING_RELEASE_CONFLICT` aborts the entire request, including earlier distro writes. The workflow does not retry conflicts or substitute the new staging ID. Investigate the competing activation, verify the intended release, then start a new promotion-only run. Multi-distro manual requests are atomic on conflict; separate matrix jobs still succeed or fail independently.
 - Transient POST retries retain exactly the same expected ID. If prod already points to that ID, the transaction acknowledges success without rewriting pointers or predecessor history, even if staging has advanced. It calls the derived scheduler without force: the fingerprint deduplicates healthy completed work while failed work can resume. It still checks the expected release's persisted full-Debian identity and readiness. A new operator-pinned dispatch checks staging again and fails if it no longer matches; it does not bypass that check because an earlier dispatch might have committed. A returned ID mismatch remains a failure as a defense against unexpected servers.
 - Local no-write coverage is part of `pnpm ops:test`: the dataset workflow harness stubs acquisition/activation output and HTTP promotion. It does not load secrets, run Docker/VM ingestion, or call Convex.
+
+### Alpine packages missing upstream
+
+The Alpine import reads the copy kept by the `alpine-archives` workflow and needs a
+mirror only for packages that copy lacks. If that workflow or the Alpine import
+reports an unavailable package:
+
+1. Run `gh workflow run alpine-archives.yml`. It rebuilds the copy and rehearses the
+   import without publishing anything.
+2. If it names packages that no mirror has, refresh the pins as described in
+   [Pin refresh](../roadmap/b2-alpine-evidence.md#pin-refresh).
 
 ## Prune superseded releases (GitHub Actions)
 
@@ -117,7 +128,7 @@ Legacy releases may have page and section totals but no declared alias count. An
 - The prod `/api/v1/info?distro=…` response shows `datasetReleaseId: "uninitialized"` when no active dataset release exists for that distro.
 - Fix path:
   1. Resolve ingestion failures (staging ingestion must successfully create and activate a release for that distro).
-  2. Re-run `update-dataset`.
+  2. Import and promote only that distro, for example `gh workflow run update-dataset -f linux_distro=ubuntu -f ubuntu_full=true -f ubuntu_full_promote=true -f bsd=false -f promote=true`.
   3. Re-check `/api/v1/info?distro=…` + `sitemap-<distro>.xml`.
 
 #### Ubuntu: “no man pages ingested”
@@ -168,8 +179,8 @@ any read or write, so an old in-flight workflow stops at its next request
 instead of writing or moving pointers. The generated layer keeps its own
 contract. There is no unconditional fallback. Vercel can lag the Convex deploy
 because this exchange goes directly to Convex. Do not deploy during a live
-dataset run; let it finish, deploy Convex, then use a fresh matching dispatch
-(an interrupted upload re-ingests under a new release ID).
+dataset run; let it finish, deploy Convex, then use a fresh matching dispatch,
+with `<distro>_full=true` for each Linux distro (an interrupted upload re-ingests under a new release ID).
 Once the workflow and deployment
 have settled, use the matching client. If upload was incomplete, re-ingest under
 a new release ID; if upload and sealing completed, resume activation of that ID
@@ -426,7 +437,8 @@ authorize promotion.
 
 Merge B4 **after the November 1, 2026 05:00 UTC monthly run** completes; that run
 promotes today's unscored curated releases as usual. After deployment, the lead
-runs all seven distros with `ingest=true`, `promote=false` and no sample, inspects
+runs all seven distros with `ingest=true`, `promote=false` and no sample (a repeat
+also needs `<distro>_full=true` for each Linux distro), inspects
 each staging release's declared `indexablePageCount`, then promotes with
 `ingest=false`, `promote=true` and #443's `expected_release_ids` JSON map pinning
 **all seven inspected IDs**. Retain separate full-Debian opt-ins/owner review.
