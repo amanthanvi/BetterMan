@@ -110,6 +110,7 @@ function render() {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-bm-action="compose"]')) {
     const flag = button.dataset.bmFlag ?? ''
     const on = picks.has(flag)
+    if (button.getAttribute('aria-pressed') === String(on)) continue
     button.setAttribute('aria-pressed', String(on))
     button.setAttribute('aria-label', t(on ? 'Remove {flag} from the command' : 'Add {flag} to the command', { flag }))
     button.textContent = t(on ? 'remove' : 'add')

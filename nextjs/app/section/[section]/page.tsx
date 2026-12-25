@@ -240,7 +240,7 @@ export default async function SectionPage({
             <ul className="font-serif text-[0.96875rem] leading-[1.45] [&>li]:break-inside-avoid [&>li]:py-[0.18rem] [&>li]:pl-[1.25em] [&>li]:-indent-[1.25em]">
               {group.items.map((r) => (
                 <li key={`${r.name}:${r.section}`}>
-                  <Link
+                  <a
                     href={withDistro(`/man/${encodeURIComponent(r.name)}/${encodeURIComponent(r.section)}`, urlDistro, urlLang)}
                     className="group no-underline"
                   >
@@ -248,8 +248,7 @@ export default async function SectionPage({
                       <b className="font-semibold">{r.name}</b>({r.section})
                     </span>{' '}
                     <span className="text-ink-2">{r.description}</span>
-                    <LinkPendingHint />
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>

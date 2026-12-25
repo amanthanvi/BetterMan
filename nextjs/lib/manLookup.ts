@@ -80,12 +80,10 @@ export async function lookupManPage(opts: {
 }): Promise<ManPageLookup> {
   const { translation } = opts
   if (!translation || opts.pkg) return await lookupEnglishPage(opts)
-  const english = opts.release ?? null
+  const english = translation.known ? opts.release ?? null : null
   const { name, section } = opts
   const lang = translation.lang
-  // One read answers both cases. Without a known key, or on an error, English
-  // renders privately and claims nothing about the language.
-  const result = english && translation.known
+  const result = english
     ? await fetchTranslatedMan({ distro: opts.distro, name, section, lang, english, translated: translation.datasetReleaseId }).catch(() => null)
     : null
   if (!result) {
@@ -96,16 +94,20 @@ export async function lookupManPage(opts: {
   const served = keyed ? english : null
   if (result.kind === 'not_found') return { kind: 'miss', servedRelease: served }
   if (result.kind === 'alias') return { ...result, distro: opts.distro, lang, servedRelease: served }
-  const pageRelease = servedRelease(result)
-  const related = await fetchRelated({ distro: opts.distro, name, section, lang, ...(pageRelease ? { release: pageRelease } : {}) })
-    .catch((): RelatedResponse => ({ items: [] }))
   const answer = result.translation
+  // Older backends and case-specific providers return the page alone. Ask
+  // for links in its actual language, then check that release before sharing.
+  const pageRelease = servedRelease(result)
+  const related = result.related !== undefined
+    ? { items: result.related, datasetReleaseId: pageRelease }
+    : await fetchRelated({ distro: opts.distro, name, section, ...(answer.state === 'translated' ? { lang } : {}), ...(pageRelease ? { release: pageRelease } : {}) })
+      .catch((): RelatedResponse => ({ items: [] }))
   return {
     kind: 'page', distro: opts.distro, data: result.data, related: related.items,
     translation: answer.state === 'translated'
       ? { lang, state: 'translated', englishHasRoute: answer.englishHasRoute === true, englishIndexable: answer.englishIndexable === true, languages: answer.languages ?? [lang] }
       : { lang, state: 'missing', noRelease: answer.translatedReleaseId === null },
-    servedRelease: keyed && servedRelease(related) === pageRelease ? served : null,
+    servedRelease: servedRelease(related) === pageRelease ? served : null,
   }
 }
 

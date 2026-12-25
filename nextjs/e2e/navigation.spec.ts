@@ -16,19 +16,20 @@ async function delayNavigations(page: Page, ms: number) {
     if (request.headers()['rsc'] === '1' && !isPrefetch(request)) {
       await new Promise((resolve) => setTimeout(resolve, ms))
     }
-    // Fall back so earlier handlers (such as a test's prefetch abort) still apply.
     await route.fallback()
   })
 }
 
-async function interceptRSC(page: Page, pathname: string) {
+async function holdNavigation(page: Page, pathname: string) {
   let release!: () => void
   let onRequest!: () => void
   const held = new Promise<void>((resolve) => { release = resolve })
   const requested = new Promise<void>((resolve) => { onRequest = resolve })
-  await page.route('**/*', async (route) => {
+  // The service worker can issue the network request for a manual document.
+  await page.context().route('**/*', async (route) => {
     const request = route.request()
-    if (request.headers()['rsc'] === '1' && !isPrefetch(request) && new URL(request.url()).pathname === pathname) {
+    const navigation = pathname.startsWith('/man/') || (request.headers()['rsc'] === '1' && !isPrefetch(request))
+    if (navigation && new URL(request.url()).pathname === pathname) {
       onRequest()
       await held
     }
@@ -40,7 +41,7 @@ async function interceptRSC(page: Page, pathname: string) {
 test('navigation: finishing a live search leaves an open palette focused', async ({ page }) => {
   await page.goto('/search')
   await waitForInteractiveShell(page)
-  const navigation = await interceptRSC(page, '/search')
+  const navigation = await holdNavigation(page, '/search')
   const palette = page.getByRole('combobox', { name: 'Command palette input' })
   try {
     await page.getByRole('searchbox').fill('tar')
@@ -58,7 +59,7 @@ for (const submit of ['live search', 'Enter']) {
   test(`navigation: typing while a section loads keeps the selected section with ${submit}`, async ({ page }) => {
     await page.goto('/search?q=tar')
     await waitForInteractiveShell(page)
-    const navigation = await interceptRSC(page, '/search')
+    const navigation = await holdNavigation(page, '/search')
     const nextQuery = page.waitForRequest((request) => {
       if (submit === 'Enter' && !request.isNavigationRequest()) return false
       const url = new URL(request.url())
@@ -87,19 +88,26 @@ test('navigation: palette page navigation shows feedback after closing until the
   const option = page.getByRole('option', { name: /tar\(1\)/i })
   await expect(option).toBeVisible()
 
-  const navigation = await interceptRSC(page, '/man/tar/1')
+  const requests = manualRequests(page)
+  const navigation = await holdNavigation(page, '/man/tar/1')
   const pending = page.getByRole('status', { name: 'Navigation', exact: true })
   try {
-    await option.click()
-    await navigation.requested
-    await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0)
-    await expect(pending).toHaveText('Loading…')
-    await expect(pending).toBeVisible()
-    await expect(page).toHaveURL(/\/$/)
+    // Start observing before the click. Locators issued during a document
+    // navigation wait for the new document, which this test is holding back.
+    await Promise.all([
+      page.waitForFunction(() => {
+        const status = document.querySelector('[role="status"][aria-label="Navigation"]')
+        return location.pathname === '/' && !document.querySelector('[role="dialog"]') &&
+          status?.textContent === 'Loading…' && !status.classList.contains('sr-only')
+      }),
+      option.click({ noWaitAfter: true }),
+      navigation.requested,
+    ])
   } finally {
     navigation.release()
   }
   await expect(page).toHaveURL(/\/man\/tar\/1#opt-create$/)
+  expect(requests).toEqual(['document'])
   await expect(page.getByRole('heading', { name: /tar\(1\)/i })).toBeVisible()
   await expect(page.locator('mark[data-bm-opt]').filter({ hasText: '--create' }).first()).toBeVisible()
   await expect(pending).toBeEmpty()
@@ -120,7 +128,7 @@ test('navigation: palette search supersedes queued typing and clears feedback ev
   const option = page.getByRole('option', { name: /tar/ })
   await expect(option).toBeVisible()
 
-  const navigation = await interceptRSC(page, '/search')
+  const navigation = await holdNavigation(page, '/search')
   const pending = page.getByRole('status', { name: 'Navigation', exact: true })
   try {
     await option.click()
@@ -171,22 +179,74 @@ test('navigation: distro replacement shows feedback as the new page loads and ke
   await expect(pending).toBeEmpty()
 })
 
-test('navigation: a link into a man page dims while its payload is pending', async ({ page }) => {
-  // A completed prefetch can satisfy the navigation before the pending state appears.
-  await page.route('**/*', async (route) => {
-    if (new URL(route.request().url()).pathname === '/man/tar/1' && isPrefetch(route.request())) await route.abort()
-    else await route.continue()
+function manualRequests(page: Page) {
+  const types: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/man/')) types.push(request.resourceType())
   })
+  return types
+}
+
+for (const path of ['/section/1', '/search?q=tar']) {
+  test(`navigation: ${path} opens only the chosen manual and dims its link while loading`, async ({ page }) => {
+    const requests = manualRequests(page)
+    await page.goto(path)
+    await waitForInteractiveShell(page)
+    await page.waitForLoadState('networkidle')
+    expect(requests).toEqual([])
+    const link = page.getByRole('link', { name: /^tar\(1\)/ })
+    await expect(link).toHaveCSS('opacity', '1')
+
+    const navigation = await holdNavigation(page, '/man/tar/1')
+    try {
+      await Promise.all([
+        page.waitForFunction(() => {
+          const target = document.querySelector('a[href="/man/tar/1"]')
+          return target && getComputedStyle(target).opacity === '0.55'
+        }),
+        link.click({ noWaitAfter: true }),
+        navigation.requested,
+      ])
+    } finally {
+      navigation.release()
+    }
+    await expect(page).toHaveURL(/\/man\/tar\/1$/)
+    await expect(page.getByRole('heading', { name: /tar\(1\)/i })).toBeVisible()
+    expect(requests).toEqual(['document'])
+  })
+}
+
+test('navigation: retrying a pending manual keeps feedback until the page is restored', async ({ page }) => {
   await page.goto('/section/1')
   await waitForInteractiveShell(page)
-  const link = page.getByRole('link', { name: /^tar\(1\)/ })
-  await expect(link).toHaveCSS('opacity', '1')
-
-  await delayNavigations(page, 1500)
-  await link.click()
-  await expect(link).toHaveCSS('opacity', '0.55')
-  await expect(page).toHaveURL(/\/man\/tar\/1$/)
-  await expect(page.getByRole('heading', { name: /tar\(1\)/i })).toBeVisible()
+  const navigation = await holdNavigation(page, '/man/tar/1')
+  try {
+    const states = await page.evaluate(async () => {
+      const link = document.querySelector<HTMLAnchorElement>('a[href="/man/tar/1"]')!
+      const status = document.querySelector('[role="status"][aria-label="Navigation"]')!
+      const feedback = async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        return [link.hasAttribute('data-bm-link-pending'), status.textContent]
+      }
+      link.click()
+      const first = await feedback()
+      link.click()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }))
+      const second = await feedback()
+      window.stop()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      const cancelled = await feedback()
+      link.click()
+      const third = await feedback()
+      window.stop()
+      // Playwright disables Chromium's back/forward cache. Replay its restore event.
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      return [first, second, cancelled, third, await feedback()]
+    })
+    expect(states).toEqual([[true, 'Loading…'], [true, 'Loading…'], [false, ''], [true, 'Loading…'], [false, '']])
+  } finally {
+    navigation.release()
+  }
 })
 
 test('navigation: a link to the home page shows its prefetched skeleton while the payload is pending', async ({ page }) => {

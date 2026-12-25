@@ -87,12 +87,12 @@ proves the HTTP contract, not production exemptions or browser registration.
 
 ## Chromium fingerprint challenge (2026-11-06)
 
-Review by 2027-01-01. The custom rule `Cost guard: challenge Chromium JA4 cb7bf5808d99 (review 2027-01-01)` (id `rule_probe_ja4_QjDurB`) sits after the four #388 bypass rules, followed by the deny rule and the tripwire in the next two sections. Text and OpenSearch reads therefore never reach it. It **challenges** a request when both conditions hold:
+Review by 2027-01-01. The custom rule `Cost guard: challenge Chromium JA4 cb7bf5808d99 (review 2027-01-01)` (id `rule_probe_ja4_QjDurB`) sits after the four #388 bypass rules and the [Windows Chrome deny](#windows-chrome-deny-2026-12-22) added on 2026-12-22, followed by the d8a2 deny rule and the tripwire. Text and OpenSearch reads therefore never reach it. It **challenges** a request when both conditions hold:
 
 - JA4 digest equals `t13d1517h2_8daaf6152771_cb7bf5808d99`.
 - User-Agent does not contain `bot`.
 
-That digest is a common Chromium TLS handshake, not a scraper-only signature: FoxIO's JA4 README uses it as its Chrome example. Real Chromium browsers and headless Chromium both present it: on 2026-11-08 Chrome 157 presented it on its first TLS connection and `t13d1518h2_8daaf6152771_e2d80978ab2e` on resumed ones, so current Chrome meets this challenge on first contact and passes it automatically. Keep the action at challenge. Never deny, and never add a persistent action, because both would block real visitors on shared residential IPs.
+That digest is a common Chromium TLS handshake, not a scraper-only signature: FoxIO's JA4 README uses it as its Chrome example. Real Chromium browsers and headless Chromium both present it: on 2026-11-08 Chrome 157 presented it on its first TLS connection and `t13d1518h2_8daaf6152771_e2d80978ab2e` on resumed ones, so current Chrome meets this challenge on first contact and passes it automatically. Keep this rule's action at challenge. Never deny the whole digest, and never add a persistent action, because both would block real visitors on shared residential IPs. The Windows Chrome deny below covers only ten User-Agents on this digest.
 
 Why challenge it here:
 
@@ -137,6 +137,32 @@ Checks:
 - To roll back at any time, set the rule inactive or to log under **Firewall → Configure**, which edits the current configuration. Do not re-activate an earlier configuration version for this: it also undoes every later change, including the deny rule below.
 
 If the scraper changes fingerprint, group allowed traffic by **JA4 Digest** in the Firewall monitoring view (the last 24 hours). Alternatively, briefly re-include the project in Observability Plus and query `client_ja4_digest`. Vercel allows 5 enables per project per week; a sixth answers 429 until the week resets. Compare Web Analytics beacons per request rather than raw counts: the busiest fingerprint can be a mainstream browser.
+
+## Windows Chrome deny (2026-12-22)
+
+Review by 2027-01-01. The custom rule `Cost guard: deny Windows Chrome 145-154 on Chromium JA4 cb7bf5808d99 (review 2027-01-01)` (id `rule_cost_guard_deny_windows_chrome_145_154_on_chromium_ja_4_cb7bf580_Uh8CEg`) went live on 2026-12-23 at 02:24 UTC (config version 33), on the owner's decision. It sits directly before the challenge rule above. It **denies** a request when both conditions hold:
+
+- JA4 digest equals `t13d1517h2_8daaf6152771_cb7bf5808d99`.
+- User-Agent matches `^Mozilla/5\.0 \(Windows NT 10\.0; Win64; x64\) AppleWebKit/537\.36 \(KHTML, like Gecko\) Chrome/(14[5-9]|15[0-4])\.0\.0\.0 Safari/537\.36$`: exactly ten strings. Edge, macOS, Linux, ChromeOS, Android, Chrome 155 or later and anything with a suffix do not match. They still meet the challenge, unless the User-Agent contains `bot`, which the challenge rule exempts.
+
+Why deny here, in the 24 hours to 2026-12-23 02:05 UTC:
+
+- The scraper now solves the challenge: 49,905 `challenge-solved` against 123,146 `challenge` actions (40.5%), up from 12.3–31.6% on 12-12..17.
+- The digest sent 185,778 of the 219,963 allowed requests (84%). These ten User-Agents sent 185,587 of them (99.9%).
+- It sent 41,190 of about 41,600 allowed `/_vercel/insights/view` requests, beside 40,229 `/sw.js` and 38,221 `/favicon.svg` fetches: a fresh browser profile on nearly every page view.
+- betterman's billed Web Analytics Events rose from 8.1K on 12-17 to 18.0–35.6K a day on 12-18..21, and its daily cost from $0.53 to $1.03–1.58.
+
+Limits:
+
+- A real visitor on Windows with one of these outdated Chrome versions gets a 403 when the browser presents this digest. Their number is unknown. The whole digest sent about 500 requests a day before the scraper arrived on 11-03.
+- The four bypass rules run first, so plain-text and OpenSearch routes stay open.
+- The scraper can change its User-Agent or handshake. Then group allowed traffic by `clientUserAgent` and `clientJa4Digest` again.
+
+Checks:
+
+- Before it went live, the rule ran with a random request header in place of the digest. All ten User-Agents got 403 on `/section/1`. Chrome 115, 144, 155, 156 and 159, Edge 154, a full-version Chrome 154, a crawler suffix, and macOS and Linux Chrome 154 did not. `/robots.txt` cannot be used for this test, because a bypass rule covers it.
+- First 15.5 minutes live (02:25:30–02:41 UTC) against the 15.5 minutes before: allowed requests fell from 2,585 to 414 (−84%), and allowed `/_vercel/insights/view` requests from 484 to 0. The rule denied 1,744 requests, all with the ten User-Agents. This is a short sample, so read billed Web Analytics Events and Function Invocations from the 12-23 billing day on.
+- To roll back, set the rule inactive under **Firewall → Configure**. The challenge rule then applies to these requests again.
 
 ## Impossible User-Agent deny (2026-11-08)
 

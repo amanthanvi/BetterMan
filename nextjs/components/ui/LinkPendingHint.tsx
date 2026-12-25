@@ -2,9 +2,8 @@
 
 import { useLinkStatus } from 'next/link'
 
-// Marks its parent <Link> while the navigation is pending. Man and section
-// routes have no loading boundary (their status code is settled before anything
-// streams), so without this a click shows nothing until the payload lands.
+// Section routes have no loading boundary. Mark the parent Next link until
+// its payload lands. Manual links use the browser's document navigation.
 export function LinkPendingHint() {
   const { pending } = useLinkStatus()
   return <span hidden data-bm-link-pending={pending ? '' : undefined} />

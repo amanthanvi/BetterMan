@@ -32,7 +32,7 @@ export function markSegments(text: string, spec: MarkSpec): Segment[] {
 function textRuns(root: Element) {
   const runs: (Text | Element)[] = []
   function visit(parent: Element) {
-    for (const node of parent.childNodes) {
+    for (let node = parent.firstChild; node; node = node.nextSibling) {
       if (node instanceof Text) runs.push(node)
       else if (node instanceof Element && !node.matches('.bm-copy, [data-bm-table-tools], script, style')) {
         if (node.matches('.bm-code code')) runs.push(node)
