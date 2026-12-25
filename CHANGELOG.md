@@ -4,7 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
-- One visitor's rate-limit check no longer waits for everyone else's on the same server. Checks from one client still run in order and the limits are unchanged. A check that waits more than 5 seconds behind the same client's earlier checks, or gets no answer within 10 seconds, counts as limited. One stuck call used to hold every visitor for up to five minutes.
+- Dependencies: `http-cache-semantics` 4.3.0 through `pnpm.overrides`, for GHSA-f27v-pv5m-c5g6 (a `Vary` header listing `*` among other names could match a cached response). It is development only, reached through `make-fetch-happen` in the `sigstore` tooling that checks the Vercel CLI's provenance. Dependabot could not update it because it is transitive.
 - Manuals, including those requested by package, fall back to Debian when the requested distribution has no release, even when Convex hides error messages. The API and generated-layer ingestion endpoints keep their missing-release 404 responses. License pagination still retries when a release changes.
 - Full Alpine imports can recover the pinned 3.23 packages missing from the primary mirror. The new fallback serves the same verified archives.
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.
@@ -13,6 +13,7 @@ All notable changes to BetterMan are documented here.
 - Manuals render ordinary text with fewer elements. Long lists can paint sooner on fresh visits, Find does less work on its first match, and the composer updates only the affected buttons. The footer shows the dataset date before formatting the relative time.
 - Licenses shows package names, versions and warnings with or without JavaScript. Each interactive row has one accessible name, and warning-only notices stay readable and selectable. Long labels wrap in print. Long lists defer offscreen layout. The filter keeps text entered during startup, even when versions contain special characters. Unchanged manifests reuse their warning lists across package refreshes.
 - Explain reads flag availability alongside the definitions. If one summary is missing or invalid, the definitions and other summaries still appear.
+- One visitor's rate-limit check no longer waits for everyone else's on the same server. Checks from one client still run in order and the limits are unchanged. A check that waits more than 5 seconds behind the same client's earlier checks, or gets no answer within 10 seconds, counts as limited. One stuck call used to hold every visitor for up to five minutes.
 - Translated manuals read related links with the resolved page and skip them on redirects and misses. English fallbacks verify both releases before caching. Package listings share the first page with their metadata.
 - Search skips the description index when higher-ranked name matches fill the page and its lookahead. Flag indexing skips writes when all ranked candidates stay unchanged.
 - Ingestion scans cached archives once per eviction, reuses checked translations and moves less text between workers and SQLite. The option extractor stays unchanged so readers keep first-observed version marks. See the [performance audit](docs/performance-audit.md) for measurements and tradeoffs.
