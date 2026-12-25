@@ -118,8 +118,8 @@ test('ci.yml skips only on an explicit "false", even when the scope job fails', 
   const workflow = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')
   const job = (name) => workflow.split(new RegExp(`^  ${name}:$`, 'm'))[1].split(/^ {2}\w+:$/m)[0]
   for (const name of ['nextjs', 'performance_budgets', 'e2e']) {
-    assert.match(job(name), /^ {4}needs: scope\n {4}if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.web != 'false' \}\}$/m, name)
+    assert.match(job(name), /^ {4}needs: scope\n {4}if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.web != 'false' && /m, name)
   }
-  assert.match(job('ingestion'), /^ {4}needs: scope\n {4}if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.ingestion != 'false' \}\}$/m)
+  assert.match(job('ingestion'), /^ {4}needs: scope\n {4}if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.ingestion != 'false' && /m)
   for (const name of ['ci_contracts', 'dependency_review']) assert.doesNotMatch(job(name), /needs:/, name)
 })

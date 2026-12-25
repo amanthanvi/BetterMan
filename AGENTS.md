@@ -31,7 +31,7 @@ Judgment calls CI cannot catch:
 | PR whitespace, test-config mixed with application code, Proof head SHA, perf-budget acknowledgement | `docs/agents/pr-guards.md` workflows |
 | Every status check the `main` ruleset requires has a CI job in a workflow triggered by `pull_request` | `node scripts/check-required-checks.mjs`, run by `.github/workflows/required-checks.yml` |
 | Ingestion must match the deployed Convex ingest contract before writes | `GET /ingest/contract` → `ConvexContractError` |
-| CI skips a job only when a pull request cannot affect it, and web code reads only the ingestion paths CI treats as shared | `scripts/ci-scope.test.mjs` |
+| CI skips a job only when a pull request cannot affect it or, on `main`, when it passed on the same files, and web code reads only the ingestion paths CI treats as shared | `scripts/ci-scope.test.mjs`, `scripts/ci-tested.test.mjs` |
 | Accessible names and `data-bm-*` hooks in `DESIGN.md` | `nextjs/e2e/` |
 | Language list copies (`TRANSLATION_ROOTS`, workflow `LOCALES`, CLI `--debian-translation` choices, man-client bundles) | `test_all_translation_language_copies_match_b9`, `nextjs/scripts/build-man-client.test.ts` |
 

@@ -183,11 +183,19 @@ pull request changes and sets two outputs:
 
 Only an explicit "false" skips. A path the script does not know, a git error, a
 failed `scope` job, or a base branch other than `main` runs everything: retargeting
-a pull request to `main` does not start a new run. If you cancel a run by hand while
+a pull request to `main` does not start a new run. `ci_contracts` and
+`dependency_review` run on every pull request. If you cancel a run by hand while
 `scope` is running, GitHub reports the skipped jobs as passed, so re-run it before
-merging. Pushes to `main`
-always run every job, and `ci_contracts` and `dependency_review` run on every pull
-request.
+merging.
+
+On a push to `main`, path rules do not apply. Instead `scripts/ci-tested.mjs` skips
+a job that already passed in the merged pull request on exactly the same files: the
+pull request's head has the new commit's git tree, already contained the previous
+`main`, never changed its base branch, and no other pull request used its branch or
+commit. A job the pull request skipped runs on `main`. So does everything after a
+direct push, a merge from a fork, or an API error, `e2e` when the browser setup or
+`pnpm-lock.yaml` changed, and `ingestion` when `ingestion/uv.lock` changed. Re-running the `main`
+run repeats the check, so it gives the same answer.
 
 Web tests read `ingestion/tests/fixtures/` and `ingestion/data/`, so changes there run
 the web jobs too. `scripts/ci-scope.test.mjs` fails when web code starts
