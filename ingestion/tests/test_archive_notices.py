@@ -598,3 +598,73 @@ def test_capitalised_notice_names_keep_their_license_suffix(path, expected):
     from ingestion.fedora_archives import notice_path
 
     assert notice_path(path) is expected
+
+
+def test_sibling_notice_lookup_does_not_read_unrelated_packages(notice_workspace):
+    w = notice_workspace
+    w.register("tool", [("usr/share/licenses/tool/LICENSE", b"tool notice", None)])
+    w.register("tool-devel", [], source="tool")
+
+    def database_steps():
+        steps = []
+        w.store.db.set_progress_handler(lambda: steps.append(1) and None, 1)
+        try:
+            assert fedora_archives.copyright_text(w, "tool-devel") == "tool notice"
+        finally:
+            w.store.db.set_progress_handler(None, 0)
+        return len(steps)
+
+    before = database_steps()
+    with w.store.db:
+        w.store.db.executemany(
+            "INSERT INTO entries VALUES (?,?,'file',NULL,NULL)",
+            [(f"other{i}", f"usr/share/licenses/other{i}/LICENSE") for i in range(5000)],
+        )
+    # Counted in SQLite steps, not time: reading every row would add several per package.
+    assert database_steps() - before < 500
+
+
+def test_sibling_notices_keep_the_order_their_packages_were_stored(notice_workspace):
+    w = notice_workspace
+    # Neither package-name nor path order: "zlib" was stored first, then "alpha".
+    w.register(
+        "zlib",
+        [
+            ("usr/share/licenses/zlib/NOTICE", b"zlib notice", None),
+            ("usr/share/licenses/zlib/COPYING", b"zlib copying", None),
+        ],
+        source="shared",
+    )
+    w.register("unrelated", [("usr/share/licenses/unrelated/LICENSE", b"unrelated", None)])
+    w.register("tool", [], source="shared")
+    w.register(
+        "alpha", [("usr/share/licenses/alpha/LICENSE", b"alpha notice", None)], source="shared"
+    )
+    assert fedora_archives.copyright_text(w, "tool") == (
+        "zlib notice\n\nzlib copying\n\nalpha notice"
+    )
+
+
+def test_sibling_acquired_while_reading_notices_is_read_too(notice_workspace):
+    w = notice_workspace
+    w.distro = "alpine"
+    w.register("tool-doc", [], source="tool")
+    w.register(
+        "tool",
+        [("usr/share/licenses/tool/LICENSE", b"", "/usr/share/doc/tool-common/LICENSE")],
+        source="tool",
+    )
+    w.register(
+        "tool-common",
+        [
+            ("usr/share/doc/tool-common/LICENSE", b"linked notice", None),
+            ("usr/share/doc/tool-common/NOTICE", b"second notice", None),
+        ],
+        source="tool",
+        acquired=False,
+    )
+    # APKINDEX has no paths, so this sibling is only found by following the link.
+    w.owners.execute("DELETE FROM owners")
+    text = fedora_archives.copyright_text(w, "tool-doc")
+    assert "tool-common" in w.acquired
+    assert text == "linked notice\n\nsecond notice"
