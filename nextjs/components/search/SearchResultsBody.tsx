@@ -16,7 +16,7 @@ function DidYouMean({ suggestions, urlDistro, urlLang, t }: { suggestions: strin
   const list = suggestions.map((s, idx) => (
     <span key={s}>
       {idx ? ', ' : ''}
-      <Link href={withDistro(`/search?q=${encodeURIComponent(s)}`, urlDistro, urlLang)} className="font-mono underline">
+      <Link href={withDistro(`/search?q=${encodeURIComponent(s)}`, urlDistro, urlLang)} prefetch={false} className="font-mono underline">
         {s}
       </Link>
     </span>

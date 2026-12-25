@@ -109,7 +109,7 @@ export function SearchResultsClient({
           examples: EXAMPLE_QUERIES.map((example, index) => (
             <span key={example}>
               {index ? ', ' : null}
-              <Link href={withDistro(`/search?q=${encodeURIComponent(example)}`, urlDistro, urlLang)} className="font-mono underline">
+              <Link href={withDistro(`/search?q=${encodeURIComponent(example)}`, urlDistro, urlLang)} prefetch={false} className="font-mono underline">
                 {example}
               </Link>
             </span>

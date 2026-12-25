@@ -78,6 +78,31 @@ portable cancellation signal, so the hint can persist until Escape, input, a
 new click or page restoration. Retries, modified clicks, keyboard navigation,
 back navigation and going offline are covered separately.
 
+### Links to sections and searches
+
+App Router links used to prefetch as soon as they came into view. `/section`,
+`/search` and `/pkg` have no loading boundary, so each prefetch returned about
+200 bytes of route tree with no list or skeleton. The responses are
+`private, no-store`, so a CDN cannot absorb them. These links now set
+`prefetch={false}`. Links to home keep prefetching because `(site)/loading.tsx`
+puts a skeleton in the response, which shows while home loads.
+
+| Fresh view without a click | Original | Without prefetch |
+| --- | ---: | ---: |
+| Home | 15 | 2 |
+| Section page, scrolled to the end | 11 | 2 |
+| `/search`, or a search with spelling suggestions | 5 | 2 |
+| Package with over 100 manuals, scrolled to the end | 3 | 2 |
+| Not found | 6 | 4 |
+
+Counts are requests a server function answers, on a production build with three
+fresh profiles each at 1280 and 390 px. This mostly saves server
+work. From home, click to list took 186 ms on both builds at 80 ms latency and
+4,028 vs 4,027 ms at 2,000 ms (six alternating pairs each). The clicked link
+dims after about 40 ms either way. Paint did not change. Prefetches only got in
+the way of an early click on a slow link: at 400 ms and 400 kbit/s, switching
+sections as soon as the page was interactive took 908 → 714 ms.
+
 ## Reader work
 
 Use the same server-rendered manual and production assets in a fresh context
