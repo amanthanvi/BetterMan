@@ -22,6 +22,11 @@ COMPLETE_PASSES = 5
 _PACKAGE = Path(__file__).parent
 # The selector's section list lives outside this package.
 _SHARED = (_PACKAGE.parent / "popularity.py",)
+# The Convex code that lists candidates and builds page inputs. Production runs
+# the default branch's copy, which is also the one a scheduled run checks out.
+_CONVEX = tuple(
+    _PACKAGE.parents[2] / "convex" / name for name in ("generated.ts", "_generatedLayer.ts")
+)
 
 
 @dataclass(frozen=True)
@@ -46,7 +51,11 @@ class Completion:
         return {"key": self.key, "passes": self.passes}
 
 
-def code_sha256(package: Path = _PACKAGE, shared: tuple[Path, ...] = _SHARED) -> str:
+def code_sha256(
+    package: Path = _PACKAGE,
+    shared: tuple[Path, ...] = _SHARED,
+    convex: tuple[Path, ...] = _CONVEX,
+) -> str:
     """sha256 over the code that selects, generates and validates.
 
     The whole package counts, prompts included, so a new module cannot be missed.
@@ -58,6 +67,10 @@ def code_sha256(package: Path = _PACKAGE, shared: tuple[Path, ...] = _SHARED) ->
     for path in [*sorted(files), *shared]:
         rel = path.relative_to(package.parent).as_posix()
         digest.update(f"{rel}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    for path in convex:
+        # Absent outside a repository checkout, where nothing reads the marker.
+        found = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"
+        digest.update(f"convex/{path.name}\0{found}\n".encode())
     return digest.hexdigest()
 
 

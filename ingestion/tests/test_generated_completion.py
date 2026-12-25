@@ -563,6 +563,18 @@ def test_the_code_hash_covers_every_file_of_the_package(tmp_path: Path):
     assert code_sha256(package, (shared,)) != base
 
 
+def test_the_code_hash_covers_the_convex_code_that_builds_inputs(tmp_path):
+    assert [path.name for path in completion._CONVEX] == ["generated.ts", "_generatedLayer.ts"]
+    assert all(path.is_file() for path in completion._CONVEX)
+    source = tmp_path / "generated.ts"
+    source.write_text("a")
+    before = completion.code_sha256(convex=(source,))
+    source.write_text("b")
+    changed = completion.code_sha256(convex=(source,))
+    source.unlink()
+    assert len({before, changed, completion.code_sha256(convex=(source,))}) == 3
+
+
 def test_the_code_hash_accounts_for_every_module_the_package_imports():
     # A new import from elsewhere in `ingestion` must be hashed (completion.py,
     # `_SHARED`) or listed here because it cannot change what a pass covers.
