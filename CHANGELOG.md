@@ -7,6 +7,7 @@ All notable changes to BetterMan are documented here.
 - Manuals, including those requested by package, fall back to Debian when the requested distribution has no release, even when Convex hides error messages. The API and generated-layer ingestion endpoints keep their missing-release 404 responses. License pagination still retries when a release changes.
 - Full Alpine imports can recover the pinned 3.23 packages missing from the primary mirror. The new fallback serves the same verified archives.
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.
+- Full archive imports upload license notices in requests of up to 50 notices instead of 10. The stored notices are the same.
 - The reader loads saved preferences once during setup and toggles bookmarks from a single snapshot of the list.
 - Search, browse, the command palette and the dashboard open a manual in one request and skip speculative manual downloads.
 - Manuals render ordinary text with fewer elements. Long lists can paint sooner on fresh visits, Find does less work on its first match, and the composer updates only the affected buttons. The footer shows the dataset date before formatting the relative time.

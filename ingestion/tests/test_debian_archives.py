@@ -471,6 +471,64 @@ def test_debian_publisher_uploads_notices_over_one_mib_whole(archive_workspace, 
     assert texts and all(text == notice for text in texts)
 
 
+def test_archive_publisher_fills_license_requests_within_item_and_byte_limits(
+    archive_workspace, monkeypatch
+):
+    import json
+    from dataclasses import replace
+
+    from ingestion import debian_publish
+    from ingestion.convex_client import encode_json
+    from ingestion.debian_indexes import PINS
+
+    obj = archive_workspace
+    obj.pins = {
+        **json.loads(PINS.read_text()),
+        "mirror": "https://example.test/snapshot",
+        "releaseSha256": "a" * 64,
+    }
+    # The fixture's own packages sort after these: 230 ordinary notices, 30 that fill
+    # requests by size, and one too large to share a request.
+    texts = {f"a{i:03}": f"notice {i}" for i in range(230)}
+    texts |= {f"b{i:02}": "é" * 150_000 for i in range(30)}
+    texts["c"] = "L" * (5 * 1024 * 1024)
+    template = obj.packages[0]
+    for name in texts:
+        package = replace(template, name=name)
+        obj.available[name] = package
+        obj.packages.append(package)
+    monkeypatch.setattr(
+        debian_publish, "copyright_text", lambda _workspace, name: texts.setdefault(name, "own")
+    )
+    monkeypatch.setenv("BETTERMAN_INGEST_WORKERS", "1")
+    requests = []
+
+    class Client:
+        def post(self, path, payload):
+            if path == "/ingest/licenses":
+                requests.append(payload)
+            if path == "/ingest/pages/storage":
+                return {"inserted": len(payload["pages"]), "skipped": 0}
+            return {}
+
+    debian_publish.publish_workspace(
+        obj, Client(), activate=False, dataset_stage="staging", git_sha="test", sample=True
+    )
+    sent = [
+        (item["packageName"], item["licenseText"])
+        for payload in requests
+        for item in payload["licenses"]
+    ]
+    assert sent == sorted(texts.items())
+    # 4 x 50, then 30 ordinary with 13 large, 13 large, 4 large, the oversized one, the rest.
+    assert [len(payload["licenses"]) for payload in requests] == [50, 50, 50, 50, 43, 13, 4, 1, 3]
+    assert all(
+        len(encode_json(payload)) <= 4 * 1024 * 1024
+        for payload in requests
+        if len(payload["licenses"]) > 1
+    )
+
+
 def test_full_debian_and_ubuntu_require_deployed_stored_notice_support(monkeypatch):
     from ingestion import debian_publish
 

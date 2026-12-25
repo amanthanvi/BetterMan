@@ -12,6 +12,7 @@ test('accepts the checked-in generated-layer and option-flag constants', () => {
   assert.deepEqual(checkKeepAligned(), {
     generatedContractVersion: 3,
     maxOptionFlagRowsPerPage: 400,
+    maxLicensesPerRequest: 100,
   })
 })
 
@@ -92,4 +93,11 @@ class GeneratedStore:
     () => checkKeepAligned({ generatedLayer, generatedStore: historical, optionFlags, ingestRunner }),
     /must use contract limits\["candidatesPerPage"\]/,
   )
+})
+
+test('fails when ingestion sends more licenses than the endpoint accepts', () => {
+  const debianPublish = (items) => `LICENSE_BATCH_ITEMS = ${items}\n`
+  assert.throws(() => checkKeepAligned({ debianPublish: debianPublish(101) }), /LICENSE_BATCH_ITEMS too large/)
+  // A smaller batch is always accepted.
+  assert.equal(checkKeepAligned({ debianPublish: debianPublish(50) }).maxLicensesPerRequest, 100)
 })
