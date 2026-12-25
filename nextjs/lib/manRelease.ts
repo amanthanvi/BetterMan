@@ -29,6 +29,12 @@ export const RELEASE_TTL_MS = 60_000
 export const LAST_KNOWN_MAX_AGE_MS = 10 * 60_000
 /** How long a view waits for a newer answer when it has a last known one. Later views do not wait again. */
 export const REFRESH_WAIT_MS = 500
+/**
+ * How long after it was sent an unanswered read may keep the server up once the
+ * views have gone (pendingReads). A read that takes 5 s is as good as down, and at
+ * one read per TTL a hung one costs at most 5 s in 60.
+ */
+export const PENDING_READ_MAX_MS = 5000
 /** Forwards the release the cache key used to the renderer, for its footer and data-cache keys. */
 export const RELEASE_HEADER = 'x-bm-release'
 export const UNKNOWN_RELEASE = 'unknown'
@@ -63,7 +69,13 @@ export async function within<T, F>(work: Promise<T>, ms: number, fallback: F): P
 }
 
 /** One read's result for its TTL, and the last answer Convex gave. `undefined` is "no answer"; `null` is an answer. */
-type Lookup<T> = { at: number; value: Promise<T | undefined>; answered?: { at: number; value: T } }
+type Lookup<T> = {
+  at: number
+  value: Promise<T | undefined>
+  answered?: { at: number; value: T }
+  /** Set until the read answers; settles then, or at PENDING_READ_MAX_MS. */
+  pending?: Promise<unknown>
+}
 
 /**
  * One Convex read per key per TTL, failed or not: an outage must not turn every
@@ -82,8 +94,13 @@ function lookup<T>(lookups: Map<string, Lookup<T>>, key: string, now: number, re
       return value
     },
     () => last?.value,
-  )
-  const entry: Lookup<T> = { at: now, value: last ? within(answer, REFRESH_WAIT_MS, last.value) : answer, answered: last }
+  ).finally(() => { entry.pending = undefined })
+  const entry: Lookup<T> = {
+    at: now,
+    value: last ? within(answer, REFRESH_WAIT_MS, last.value) : answer,
+    answered: last,
+    pending: within(answer, PENDING_READ_MAX_MS, undefined),
+  }
   lookups.set(key, entry)
   return entry.value
 }
@@ -142,6 +159,17 @@ export async function servingReleases(distro: Distro, lang: TranslatedLang, now 
   if (!own || own.release || distro === 'debian') return own
   // Debian's release keeps its own age and its own failures; stored in the pair, it would outlive its bound.
   return { ...own, release: await cachedRelease('debian', now) ?? null }
+}
+
+/**
+ * The reads behind this view's release that Convex has not answered yet. A
+ * serverless instance can be paused once the response is sent, which would lose
+ * their answers, so the proxy hands them to `waitUntil`.
+ */
+export function pendingReads(distro: Distro, lang: TranslatedLang | null): Promise<unknown> | undefined {
+  const own = lang ? both.get(`${distro}:${lang}`) : releases.get(distro)
+  const pending = [own?.pending, releases.get('debian')?.pending].filter((read) => read !== undefined)
+  return pending.length ? Promise.all(pending) : undefined
 }
 
 /** The part of the cache key a translation adds after the English release. */

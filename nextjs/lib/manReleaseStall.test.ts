@@ -1,7 +1,7 @@
 import type { GetServerSidePropsContext } from 'next'
 import { getFunctionName, type FunctionReference } from 'convex/server'
-import { NextRequest } from 'next/server'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { NextRequest, type NextFetchEvent } from 'next/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * Release B is promoted while the proxy cannot read the release, so it still
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
  * B. Each URL kind runs through the real proxy and its real renderer: no B answer
  * may be stored under A, in the data cache or at the edge.
  */
-const backend = vi.hoisted(() => ({ active: 'A' as 'A' | 'B', infoDown: false, store: new Map<string, unknown>(), forwarded: new Headers() }))
+const backend = vi.hoisted(() => ({ active: 'A' as 'A' | 'B', infoDown: false, infoMs: 0, store: new Map<string, unknown>(), forwarded: new Headers() }))
 
 // The data cache: an entry is stored only when the function returns.
 vi.mock('next/cache', () => ({
@@ -31,14 +31,15 @@ vi.mock('./rateLimit', () => ({ isRateLimited: async () => false }))
 vi.mock('./manText', () => ({ renderManText: (data: { page: { datasetReleaseId: string } }) => `release ${data.page.datasetReleaseId}` }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ query: answer, action: answer }) }))
 
-async function answer(ref: FunctionReference<'query' | 'action'>, args: { name?: string; section?: string; locale?: string }): Promise<unknown> {
+async function answer(ref: FunctionReference<'query' | 'action'>, args: { name?: string; section?: string; locale?: string; distro?: string }): Promise<unknown> {
   const { active } = backend
   const english = `en-${active}`
   const german = `de-${active}`
   switch (getFunctionName(ref)) {
     case 'queries:getInfo':
       if (backend.infoDown) throw new Error('down')
-      return { datasetReleaseId: english, distro: 'debian', locale: 'en', pageCount: 1, lastUpdated: '2026-10-28T00:00:00Z', ...(args.locale ? { translation: { locale: args.locale, datasetReleaseId: german } } : {}) }
+      if (backend.infoMs) await new Promise((resolve) => setTimeout(resolve, backend.infoMs))
+      return { datasetReleaseId: args.distro === 'arch' ? 'uninitialized' : english, distro: 'debian', locale: 'en', pageCount: 1, lastUpdated: '2026-10-28T00:00:00Z', ...(args.locale ? { translation: { locale: args.locale, datasetReleaseId: german } } : {}) }
     case 'content:getManByNameAndSection': {
       if (args.name === 'gone') return { kind: 'not_found', datasetReleaseId: english, translation: { state: 'missing', translatedReleaseId: german } }
       const data = {
@@ -65,7 +66,7 @@ import { GET as text } from '../app/plain-text/[...page]/route'
 import { getServerSideProps as nameProps } from '../pages/man/[name]/index'
 import { getServerSideProps as pageProps } from '../pages/man/[name]/[section]'
 import { proxy } from '../proxy'
-import { RELEASE_TTL_MS, resetReleaseCache } from './manRelease'
+import { PENDING_READ_MAX_MS, REFRESH_WAIT_MS, RELEASE_TTL_MS, resetReleaseCache } from './manRelease'
 
 type Answer = { key: string; status: number; location: string | null; shared: boolean }
 
@@ -108,6 +109,7 @@ beforeEach(() => {
   backend.store.clear()
   backend.active = 'A'
   backend.infoDown = false
+  backend.infoMs = 0
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -149,4 +151,82 @@ it.each([
   backend.active = 'B'
   vi.setSystemTime(2 * RELEASE_TTL_MS)
   expect(await visit(path)).toMatchObject({ key: key.replaceAll('-A', '-B'), shared: shareable })
+})
+
+describe('a read that is still unanswered when the response goes out', () => {
+  type Kept = { at: number; settledAt: number | null }
+
+  /** One request through the proxy: how long it took, the release it was keyed on, and what it handed to `waitUntil`. */
+  async function view(path: string, withEvent = true) {
+    const start = Date.now()
+    const kept: Kept[] = []
+    const event = { waitUntil: (work: Promise<unknown>) => {
+      const entry: Kept = { at: Date.now() - start, settledAt: null }
+      kept.push(entry)
+      void work.then(() => { entry.settledAt = Date.now() - start })
+    } } as unknown as NextFetchEvent
+    let done: { release: string; waited: number; kept: Kept[] } | undefined
+    void proxy(new NextRequest(`https://betterman.test${path}`), withEvent ? event : undefined).then((response) => {
+      const release = response.headers.get('x-middleware-request-x-bm-release')!
+      done = { release: release === 'unknown' ? release : (JSON.parse(release) as { datasetReleaseId: string }).datasetReleaseId, waited: Date.now() - start, kept }
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    while (!done) await vi.advanceTimersToNextTimerAsync()
+    return done
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 0 })
+    // The CSP hash is real async work that fake timers do not wait for.
+    vi.stubEnv('CSP_ENABLED', 'false')
+  })
+
+  it.each([
+    ['a page', '/man/probe/1', 1],
+    ['a translated page', '/man/probe/1?lang=de', 1],
+    ['plain text', '/man/probe/1.txt', 1],
+    ['a short URL', '/probe', 1],
+    // Its own release, then Debian's: two waits.
+    ['a page of a distro without a release', '/man/probe/1?distro=arch', 2],
+  ])('keeps the server up until it has the answer: %s', async (_kind, path, waits) => {
+    // Nothing to keep up for when the read answers in time, or the lookup is cached.
+    backend.infoMs = REFRESH_WAIT_MS - 1
+    expect(await view(path)).toMatchObject({ release: 'en-A', kept: [] })
+    expect(await view(path)).toMatchObject({ release: 'en-A', waited: 0, kept: [] })
+    vi.setSystemTime(RELEASE_TTL_MS * 2)
+    expect(await view(path)).toMatchObject({ release: 'en-A', kept: [] })
+
+    backend.active = 'B'
+    backend.infoMs = 800
+    vi.setSystemTime(RELEASE_TTL_MS * 4)
+    const slow = await view(path)
+    expect(slow).toMatchObject({ release: 'en-A', waited: waits * REFRESH_WAIT_MS, kept: [{ settledAt: null }] })
+    const answered = (waits - 1) * REFRESH_WAIT_MS + 800
+    await vi.advanceTimersByTimeAsync(answered - slow.waited)
+    expect(slow.kept).toEqual([{ at: slow.waited, settledAt: answered }])
+    expect(await view(path)).toMatchObject({ release: 'en-B', waited: 0, kept: [] })
+  })
+
+  it('stops keeping the server up for a hung read, however many views it had', async () => {
+    await view('/man/probe/1')
+    backend.infoMs = 10 * RELEASE_TTL_MS
+    vi.setSystemTime(RELEASE_TTL_MS)
+    const first = await view('/man/probe/1')
+    await vi.advanceTimersByTimeAsync(2000)
+    const later = await view('/man/probe/1')
+    await vi.advanceTimersByTimeAsync(PENDING_READ_MAX_MS)
+    // Both are let go at the same moment, counted from when the read was sent.
+    expect(first.kept).toEqual([{ at: REFRESH_WAIT_MS, settledAt: PENDING_READ_MAX_MS }])
+    expect(later.kept).toEqual([{ at: 0, settledAt: PENDING_READ_MAX_MS - REFRESH_WAIT_MS - 2000 }])
+    const after = await view('/man/probe/1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(after.kept.every(({ settledAt }) => settledAt === 0)).toBe(true)
+  })
+
+  it('needs no event', async () => {
+    await view('/man/probe/1')
+    backend.infoMs = 800
+    vi.setSystemTime(RELEASE_TTL_MS)
+    expect(await view('/man/probe/1', false)).toMatchObject({ release: 'en-A', waited: REFRESH_WAIT_MS })
+  })
 })

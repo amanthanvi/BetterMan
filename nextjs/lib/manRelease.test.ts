@@ -111,6 +111,24 @@ describe('while Convex is slow or failing', () => {
     expect(last).toBeGreaterThan(LAST_KNOWN_MAX_AGE_MS - 2 * RELEASE_TTL_MS)
   })
 
+  it('counts the ten minutes of a slow answer from when it was asked for', async () => {
+    await id()
+    convex.query.mockImplementation(after(45_000, info('debian', '2026-10-29+debian')))
+    const asked = RELEASE_TTL_MS
+    vi.setSystemTime(asked)
+    await id()
+    await vi.advanceTimersByTimeAsync(45_000)
+    convex.query.mockRejectedValue(new Error('down'))
+    let last = 0
+    // Off the minute, so a clock started at the answer would show.
+    for (let at = asked + RELEASE_TTL_MS; at < 2 * LAST_KNOWN_MAX_AGE_MS; at += 7000) {
+      vi.setSystemTime(at)
+      if ((await id()).id === '2026-10-29+debian') last = at
+    }
+    expect(last).toBeLessThanOrEqual(asked + LAST_KNOWN_MAX_AGE_MS)
+    expect(last).toBeGreaterThan(asked + LAST_KNOWN_MAX_AGE_MS - 2 * RELEASE_TTL_MS)
+  })
+
   it('takes "no release" as an answer that replaces the last known one', async () => {
     await id('ubuntu')
     await id()

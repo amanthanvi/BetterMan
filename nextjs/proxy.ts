@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server'
 
 import { DISTRO_COOKIE, normalizeDistro } from './lib/distro'
 import { resolvePublicLang, resolvePublicTranslation } from './lib/i18n/gate'
@@ -11,7 +11,7 @@ import { analyticsBootScriptHash } from './lib/analyticsBoot'
 import { manBootScriptHash } from './lib/manBoot'
 import { normalizeManQuery } from './lib/manQuery'
 import { decodeManParam, parseShortUrl } from './lib/shortUrl'
-import { encodeReleaseHeader, RELEASE_HEADER, RELEASE_PARAM, RELEASE_TOKEN_HEADER, releaseToken, servingRelease, servingReleases, TRANSLATION_HEADER, translationKey, UNKNOWN_RELEASE, within, type ReleaseInfo, type TranslationInfo } from './lib/manRelease'
+import { encodeReleaseHeader, pendingReads, RELEASE_HEADER, RELEASE_PARAM, RELEASE_TOKEN_HEADER, releaseToken, servingRelease, servingReleases, TRANSLATION_HEADER, translationKey, UNKNOWN_RELEASE, within, type ReleaseInfo, type TranslationInfo } from './lib/manRelease'
 
 function createNonce(): string {
   return btoa(crypto.randomUUID())
@@ -126,7 +126,7 @@ function rememberedLang(request: NextRequest): Lang | null {
  * URLs, and bare ones without such a cookie, are rewritten to carry the active
  * release, which keys the cache.
  */
-async function manProxy(request: NextRequest, cspEnabled: boolean, text = false, short = false): Promise<NextResponse> {
+async function manProxy(request: NextRequest, event: NextFetchEvent | undefined, cspEnabled: boolean, text = false, short = false): Promise<NextResponse> {
   const url = request.nextUrl
   const explicit = normalizeDistro(url.searchParams.get('distro'))
   const preferred = normalizeDistro(request.cookies.get(DISTRO_COOKIE)?.value)
@@ -155,6 +155,9 @@ async function manProxy(request: NextRequest, cspEnabled: boolean, text = false,
   const lang = text ? null : resolvePublicTranslation(url.searchParams.get(LANG_PARAM))
   const releases = lang ? await within(servingReleases(explicit ?? 'debian', lang), RELEASE_LOOKUP_TIMEOUT_MS, undefined) : undefined
   const release = lang ? releases?.release ?? null : await releaseWithin(explicit ?? 'debian')
+  // This view may have stopped waiting; the next one needs the answer.
+  const pending = pendingReads(explicit ?? 'debian', lang)
+  if (pending) event?.waitUntil(pending)
   const translation: TranslationInfo | null = lang
     ? { lang, datasetReleaseId: releases?.translation ?? null, known: releases !== undefined }
     : null
@@ -273,13 +276,13 @@ function languageLink(request: NextRequest): NextResponse | null {
   return response
 }
 
-export async function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest, event?: NextFetchEvent) {
   const switched = languageLink(request)
   if (switched) return setSecurityHeaders(switched, null)
   const redirect = homeQueryRedirect(request)
   if (redirect) return setSecurityHeaders(redirect, null)
   const cspEnabled = process.env.CSP_ENABLED !== 'false'
-  if (isManHtmlPath(request.nextUrl.pathname)) return await manProxy(request, cspEnabled)
+  if (isManHtmlPath(request.nextUrl.pathname)) return await manProxy(request, event, cspEnabled)
   // Explainers depend only on the URL and the deployment: the man pages' hash-only CSP, no nonce, no cookie.
   if (isConceptHtmlPath(request.nextUrl.pathname)) {
     const csp = cspEnabled ? buildCsp(await cachedPageScriptHashes(), { strictDynamic: false }) : null
@@ -289,11 +292,11 @@ export async function proxy(request: NextRequest) {
   const reserved = process.env.BM_RESERVED_PATH_SEGMENTS
   const short = reserved ? parseShortUrl(path.split('/').slice(1).map(decodeManParam), new Set(reserved.split('/'))) : null
   if (short?.kind === 'name' || (short?.kind === 'option' && short.section === null)) {
-    return await manProxy(request, cspEnabled, false, true)
+    return await manProxy(request, event, cspEnabled, false, true)
   }
   // Keep root concrete .txt routes in sync with the afterFiles rewrites in next.config.ts.
   if (/^\/man\/[^/]+\/[^/]+\.txt$/.test(path) || (/^\/[^/]+\.txt$/.test(path) && path !== '/robots.txt')) {
-    return await manProxy(request, cspEnabled, true)
+    return await manProxy(request, event, cspEnabled, true)
   }
 
   // Share images are cached for a day, so their query is held to the allowlist too.
