@@ -10,6 +10,7 @@ import { getConvexClient } from './convexClient'
 import { ConvexError } from 'convex/values'
 const PUBLIC_REVALIDATE_SECONDS = 60 * 60
 const SEARCH_REVALIDATE_SECONDS = 5 * 60
+const SITEMAP_REVALIDATE_SECONDS = 7 * 24 * 60 * 60
 const SITEMAP_CHUNK_ITEMS = 5000
 const MAX_SITEMAP_CHUNKS = 10
 
@@ -726,14 +727,16 @@ class SitemapReleaseMismatch extends Error {
 
 // Keyed by the prod release listed in fetchSeoReleases, which can lag a switch or a prune by up
 // to an hour. Throwing keeps another release's URLs out of this key; unstable_cache stores no errors.
+// A sealed release's URLs do not change, but the indexing rules in Convex can: the expiry bounds how
+// long an old list lasts. Change the last key part to replace every stored list at once.
 const cachedSeoSitemapPage = unstable_cache(
   async (distro: string, datasetReleaseId: string, page: number): Promise<SeoSitemapPageResponse> => {
     const data = await loadSeoSitemapPage(distro, page)
     if (data.datasetReleaseId !== datasetReleaseId) throw new SitemapReleaseMismatch(data)
     return data
   },
-  ['betterman', 'convex', 'seo-sitemap-page', 'b4-v2'],
-  { revalidate: PUBLIC_REVALIDATE_SECONDS },
+  ['betterman', 'convex', 'seo-sitemap-page', 'b4-v3'],
+  { revalidate: SITEMAP_REVALIDATE_SECONDS },
 )
 
 export async function fetchSeoSitemapPage(opts: { distro: string; page: number }): Promise<SeoSitemapPageResponse> {
