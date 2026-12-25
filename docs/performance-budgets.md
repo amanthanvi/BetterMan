@@ -86,7 +86,8 @@ delayed-font controls and five correctly failing client-only controls.
   reduced motion, 4× CPU slowdown and no network throttle. Observers start
   before navigation; after fonts/network idle, observe another five seconds.
   Pages load one at a time. The next one loads while earlier, already idle pages
-  finish those five seconds, which cuts about 40 seconds of waiting per run.
+  finish those five seconds, which cuts about 40 seconds of waiting per run. CPU
+  slowdown ends when a page goes idle; left on, it slowed the next pages.
   CLS uses the largest session window (one-second gap, five-second maximum),
   excluding recent input. Budgets compare medians of five, including the
   median per-navigation **LCP minus FCP**, which must be **≤100 ms**.

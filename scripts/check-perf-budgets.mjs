@@ -109,7 +109,7 @@ async function ready(url) {
 // Loads a page and returns a function that finishes the sample. A lab sample then watches the
 // idle page for five seconds, so a late paint or shift still counts. The caller can load the
 // next page during that time; each page has its own context, CPU throttle and observers.
-async function openSample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, clientLcp = false } = {}) {
+async function openSample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 0, clientLcp = false, overlap = false } = {}) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1,
     colorScheme: 'light', reducedMotion: 'reduce', serviceWorkers: 'block',
@@ -165,6 +165,8 @@ async function openSample(url, name, { cost = false, cpuRate = 4, fontDelayMs = 
     return response
   }
   const finish = async response => {
+    // CPU throttling keeps using a core while a page idles, which slowed the pages loading next.
+    if (overlap) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
     if (!cost) await page.waitForTimeout(5000)
     await page.waitForLoadState('networkidle')
     const vitals = await page.evaluate(() => ({
@@ -195,7 +197,7 @@ const sample = async (...args) => (await openSample(...args))()
 // Pages load one at a time; only the idle five seconds of each overlap.
 async function labSamples(url, name, count) {
   const finishers = []
-  for (let i = 0; i < count; i++) finishers.push(await openSample(url, name))
+  for (let i = 0; i < count; i++) finishers.push(await openSample(url, name, { overlap: true }))
   return Promise.all(finishers.map(finish => finish()))
 }
 
