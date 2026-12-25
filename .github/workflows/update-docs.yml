@@ -262,73 +262,88 @@ jobs:
         with:
           persist-credentials: false
 
+      # Runs before any setup or download. It fails open: only a completed check
+      # writes skip=true, and an error or timeout leaves the leg to ingest.
+      - name: Check whether a re-ingest could change this release
+        id: unchanged
+        if: ${{ matrix.check_unchanged }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          DISTRO: ${{ matrix.distro }}
+          CONVEX_HTTP_URL: ${{ secrets.BETTERMAN_CONVEX_HTTP_URL }}
+          CONVEX_INGEST_SECRET: ${{ secrets.BETTERMAN_CONVEX_INGEST_SECRET }}
+          CONVEX_URL: ${{ vars.CONVEX_URL }}
+        run: python3 scripts/dataset-workflow.py unchanged "${DISTRO}"
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: ${{ steps.unchanged.outputs.skip != 'true' }}
         with:
           python-version: 3.14
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: ${{ matrix.promote }}
+        if: ${{ matrix.promote && steps.unchanged.outputs.skip != 'true' }}
         with:
           version: 10.34.4
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
-        if: ${{ matrix.promote }}
+        if: ${{ matrix.promote && steps.unchanged.outputs.skip != 'true' }}
         with:
           node-version: 26
           cache: pnpm
       # Preserve the promotion job's no-lifecycle-scripts install policy.
       - name: Install verification dependencies
         id: verification_dependencies
-        if: ${{ matrix.promote }}
+        if: ${{ matrix.promote && steps.unchanged.outputs.skip != 'true' }}
         run: python3 scripts/dataset-workflow.py run "${DISTRO}" verification-setup pnpm install --frozen-lockfile --ignore-scripts
         env:
           DISTRO: ${{ matrix.distro }}
 
       # Secret-bearing job: 'auto' would enable the cache here.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.distro != 'freebsd' }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.distro != 'freebsd' && steps.unchanged.outputs.skip != 'true' }}
         with:
           enable-cache: false
       - name: Install ingestion dependencies
         id: dependencies
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.distro != 'freebsd' }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.distro != 'freebsd' && steps.unchanged.outputs.skip != 'true' }}
         run: python3 scripts/dataset-workflow.py run "${DISTRO}" setup uv sync --frozen --project ingestion
         env:
           DISTRO: ${{ matrix.distro }}
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ matrix.full_debian }}
+        if: ${{ matrix.full_debian && steps.unchanged.outputs.skip != 'true' }}
         with:
           path: ${{ runner.temp }}/betterman-debian/archives/*.deb
           key: debian-debs-ed56aac47e7911e65ee63aae8d67e29f20e023f840e49f8ed037043a33de138a
 
       - name: Install Debian archive renderer
         id: debian_renderer
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_debian }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_debian && steps.unchanged.outputs.skip != 'true' }}
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends mandoc
 
       - name: Install Alpine archive renderer
         id: alpine_renderer
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_alpine }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_alpine && steps.unchanged.outputs.skip != 'true' }}
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends mandoc
 
       - name: Install Arch archive renderer
         id: arch_renderer
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_arch }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_arch && steps.unchanged.outputs.skip != 'true' }}
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends mandoc
 
       - name: Install Fedora archive readers
         id: fedora_renderer
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_fedora }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_fedora && steps.unchanged.outputs.skip != 'true' }}
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends mandoc libarchive-tools
 
       - name: Install Ubuntu archive renderer
         id: ubuntu_renderer
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_ubuntu }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_ubuntu && steps.unchanged.outputs.skip != 'true' }}
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends mandoc
 
       - name: Ingest to Convex staging
         id: staging
-        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.distro != 'freebsd' }}
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.distro != 'freebsd' && steps.unchanged.outputs.skip != 'true' }}
         env:
           DISTRO: ${{ matrix.distro }}
           CONVEX_HTTP_URL: ${{ secrets.BETTERMAN_CONVEX_HTTP_URL }}
@@ -432,7 +447,7 @@ jobs:
       # even on promotion-only dispatches, and sends it as the CAS expectation.
       - name: Promote this distro's verified staging release (compare-and-swap)
         id: promote
-        if: ${{ matrix.promote }}
+        if: ${{ matrix.promote && steps.unchanged.outputs.skip != 'true' }}
         env:
           DISTRO: ${{ matrix.distro }}
           CONVEX_HTTP_URL: ${{ secrets.BETTERMAN_CONVEX_HTTP_URL }}
@@ -443,7 +458,7 @@ jobs:
 
       - name: Verify promoted production release
         id: verify_prod
-        if: ${{ matrix.promote && steps.promote.outputs.skipped != 'true' }}
+        if: ${{ matrix.promote && steps.unchanged.outputs.skip != 'true' && steps.promote.outputs.skipped != 'true' }}
         env:
           DISTRO: ${{ matrix.distro }}
           CONVEX_URL: ${{ vars.CONVEX_URL }}
@@ -456,7 +471,7 @@ jobs:
           python3 scripts/dataset-workflow.py run "${DISTRO}" prod-verified pnpm convex:prod-check
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ always() && matrix.full_debian }}
+        if: ${{ always() && matrix.full_debian && steps.unchanged.outputs.skip != 'true' }}
         with:
           path: ${{ runner.temp }}/betterman-debian/archives/*.deb
           key: debian-debs-ed56aac47e7911e65ee63aae8d67e29f20e023f840e49f8ed037043a33de138a
@@ -469,7 +484,7 @@ jobs:
           BETTERMAN_STEPS: ${{ toJSON(steps) }}
         run: python3 scripts/dataset-workflow.py finish "${DISTRO}"
       - name: Export Alpine whole-file SHA256 pins for owner review
-        if: ${{ always() && matrix.full_alpine }}
+        if: ${{ always() && matrix.full_alpine && steps.unchanged.outputs.skip != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: alpine-package-sha256

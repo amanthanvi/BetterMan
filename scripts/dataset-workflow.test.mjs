@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawnSync, execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile, spawnSync, execFileSync } from 'node:child_process'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, normalize, resolve } from 'node:path'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
 
 test('dataset workflow dry run isolates failures and fails closed without network or ingestion', () => {
   const result = spawnSync('python3', ['-c', String.raw`
@@ -738,7 +740,7 @@ function assertWorkflowWiring(workflow) {
   }
   assert.ok(Object.keys(workflow.on.workflow_dispatch.inputs).length <= 25)
   const alpinePins = ingest.steps.find(s => s.name === 'Export Alpine whole-file SHA256 pins for owner review')
-  assert.equal(alpinePins.if, '${{ always() && matrix.full_alpine }}')
+  assert.equal(alpinePins.if, "${{ always() && matrix.full_alpine && steps.unchanged.outputs.skip != 'true' }}")
   assert.equal(alpinePins.with.name, 'alpine-package-sha256')
   assert.equal(alpinePins.with.path, '${{ runner.temp }}/betterman-alpine/workspace/**/alpine-package-sha256.json')
   assert.equal(alpinePins.with['retention-days'], 14)
@@ -769,12 +771,25 @@ function assertWorkflowWiring(workflow) {
   assert.equal(step('activation_deadline').env.BETTERMAN_JOB_TIMEOUT_MINUTES, '${{ matrix.timeout }}')
   assert.match(step('activation_deadline').run, /BETTERMAN_JOB_TIMEOUT_MINUTES \* 60 - 180/)
   assert.match(step('freebsd').with.envs, /BETTERMAN_INGEST_DEADLINE_UNIX_SECONDS/)
-  assert.equal(step('debian_renderer').if, "${{ needs.plan.outputs.ingest == 'true' && matrix.full_debian }}")
+  const unchanged = step('unchanged')
+  assert.match(steps[index('unchanged') - 1].uses, /^actions\/checkout@/, 'the check runs before any setup')
+  assert.equal(unchanged.if, '${{ matrix.check_unchanged }}')
+  assert.equal(unchanged['continue-on-error'], true, 'a failed check must not stop the ingest')
+  assert.ok(unchanged['timeout-minutes'] <= 3)
+  assert.equal(unchanged.run, 'python3 scripts/dataset-workflow.py unchanged "${DISTRO}"')
+  const reporting = ['Record distro result', 'Upload sanitized distro result']
+  for (const later of steps.slice(index('unchanged') + 1)) {
+    // FreeBSD is never checked, so its own two steps need no guard.
+    if (['freebsd', 'freebsd_result'].includes(later.id)) continue
+    const guarded = later.if?.includes("steps.unchanged.outputs.skip != 'true'") && !later.if.includes('||')
+    assert.equal(Boolean(guarded), !reporting.includes(later.name), `skip guard on ${later.name ?? later.uses}`)
+  }
+  assert.equal(step('debian_renderer').if, "${{ needs.plan.outputs.ingest == 'true' && matrix.full_debian && steps.unchanged.outputs.skip != 'true' }}")
   assert.match(step('debian_renderer').run, /--no-install-recommends mandoc/)
   assert.ok(index('dependencies') < index('debian_renderer') && index('debian_renderer') < index('staging'))
-  const promotion = "${{ matrix.promote }}"
+  const promotion = "${{ matrix.promote && steps.unchanged.outputs.skip != 'true' }}"
   assert.equal(step('promote').if, promotion)
-  assert.equal(step('verify_prod').if, "${{ matrix.promote && steps.promote.outputs.skipped != 'true' }}")
+  assert.equal(step('verify_prod').if, "${{ matrix.promote && steps.unchanged.outputs.skip != 'true' && steps.promote.outputs.skipped != 'true' }}")
   assert.equal(step('promote').env.BETTERMAN_INGEST_ENABLED, '${{ needs.plan.outputs.ingest }}')
   assert.equal(step('promote').env.CONVEX_URL, '${{ vars.CONVEX_URL }}')
   assert.equal(step('verify_prod').env.BETTERMAN_EXPECTED_RELEASE_IDS, '${{ steps.promote.outputs.release_ids }}')
@@ -800,6 +815,12 @@ test('workflow wiring tests reject unsafe promotion, FreeBSD and summary mutatio
     ...['promote', 'verify_prod'].map(id => workflow => { workflow.jobs.ingest.steps.find(step => step.id === id).if = '${{ always() }}' }),
     workflow => { workflow.jobs.ingest.steps.find(step => step.id === 'freebsd_result').run = 'echo success' },
     workflow => { workflow.jobs.summary.if = "${{ always() && needs.ingest.result == 'success' }}" },
+    ...['staging', 'debian_renderer', 'dependencies'].map(id => workflow => {
+      const step = workflow.jobs.ingest.steps.find(step => step.id === id)
+      step.if = step.if.replace(" && steps.unchanged.outputs.skip != 'true'", '')
+    }),
+    workflow => { delete workflow.jobs.ingest.steps.find(step => step.id === 'unchanged')['continue-on-error'] },
+    workflow => { workflow.jobs.ingest.steps.find(step => step.id === 'unchanged').if = '${{ always() }}' },
     workflow => { workflow.jobs.ingest.steps.push(workflow.jobs.ingest.steps.splice(workflow.jobs.ingest.steps.findIndex(step => step.id === 'verification_dependencies'), 1)[0]) },
   ]
   for (const mutate of mutations) {
@@ -907,4 +928,333 @@ test('each platform deadline reserves reporting time before setup begins', async
       assert.ok(value <= Math.floor(Date.now() / 1000) + minutes * 60 - 180)
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }
+})
+
+const FULL = ['debian', 'ubuntu', 'fedora', 'arch', 'alpine']
+const tracked = (...paths) => execFileSync('git', ['ls-files', '--', ...paths], { encoding: 'utf8' }).split('\n').filter(Boolean)
+const helperJson = expression => JSON.parse(execFileSync('python3', ['-c', `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location('workflow', 'scripts/dataset-workflow.py')
+w = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(w)
+print(json.dumps(${expression}))`], { encoding: 'utf8' }))
+
+test('unchanged-release inputs cover what a full-archive ingest imports and reads', () => {
+  const pathspecs = helperJson('{d: w.input_paths(d) for d in w.FULL_DISTROS}')
+  assert.deepEqual(Object.keys(pathspecs), FULL)
+  // Every Python module reachable from the CLI, including imports inside functions.
+  const modules = JSON.parse(execFileSync('python3', ['-c', `
+import ast, json
+from pathlib import Path
+root, seen, queue = Path('ingestion'), set(), ['ingestion.cli']
+while queue:
+    name = queue.pop()
+    path = root / (name.replace('.', '/') + '.py')
+    if not path.exists():
+        path = root / name.replace('.', '/') / '__init__.py'
+    if str(path) in seen or not path.exists():
+        continue
+    seen.add(str(path))
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            queue += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            assert not node.level, 'relative import: teach this test to follow it'
+            queue += [node.module, *(node.module + '.' + alias.name for alias in node.names)]
+print(json.dumps(sorted(seen)))`], { encoding: 'utf8' }))
+  assert.ok(modules.includes('ingestion/ingestion/debian_publish.py') && modules.includes('ingestion/ingestion/standard_licenses.py'))
+  const data = tracked('ingestion/data')
+  for (const distro of FULL) {
+    const inputs = new Set(tracked(...pathspecs[distro]))
+    for (const path of pathspecs[distro].filter(path => !path.startsWith(':('))) {
+      assert.ok(tracked(path).length, `${path} matches no file; an unmatched path never reports a change`)
+    }
+    for (const file of [...modules, 'ingestion/pyproject.toml', 'ingestion/uv.lock']) assert.ok(inputs.has(file), `${distro}: ${file}`)
+    // The distro's own files, whatever they name, and Debian's pins, which hold everyone's index policy.
+    const pins = data.filter(file => file.startsWith(`ingestion/data/${distro}-`))
+    assert.ok(pins.length)
+    const named = data.filter(file => pins.some(pin => pin.endsWith('.json') && readFileSync(pin, 'utf8').includes(`"${file.split('/').at(-1)}"`)))
+    for (const file of [...pins, ...named, 'ingestion/data/debian-trixie.json', 'ingestion/data/spdx-license-list.json']) {
+      assert.ok(inputs.has(file), `${distro}: ${file}`)
+    }
+    for (const other of FULL.filter(other => other !== distro && other !== 'debian')) {
+      assert.ok(![...inputs].some(file => file.startsWith(`ingestion/data/${other}-`)), `${distro} ignores ${other} pins`)
+    }
+    assert.ok(![...inputs].some(file => file.startsWith('ingestion/ingestion/generated/')))
+  }
+
+  // Convex modules the ingest endpoints load that do not decide what an English release stores.
+  const notStored = {
+    'convex/_ingestErrors.ts': 'maps errors to HTTP statuses',
+    'convex/schema.ts': 'validators; storing a new field also needs a listed writer',
+    'convex/_generatedLayer.ts': 'generated layer, keyed by content hash across releases',
+    'convex/content.ts': 'page reads',
+    'convex/_manSections.ts': 'default section, chosen per request',
+    'convex/derived.ts': 'rebuilt hourly when DERIVED_VERSION changes',
+    'convex/taskPhrases.ts': 'rebuilt on deploy when TASK_PHRASE_VERSION changes',
+    'convex/_flagSearch.ts': 'part of the task-phrase rebuild',
+    'convex/translationDrift.ts': 'stored on translated releases',
+    'convex/_translationDrift.ts': 'stored on translated releases',
+    'convex/_locales.ts': 'translated releases',
+    'nextjs/lib/i18n/locales.ts': 'translated releases',
+  }
+  const seen = new Set()
+  const visit = file => {
+    if (seen.has(file) || file.includes('/_generated/')) return
+    seen.add(file)
+    for (const [, target] of readFileSync(file, 'utf8').matchAll(/^import (?!type )[^;]*?from ["'](\.[^"']+)["']/gm)) {
+      visit(normalize(join(dirname(file), `${target}.ts`)))
+    }
+  }
+  visit('convex/http.ts')
+  const convex = new Set(tracked(...pathspecs.debian))
+  for (const file of seen) {
+    assert.notEqual(convex.has(file), Object.hasOwn(notStored, file), `${file}: list it in INPUT_PATHS or explain it here`)
+  }
+})
+
+const run = promisify(execFile)
+const DAY = 86_400_000
+const SECRET = 'test-secret-do-not-print'
+const gitEnv = {
+  ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PYTHONDONTWRITEBYTECODE: '1',
+  GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
+}
+
+// A repository with this checkout's input file names, and a local stand-in for both Convex URLs.
+async function unchangedFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'bm-unchanged-'))
+  const repo = join(root, 'repo')
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env: gitEnv, encoding: 'utf8', stdio: 'pipe' }).trim()
+  const real = ['scripts/dataset-workflow.py', 'ingestion/ingestion/__init__.py', 'ingestion/ingestion/convex_client.py', 'ingestion/ingestion/http_read.py']
+  for (const file of tracked('ingestion', 'convex', 'scripts/dataset-workflow.py', '.github/workflows/update-docs.yml')) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true })
+    if (real.includes(file)) copyFileSync(file, join(repo, file))
+    else writeFileSync(join(repo, file), 'base\n')
+  }
+  git('init', '--quiet', '--initial-branch=main')
+  const commit = (message = 'change') => { git('add', '--all'); git('commit', '--quiet', '--allow-empty', '--message', message); return git('rev-parse', 'HEAD') }
+  const base = commit()
+
+  const requests = []
+  const replies = new Map()
+  const server = createServer((request, response) => {
+    let body = ''
+    request.on('data', chunk => { body += chunk }).on('end', () => {
+      const [, name, ...route] = request.url.split('/')
+      requests.push({ name, route: route.join('/'), headers: request.headers, body: JSON.parse(body) })
+      const reply = replies.get(name)
+      const value = route[0] === 'ingest'
+        ? reply.source ?? { distro: reply.distro, datasetReleaseId: reply.staging }
+        : reply.info ?? { status: 'success', value: { datasetReleaseId: reply.prod ?? reply.staging } }
+      if (value === 'hang up') return request.socket.destroy()
+      response.writeHead(value.httpStatus ?? 200).end(typeof value === 'string' ? value : JSON.stringify(value))
+    })
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.close(); rmSync(root, { recursive: true, force: true }) })
+
+  let count = 0
+  const id = (distro, { commit = base, age = 30 * DAY, mandoc = 'host' } = {}) =>
+    `${new Date(Date.now() - age).toISOString().slice(0, 19)}Z+${distro}+${commit}+mandoc:${mandoc}`
+  // Runs the real CLI as the workflow step does, in its own working directory.
+  const check = async (distro, reply = {}, { env = {}, from = repo } = {}) => {
+    const name = `case${count++}`
+    const cwd = join(root, name)
+    mkdirSync(cwd)
+    writeFileSync(join(cwd, 'output'), '')
+    replies.set(name, { distro, staging: id(distro), ...reply })
+    const url = `http://127.0.0.1:${server.address().port}/${name}`
+    const full = Object.fromEntries(FULL.map(d => [`BETTERMAN_${d.toUpperCase()}_FULL`, '1']))
+    const settings = {
+      ...gitEnv, ...full, GITHUB_OUTPUT: 'output', GITHUB_STEP_SUMMARY: 'summary', BETTERMAN_WORKFLOW_EVENT: 'schedule',
+      BETTERMAN_INGEST_ENABLED: 'false', BETTERMAN_PROMOTE_ENABLED: 'false', BETTERMAN_INGEST_SAMPLE: 'false',
+      BETTERMAN_LINUX_ENABLED: 'false', BETTERMAN_BSD_ENABLED: 'false',
+      CONVEX_HTTP_URL: url, CONVEX_URL: url, CONVEX_INGEST_SECRET: SECRET, ...env,
+    }
+    const cli = (...args) => run('python3', [join(from, 'scripts/dataset-workflow.py'), ...args], { cwd, env: settings })
+    const { stdout, stderr } = await cli('unchanged', distro)
+    assert.equal(stderr, '')
+    assert.ok(!stdout.includes(SECRET) && !stdout.includes('127.0.0.1'), stdout)
+    const path = join(cwd, `dataset-results/${distro}.json`)
+    return {
+      cli, cwd, stdout, settings,
+      output: readFileSync(join(cwd, 'output'), 'utf8'),
+      record: existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null,
+      requests: requests.filter(request => request.name === name),
+    }
+  }
+  const skips = result => {
+    assert.equal(result.output, 'skip=true\n', result.stdout)
+    assert.equal(result.record.result, 'success')
+  }
+  const ingests = (result, reason) => {
+    assert.equal(result.output, '')
+    assert.equal(result.record, null, 'an ingesting leg starts without a record')
+    assert.match(result.stdout.trim().split('\n').at(-1), /^\[dataset\] Ingesting [a-z]+: /)
+    assert.match(result.stdout, reason)
+  }
+  return { root, repo, git, commit, base, id, check, skips, ingests }
+}
+
+test('a scheduled full-archive leg skips when no input changed, and any input change ingests', async t => {
+  const { repo, git, commit, base, id, check, skips, ingests } = await unchangedFixture(t)
+  await Promise.all(FULL.map(async distro => {
+    const result = await check(distro)
+    skips(result)
+    assert.equal(result.record.stage, `skipped: unchanged since ${result.record.releaseId}`)
+    assert.ok(result.stdout.includes(result.record.releaseId))
+    const [source, info] = result.requests
+    assert.deepEqual([source.route, source.body], ['ingest/promotion-source', { distro }])
+    assert.equal(source.headers.authorization, `Bearer ${SECRET}`)
+    assert.ok(source.headers['x-betterman-ingest-contract'])
+    assert.deepEqual([info.route, info.body.path, info.body.args], ['api/query', 'queries:getInfo', [{ distro }]])
+    assert.equal(info.headers.authorization, undefined)
+  }))
+
+  const change = file => {
+    mkdirSync(dirname(join(repo, file)), { recursive: true })
+    appendFileSync(join(repo, file), '# changed\n')
+    commit()
+  }
+  const inputs = [
+    ['debian', 'ingestion/data/debian-trixie.json'],
+    ['debian', 'ingestion/data/popcon-by-inst.tsv.gz'],
+    ['fedora', 'ingestion/data/fedora-44.json'],
+    ['fedora', 'ingestion/data/debian-trixie.json'],
+    ['arch', 'ingestion/data/license-expression-aliases.json'],
+    ['ubuntu', 'ingestion/data/ubuntu-private-manuals.json'],
+    ['alpine', 'ingestion/data/added-later.json'],
+    ['debian', 'ingestion/ingestion/mandoc_parser.py'],
+    ['debian', 'ingestion/ingestion/added_later.py'],
+    ['debian', 'ingestion/pyproject.toml'],
+    ['debian', 'ingestion/uv.lock'],
+    ['debian', 'convex/ingestContract.ts'],
+    ['debian', 'convex/_optionFlags.ts'],
+    ['debian', '.github/workflows/update-docs.yml'],
+    ['debian', 'scripts/dataset-workflow.py'],
+  ]
+  for (const [distro, file] of inputs) {
+    change(file)
+    ingests(await check(distro), new RegExp(`1 input files changed since ${base}, including ${file.replaceAll('.', '\\.')}`))
+    git('reset', '--quiet', '--hard', base)
+  }
+  git('rm', '--quiet', 'ingestion/ingestion/symbols.py')
+  commit()
+  ingests(await check('debian'), /including ingestion\/ingestion\/symbols\.py/)
+  // A later revert restores the inputs the release was built from.
+  git('revert', '--no-edit', 'HEAD')
+  skips(await check('debian'))
+  git('reset', '--quiet', '--hard', base)
+
+  for (const file of ['README.md', 'nextjs/app/page.tsx', 'ingestion/README.md', 'ingestion/tests/test_new.py',
+    'ingestion/scripts/check_scale.py', 'ingestion/ingestion/generated/cli.py', 'convex/queries.ts',
+    'ingestion/data/alpine-v3.23.json', 'ingestion/data/arch-20261001.json']) change(file)
+  skips(await check('debian'))
+  ingests(await check('alpine'), /1 input files changed .*alpine-v3\.23\.json/)
+  skips(await check('arch', { staging: id('arch', { commit: git('rev-parse', 'HEAD') }) }))
+})
+
+test('an unproven active release always ingests', async t => {
+  const { root, git, commit, base, id, check, skips, ingests } = await unchangedFixture(t)
+  ingests(await check('debian', { prod: id('debian', { age: 60 * DAY }) }), /staging and production have different active releases/)
+  ingests(await check('debian', { prod: 'uninitialized' }), /different active releases/)
+
+  skips(await check('debian', { staging: id('debian', { age: 95 * DAY - 60_000 }) }))
+  ingests(await check('debian', { staging: id('debian', { age: 95 * DAY }) }), /is 95 days old; the limit is 95/)
+  ingests(await check('debian', { staging: id('debian', { age: -2 * DAY }) }), /is -2 days old/)
+  ingests(await check('debian', { staging: id('debian').replace(/^\d{4}-\d\d/, '2026-13') }), /check failed: ValueError/)
+
+  // Same tree on a side branch: only ancestry tells them apart.
+  git('checkout', '--quiet', '-b', 'side')
+  const side = commit('side')
+  git('checkout', '--quiet', 'main')
+  commit()
+  skips(await check('debian'))
+  ingests(await check('debian', { staging: id('debian', { commit: side }) }), new RegExp(`${side} is not an ancestor`))
+  ingests(await check('debian', { staging: id('debian', { commit: 'f'.repeat(40) }) }), /check failed: RuntimeError: git merge-base exited 128/)
+  // An object ID that is not a commit.
+  ingests(await check('debian', { staging: id('debian', { commit: git('rev-parse', 'HEAD^{tree}') }) }), /check failed: RuntimeError: git merge-base/)
+  // The repository no longer changes, so the slow retry case overlaps the rest.
+  const failures = Promise.all([
+    [{ source: { httpStatus: 403 } }, /check failed: HTTPError: HTTP Error 403/],
+    [{ info: { httpStatus: 404 } }, /check failed: HTTPError: HTTP Error 404/],
+    [{ source: 'hang up' }, /check failed: RemoteDisconnected/],
+    [{ source: '<html>' }, /check failed: JSONDecodeError/],
+    [{ source: [] }, /check failed: TypeError/],
+    [{ source: { distro: 'debian' } }, /check failed: KeyError/],
+    [{ source: { distro: 'debian', datasetReleaseId: null } }, /different active releases/],
+    [{ source: { distro: 'ubuntu', datasetReleaseId: id('debian') } }, /Unexpected staging source distro/],
+    [{ info: { status: 'error' } }, /check failed: KeyError/],
+    [{ info: { status: 'error', value: { datasetReleaseId: id('debian') } } }, /Missing valid previous production release ID/],
+  ].map(async ([reply, reason]) => ingests(await check('debian', reply), reason)))
+  // Short SHAs are refused even when only one local commit matches.
+  for (const abbreviated of [base.slice(0, 8), base.slice(0, 39), 'unknown']) {
+    ingests(await check('debian', { staging: id('debian', { commit: abbreviated }) }), /does not name a full-archive import and its exact commit/)
+  }
+  // Curated imports record a mandoc package version instead of the host's.
+  ingests(await check('debian', { staging: id('debian', { mandoc: '1.14.6-3' }) }), /does not name a full-archive import/)
+  ingests(await check('debian', { staging: id('ubuntu') }), /does not name a full-archive import/)
+
+  ingests(await check('debian', {}, { env: { CONVEX_URL: '' } }), /check failed: ValueError/)
+
+  // Actions checks out a single commit, so the check fetches the history it needs.
+  const clone = name => {
+    execFileSync('git', ['clone', '--quiet', '--depth=1', `file://${join(root, 'repo')}`, join(root, name)], { env: gitEnv, stdio: 'pipe' })
+    return join(root, name)
+  }
+  skips(await check('debian', {}, { from: clone('shallow') }))
+  const offline = clone('offline')
+  execFileSync('git', ['-C', offline, 'remote', 'set-url', 'origin', join(root, 'missing')], { env: gitEnv })
+  ingests(await check('debian', {}, { from: offline }), /check failed: RuntimeError: git fetch exited 128/)
+  const bare = clone('no-git')
+  rmSync(join(bare, '.git'), { recursive: true })
+  ingests(await check('debian', {}, { from: bare }), /check failed: RuntimeError: git rev-parse exited 128/)
+  await failures
+})
+
+test('dispatches, curated imports, FreeBSD and macOS never skip', async t => {
+  const { check, ingests } = await unchangedFixture(t)
+  const refused = async (distro, env) => {
+    const result = await check(distro, {}, { env })
+    ingests(result, /only a scheduled full-archive import can be skipped/)
+    assert.deepEqual(result.requests, [])
+    writeFileSync(join(result.cwd, 'plan'), '')
+    await run('python3', [resolve('scripts/dataset-workflow.py'), 'plan'], { cwd: result.cwd, env: { ...result.settings, GITHUB_OUTPUT: 'plan' } })
+    const matrix = JSON.parse(readFileSync(join(result.cwd, 'plan'), 'utf8').split('\n')[0].slice('matrix='.length))
+    assert.equal(matrix.include.find(item => item.distro === distro).check_unchanged, false)
+  }
+  const dispatch = {
+    BETTERMAN_WORKFLOW_EVENT: 'workflow_dispatch', BETTERMAN_INGEST_ENABLED: 'true', BETTERMAN_PROMOTE_ENABLED: 'true',
+    BETTERMAN_LINUX_ENABLED: 'true', BETTERMAN_BSD_ENABLED: 'true',
+  }
+  await Promise.all(FULL.map(async distro => {
+    await refused(distro, { ...dispatch, [`BETTERMAN_${distro.toUpperCase()}_FULL_INPUT`]: 'true' })
+    await refused(distro, { [`BETTERMAN_${distro.toUpperCase()}_FULL`]: '' })
+  }))
+  await refused('debian', { ...dispatch, BETTERMAN_DEBIAN_FULL_INPUT: 'true', BETTERMAN_INGEST_SAMPLE: 'true' })
+  await refused('debian', { ...dispatch, BETTERMAN_INGEST_ENABLED: 'false' })
+  for (const distro of ['freebsd', 'macos']) {
+    await refused(distro, {})
+    await refused(distro, dispatch)
+  }
+})
+
+test('a skipped leg reports success and names the release it relied on', async t => {
+  const { check, skips } = await unchangedFixture(t)
+  const result = await check('debian')
+  skips(result)
+  const { cwd, settings, record } = result
+  const cli = (args, env) => spawnSync('python3', [resolve('scripts/dataset-workflow.py'), ...args], { cwd, env: { ...settings, ...env }, encoding: 'utf8' })
+  // The guards in the workflow keep promotion from running; the helper refuses it as well.
+  const promote = cli(['promote', 'debian'], { BETTERMAN_DEBIAN_FULL_PROMOTE: '1' })
+  assert.notEqual(promote.status, 0)
+  assert.match(promote.stderr, /Refusing to promote without this run's completed staging activation/)
+  assert.equal(cli(['finish', 'debian'], { BETTERMAN_JOB_STATUS: 'success', BETTERMAN_STEPS: '{"unchanged":{"outcome":"success"}}' }).status, 0)
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'dataset-results/debian.json'), 'utf8')), record)
+  const summary = cli(['summary'], { BETTERMAN_MATRIX: '{"include":[{"distro":"debian"}]}', BETTERMAN_MATRIX_RESULT: 'success' })
+  assert.equal(summary.status, 0, summary.stderr)
+  assert.ok(readFileSync(join(cwd, 'summary'), 'utf8').includes(`| debian | skipped: unchanged since ${record.releaseId} | success | not recorded |  |`))
+  // A failure later in the job still fails the leg.
+  assert.equal(cli(['finish', 'debian'], { BETTERMAN_JOB_STATUS: 'failure', BETTERMAN_STEPS: '{}' }).status, 1)
 })
