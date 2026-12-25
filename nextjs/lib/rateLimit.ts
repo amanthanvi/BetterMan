@@ -24,8 +24,10 @@ export function requestIdentifier(headers: Headers): string {
   return 'anonymous'
 }
 
-// How long a request may wait for its check, counted from its arrival.
-const CHECK_TIMEOUT_MS = 10_000
+// How long a check may wait in line before it is refused unsent.
+const MAX_WAIT_MS = 5_000
+// How long a check that was sent may take. Convex itself can hold a call for up to 5 s while it is busy.
+const ANSWER_TIMEOUT_MS = 10_000
 
 // The last check in line for each bucket. Checks that share a bucket run in order, because parallel
 // writes to one row conflict and retry in Convex; checks for different buckets never wait for each other.
@@ -55,13 +57,15 @@ export async function isRateLimited(headers: Headers, kind: 'search' | 'page'): 
 
   const identifier = requestIdentifier(headers)
   const tag = createHmac('sha256', key).update(identifier).digest('hex')
-  // Started before the wait in line: everyone ahead arrived earlier and gives up earlier, so a stuck
-  // line empties within one timeout, not one per request. An expired check never reaches Convex.
-  const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS)
+  const lastStart = performance.now() + MAX_WAIT_MS
   try {
-    const result = await inTurn(`${kind}:${tag}`, () =>
-      getConvexClient(signal).mutation(convexApi.rateLimit.consume, { kind, identifier, tag }),
-    )
+    const result = await inTurn(`${kind}:${tag}`, async () => {
+      // A stuck or overlong line is refused here, all at once. Each check that is sent gets the full
+      // time to answer: one sent with little time left would be given up on, and so would the next.
+      if (performance.now() > lastStart) return { allowed: false }
+      const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
+      return await getConvexClient(signal).mutation(convexApi.rateLimit.consume, { kind, identifier, tag })
+    })
     return !result.allowed
   } catch {
     // The Convex error can echo the arguments; log nothing from it.
