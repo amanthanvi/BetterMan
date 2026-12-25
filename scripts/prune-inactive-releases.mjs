@@ -304,7 +304,7 @@ async function sweepTable(run, { table, functionName, bounds, totals, counters, 
 export async function cleanupOrphanBlobs(run, options = {}) {
   const totals = { scanned: 0, orphans: 0, blobDeletes: 0, chunkDeletes: 0, storageDeletes: 0, oversizedSkipped: 0, pages: 0 }
   return sweepTable(run, { ...options, table: 'manPageContentBlobs', functionName: 'cleanupOrphanContentBlobsBatch',
-    bounds: { start: 100, min: 5 }, totals, counters: Object.keys(totals).filter(key => key !== 'pages') })
+    bounds: { start: 250, min: 5 }, totals, counters: Object.keys(totals).filter(key => key !== 'pages') })
 }
 
 export async function cleanupOrphanManifestFiles(run, options = {}) {
@@ -326,7 +326,7 @@ export async function cleanupOrphanDerivedCaches(run, options = {}) {
   const totals = { scanned: 0, orphans: 0, deleted: 0, unknownSkipped: 0, pages: 0 }
   for (const table of options.table ? [options.table] : DERIVED_TABLES) {
     const result = await sweepTable(run, { ...options, table, functionName: 'cleanupOrphanDerivedCachesBatch',
-      bounds: { start: 8, min: 1 }, totals: { scanned: 0, orphans: 0, deleted: 0, unknownSkipped: 0, pages: 0 },
+      bounds: { start: table === 'derivedLegacySignatures' ? 8 : 500, min: 1 }, totals: { scanned: 0, orphans: 0, deleted: 0, unknownSkipped: 0, pages: 0 },
       counters: ['scanned', 'orphans', 'deleted', 'unknownSkipped'] })
     for (const key of Object.keys(totals)) totals[key] += result[key]
   }

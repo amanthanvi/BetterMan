@@ -241,8 +241,39 @@ test('the orphan blob sweep also grows its page size back after a transient fail
     return { isDone: pages === 60, continueCursor: `c${pages}`, scanned: args.limit, orphans: 0, blobDeletes: 0, chunkDeletes: 0, storageDeletes: 0, oversizedSkipped: 0 }
   }
   await cleanupOrphanBlobs(run, { dryRun: true, ...quiet, retry: noPause })
-  assert.deepEqual(limits.slice(0, 4), [100, 50, 25, 12])
-  assert.equal(limits.at(-1), 100)
+  assert.deepEqual(limits.slice(0, 4), [250, 125, 62, 31])
+  assert.equal(limits.at(-1), 250)
+})
+
+// A backend that caps pages at `cap` rows and fails any call that would read more than `heavy` rows.
+function sweepBackend({ rows, cap, heavy = Infinity }) {
+  const visited = []
+  const stats = { calls: 0, visited }
+  return { stats, run: async (_, { cursor, limit }) => {
+    stats.calls += 1
+    const start = cursor === null ? 0 : Number(cursor)
+    const end = Math.min(rows, start + Math.min(limit, cap))
+    if (end - start > heavy) throw new Error('Too many bytes read in a single function execution')
+    for (let row = start; row < end; row += 1) visited.push(row)
+    return { scanned: end - start, orphans: 0, deleted: 0, unknownSkipped: 0, isDone: end === rows, continueCursor: String(end) }
+  } }
+}
+
+test('sweeps finish in few calls, and still visit every row once on a backend with the older caps', async () => {
+  const symbols = (run) => cleanupOrphanDerivedCaches(run, { ...quiet, retry: noPause, table: 'manPageSymbols' })
+  const blobs = (run) => cleanupOrphanBlobs(run, { ...quiet, retry: noPause })
+  for (const [sweep, cap, olderCap, minimum] of [[symbols, 500, 8, 1], [blobs, 250, 100, 5]]) {
+    const current = sweepBackend({ rows: 10_000, cap })
+    assert.equal((await sweep(current.run)).scanned, 10_000)
+    assert.equal(current.stats.calls, 10_000 / cap)
+    // An older backend trims the request to its own cap. Data too heavy for
+    // anything above the minimum size must still finish within the retries.
+    for (const heavy of [Infinity, minimum]) {
+      const older = sweepBackend({ rows: 1_000, cap: olderCap, heavy })
+      await sweep(older.run)
+      assert.deepEqual(older.stats.visited, Array.from({ length: 1_000 }, (_, row) => row))
+    }
+  }
 })
 
 test('stops on stalled, mismatched, or failing deletions', async () => {
@@ -262,7 +293,7 @@ test('sweeps orphan blobs across every page and honours dry run', async () => {
   const run = async (name, args) => { calls.push([name, args]); return pages.shift() }
   const totals = await cleanupOrphanBlobs(run, { dryRun: true, ...quiet, retry: noPause })
   assert.deepEqual(totals, { scanned: 57, orphans: 3, blobDeletes: 0, chunkDeletes: 0, storageDeletes: 0, oversizedSkipped: 1, pages: 2 })
-  assert.ok(calls.every(([name, args]) => name === 'maintenance:cleanupOrphanContentBlobsBatch' && args.dryRun === true && args.limit === 100))
+  assert.ok(calls.every(([name, args]) => name === 'maintenance:cleanupOrphanContentBlobsBatch' && args.dryRun === true && args.limit === 250))
   await assert.rejects(cleanupOrphanBlobs(async () => ({ isDone: false, scanned: 1 }), { dryRun: true, ...quiet, retry: noPause }), /continuation cursor/)
 })
 
@@ -495,7 +526,7 @@ test('sweep-only selects one table, resumes it and never previews or deletes rel
   }, options, quiet)
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], 'maintenance:cleanupOrphanDerivedCachesBatch')
-  assert.deepEqual(calls[0][1], { table: 'manPageSymbols', cursor: 'saved', limit: 8, dryRun: true })
+  assert.deepEqual(calls[0][1], { table: 'manPageSymbols', cursor: 'saved', limit: 500, dryRun: true })
   assert.throws(() => parseOptions({ BETTERMAN_PRUNE_START_CURSOR: 'saved' }), /single sweep/)
   assert.throws(() => parseOptions({ BETTERMAN_PRUNE_SWEEP: 'typo' }), /Invalid sweep/)
 })
@@ -546,10 +577,10 @@ test('persistent admin client calls internal functions without spawning CLI proc
 })
 
 test('all sweeps request server maxima and reject a repeated cursor', async () => {
-  for (const [sweep, maximum] of [[cleanupOrphanBlobs, 100], [cleanupOrphanManifestFiles, 100], [cleanupOrphanDerivedCaches, 8]]) {
+  for (const [sweep, maxima] of [[cleanupOrphanBlobs, [250]], [cleanupOrphanManifestFiles, [100]], [cleanupOrphanDerivedCaches, [500, 8, 500]]]) {
     const limits = []
     await sweep(async (_, args) => { limits.push(args.limit); return { scanned: 0, isDone: true } }, quiet)
-    assert.ok(limits.every(value => value === maximum))
+    assert.deepEqual(limits, maxima)
     await assert.rejects(sweep(async () => ({ scanned: 1, isDone: false, continueCursor: 'same' }), { ...quiet, startCursor: 'same' }), /did not advance/)
   }
 })

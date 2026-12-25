@@ -127,9 +127,9 @@ describe("derived cache cleanup", () => {
       }));
       return ids;
     });
-    const args = { table: "derivedSignatureCache" as const, cursor: null, limit: 100 };
+    const args = { table: "derivedSignatureCache" as const, cursor: null, limit: 1000 };
     expect(await t.mutation(internal.maintenance.cleanupOrphanDerivedCachesBatch, { ...args, dryRun: true }))
-      .toMatchObject({ limit: 8, scanned: 4, orphans: 1, deleted: 0 });
+      .toMatchObject({ limit: 500, scanned: 4, orphans: 1, deleted: 0 });
     expect(await t.run((ctx) => ctx.db.get(ids[2]))).not.toBeNull();
     expect(await t.mutation(internal.maintenance.cleanupOrphanDerivedCachesBatch, args)).toMatchObject({ orphans: 1, deleted: 1 });
     expect(await t.run((ctx) => Promise.all(ids.slice(0, 2).map((id) => ctx.db.get(id))))).not.toContain(null);
@@ -179,8 +179,8 @@ it("sweeps orphan symbols in bounded batches while retaining live production own
     await ctx.db.delete(missingRelease);
     return {live,missingPage,gone};
   });
-  const args={table:"manPageSymbols" as const,cursor:null,limit:100};
-  expect(await t.mutation(internal.maintenance.cleanupOrphanDerivedCachesBatch,{...args,dryRun:true})).toMatchObject({limit:8,scanned:3,orphans:2,deleted:0});
+  const args={table:"manPageSymbols" as const,cursor:null,limit:1000};
+  expect(await t.mutation(internal.maintenance.cleanupOrphanDerivedCachesBatch,{...args,dryRun:true})).toMatchObject({limit:500,scanned:3,orphans:2,deleted:0});
   expect(await t.run(ctx=>ctx.db.get(ids.gone))).not.toBeNull();
   expect(await t.mutation(internal.maintenance.cleanupOrphanDerivedCachesBatch,args)).toMatchObject({scanned:3,orphans:2,deleted:2});
   expect(await t.run(ctx=>ctx.db.get(ids.live))).not.toBeNull();
