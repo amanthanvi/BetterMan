@@ -50,7 +50,7 @@ for (const filePath of typescriptFiles(convexRoot)) {
   publicFunctions += inspected.length
   for (const match of inspected) {
     const functionName = `${fileName}:${match[1]}`
-    const stageProperty = match[3].match(/^\s*stage\s*:\s*([^,\n]+),?\s*$/m)?.[1]
+    const stageProperty = match[3].match(/\bstage["']?\s*:\s*([^,\n]+)/)?.[1].trim()
     const nextExport = source.indexOf('\nexport const ', match.index + match[0].length)
     const functionSource = source.slice(match.index, nextExport === -1 ? source.length : nextExport)
 
