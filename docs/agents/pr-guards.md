@@ -173,8 +173,9 @@ Run it locally with
 
 ## Jobs a pull request skips
 
-The `scope` job in `ci.yml` runs `scripts/ci-scope.mjs`, which reads the files the
-pull request changes and sets two outputs:
+The `scope` job in `ci.yml` runs the base branch's copy of `scripts/ci-scope.mjs`, so
+a pull request cannot loosen its own rules. The script reads the files the pull
+request changes and sets two outputs:
 
 | Output | "false" when | Skips |
 | --- | --- | --- |

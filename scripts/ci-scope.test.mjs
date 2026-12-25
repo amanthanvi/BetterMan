@@ -60,6 +60,13 @@ test('reads the pull request side of a merge commit, and runs everything otherwi
   git(['merge', '-q', '--no-ff', '-m', 'merge 2', 'move'])
   assert.equal(flags(decide('pull_request', 'main', git)), 'web ingestion')
 })
+test('works as a copy outside the repository, as ci.yml runs it', () => {
+  const copy = join(root, 'copy.mjs'), output = join(root, 'output')
+  writeFileSync(copy, readFileSync(new URL('ci-scope.mjs', import.meta.url)))
+  writeFileSync(output, '')
+  execFileSync(process.execPath, [copy], { cwd: root, env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: output } })
+  assert.equal(readFileSync(output, 'utf8'), 'web=true\ningestion=true\n')
+})
 test('a git failure runs everything', () => {
   assert.equal(flags(decide('pull_request', 'main', () => { throw new Error('no git') })), 'web ingestion')
 })
@@ -122,4 +129,6 @@ test('ci.yml skips only on an explicit "false", even when the scope job fails', 
   }
   assert.match(job('ingestion'), /^ {4}needs: scope\n {4}if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.ingestion != 'false' && /m)
   for (const name of ['ci_contracts', 'dependency_review']) assert.doesNotMatch(job(name), /needs:/, name)
+  assert.match(job('scope'), /git show HEAD\^1:scripts\/ci-scope\.mjs/, 'the rules come from the base branch')
+  assert.doesNotMatch(job('scope'), /node scripts\/ci-scope\.mjs/)
 })
