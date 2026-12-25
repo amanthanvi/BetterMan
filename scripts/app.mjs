@@ -137,8 +137,8 @@ export async function waitUntil(what, { child, log }, ready, limit, { quiet = 50
     // Checked after `ready`: something else may be answering in the place of a process that has ended.
     if (child.exitCode !== null || child.signalCode !== null || !child.pid) throw failed(`exited (${child.exitCode ?? child.signalCode ?? 'not started'})`)
     if (isReady) return
-    // A last line like `- Collecting TypeScript errors` means that the details are still coming.
-    if (text.includes('✖') && Date.now() > since + (/(^|\n)- [^\n]*$/.test(text) ? 12 * quiet : quiet)) throw failed('reported an error')
+    // Convex marks errors with ✖ and esbuild with ✘. A last line like `- Collecting TypeScript errors` means that the details are still coming.
+    if (/[✖✘]/.test(text) && Date.now() > since + (/(^|\n)- [^\n]*$/.test(text) ? 12 * quiet : quiet)) throw failed('reported an error')
     if (Date.now() > end) throw failed(`was not ready after ${limit / 1000} s`)
     await sleep(100)
   }
@@ -387,10 +387,10 @@ export class App {
     // Children use this Node.js, whatever `node` a login shell would find.
     const env = { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`, CONVEX_AGENT_MODE: 'anonymous', NEXT_TELEMETRY_DISABLED: '1' }
 
-    if (!(this.state.url === url && this.state.mode === mode && isRunning(this.state.next))) {
-      await this.stopNext()
-      if (await portBusy(port)) throw new AppError(`port ${port} is in use by something app:up did not start; stop it or pass --port`)
-    }
+    if (!isRunning(this.state.next)) await this.stopNext() // Its children can outlive it.
+    const reuse = this.state.next && this.state.url === url
+    if (!reuse && await portBusy(port)) throw new AppError(`port ${port} is in use by something app:up did not start; stop it or pass --port`)
+    if (!reuse || this.state.mode !== mode) await this.stopNext()
 
     // What `pnpm install` last put in place, which can trail the committed lockfile.
     const installed = hashOf(String(readIfFile(join(this.root, 'node_modules/.pnpm/lock.yaml'))))
@@ -401,12 +401,19 @@ export class App {
       await timed('convex', async () => {
         await this.stopNext() // It caches what Convex told it.
         await stop(this.state.convex)
-        await this.moveConvexPorts()
-        const started = start(process.execPath, [convexBin, 'dev', '--tail-logs', 'disable'], { cwd: this.root, env, log: this.log('convex') })
-        this.save({ convex: started.server, convexKey: null })
-        try {
-          await waitUntil('Convex', started, (log) => log.includes('Convex functions ready'), LIMITS.convex)
-        } catch (error) { await stop(started.server); this.save({ convex: null }); throw error }
+        for (let again = true; ; again = false) {
+          await this.moveConvexPorts()
+          const started = start(process.execPath, [convexBin, 'dev', '--tail-logs', 'disable'], { cwd: this.root, env, log: this.log('convex') })
+          this.save({ convex: started.server, convexKey: null })
+          try {
+            await waitUntil('Convex', started, (log) => log.includes('Convex functions ready'), LIMITS.convex)
+            break
+          } catch (error) {
+            await stop(started.server); this.save({ convex: null })
+            // Another checkout that started at the same moment got the port. It is taken now, so the next try moves.
+            if (!again || !/BadAdminKey|local backend .*running on/.test(error.message)) throw error
+          }
+        }
         this.save({ convexKey })
       })
     }
@@ -432,7 +439,8 @@ export class App {
         await this.run(`setting ${name}`, [convexBin, 'env', 'set', name, value], { cwd: this.root, env, log: this.log(`env-${name}`) }, LIMITS.convexEnv)
       }
     }
-    const seedKey = fingerprint(this.root, ['scripts/seed-convex-e2e.mjs'], [local.CONVEX_DEPLOYMENT, appEnv.BETTERMAN_E2E_UNSCORED === '1'])
+    // The functions in convex/ store the data, so they decide what it looks like as much as the seed does.
+    const seedKey = fingerprint(this.root, ['scripts/seed-convex-e2e.mjs', ...CONVEX_INPUTS], [local.CONVEX_DEPLOYMENT, appEnv.BETTERMAN_E2E_UNSCORED === '1'])
     const seed = () => timed('seed', async () => {
       this.save({ seedKey: null })
       await setConvexEnv()

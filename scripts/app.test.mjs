@@ -24,7 +24,8 @@ const FILES = {
       setTimeout(() => { fs.appendFileSync('convex-env', process.argv.slice(4).join('=') + '\\n'); fs.rmdirSync('convex-env-busy'); process.exit(0) }, 100)
       return
     }
-    if (fs.existsSync('fail-push')) { console.log('✖ TypeScript typecheck via tsc failed.\\nconvex/packages.ts:1 is wrong'); setInterval(() => {}, 1000); return }
+    if (fs.existsSync('fail-race')) { fs.rmSync('fail-race'); console.log('✖ BadAdminKey: The provided admin key was invalid for this instance'); process.exit(1) }
+    if (fs.existsSync('fail-push')) { console.log(fs.readFileSync('fail-push', 'utf8') + ' failed\\nconvex/packages.ts:1 is wrong'); setInterval(() => {}, 1000); return }
     if (fs.existsSync('fail-convex')) { console.log('schema is wrong'); process.exit(3) }
     const backend = require('child_process').spawn(process.execPath, ['-e', "require('http').createServer((q, r) => r.end()).listen(0, '127.0.0.1', function () { console.log(this.address().port) })"], { stdio: ['ignore', 'pipe', 'ignore'] })
     fs.writeFileSync('backend-pid', String(backend.pid))
@@ -117,7 +118,7 @@ describe('app', { concurrency: 4 }, () => {
     assert.deepEqual(c.calls(), ['next build', 'next start'], 'an untracked source file does')
     appendFileSync(join(c.root, 'convex/schema.ts'), '2')
     await c.up()
-    assert.deepEqual(c.calls(), [...CONVEX, 'next build', 'next start'])
+    assert.deepEqual(c.calls(), [...CONVEX, ...SEED, 'next build', 'next start'].sort(), 'its functions store the seeded data')
     writeFileSync(join(c.root, 'nextjs/.next/BUILD_ID'), 'someone else built this')
     await c.up()
     assert.deepEqual(c.calls(), ['next build', 'next start'], 'a build made outside app:up is not trusted')
@@ -274,11 +275,30 @@ describe('app', { concurrency: 4 }, () => {
 
   test('an error Convex only prints is reported long before the deadline', async (t) => {
     const c = await checkout(t)
-    writeFileSync(join(c.root, 'fail-push'), '')
-    const from = Date.now()
-    await assert.rejects(c.up(), /Convex reported an error[\s\S]*convex\/packages\.ts:1 is wrong/)
-    assert.ok(Date.now() - from < 20_000)
-    assert.equal((await c.status()).convex, false)
+    for (const mark of ['✖', '✘ [ERROR]']) { // Convex's own, and esbuild's for syntax and imports.
+      writeFileSync(join(c.root, 'fail-push'), mark)
+      const from = Date.now()
+      await assert.rejects(c.up(), /Convex reported an error[\s\S]*convex\/packages\.ts:1 is wrong/)
+      assert.ok(Date.now() - from < 20_000)
+      assert.equal((await c.status()).convex, false)
+    }
+  })
+
+  test('losing the Convex port to a checkout that started at the same moment is tried again', async (t) => {
+    const c = await checkout(t)
+    writeFileSync(join(c.root, 'fail-race'), '')
+    assert.equal((await c.up()).pages, 15)
+    assert.equal(c.calls().filter((call) => call === 'convex dev').length, 2)
+  })
+
+  test('a busy port does not cost the server that is running', async (t) => {
+    const c = await checkout(t)
+    await c.up()
+    const other = createServer().listen(0, '127.0.0.1')
+    await once(other, 'listening')
+    t.after(() => other.close())
+    await assert.rejects(c.up({ port: other.address().port }), /is in use/)
+    assert.equal((await c.status()).next, true)
   })
 
   test('two checkouts racing for one port never share a server', async (t) => {
