@@ -67,6 +67,22 @@ test('works as a copy outside the repository, as ci.yml runs it', () => {
   execFileSync(process.execPath, [copy], { cwd: root, env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: output } })
   assert.equal(readFileSync(output, 'utf8'), 'web=true\ningestion=true\n')
 })
+test('takes the base branch from the event, not from GITHUB_BASE_REF', () => {
+  const event = join(root, 'event.json'), output = join(root, 'output')
+  const run = (base) => {
+    writeFileSync(output, '')
+    writeFileSync(event, base)
+    execFileSync(process.execPath, [fileURLToPath(new URL('ci-scope.mjs', import.meta.url))], { cwd: root, env: { ...process.env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'main', GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output } })
+    return readFileSync(output, 'utf8')
+  }
+  const on = (ref) => JSON.stringify({ pull_request: { base: { ref } } })
+  git(['checkout', '-qB', 'docs-only', 'main'])
+  commit('docs/event.md', '1')
+  git(['checkout', '-q', 'main'])
+  git(['merge', '-q', '--no-ff', '-m', 'merge 3', 'docs-only'])
+  assert.equal(run(on('main')), 'web=false\ningestion=false\n')
+  for (const other of [on('lower-pull-request'), '{}', 'not json']) assert.equal(run(other), 'web=true\ningestion=true\n', other)
+})
 test('a git failure runs everything', () => {
   assert.equal(flags(decide('pull_request', 'main', () => { throw new Error('no git') })), 'web ingestion')
 })

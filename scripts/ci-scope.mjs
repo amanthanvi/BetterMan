@@ -11,7 +11,7 @@
 // always run.
 
 import { execFileSync } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 // Ingestion files that web tests, the performance fixture or Convex tests read. A change to
@@ -47,6 +47,15 @@ export function changedFiles(git) {
   return git(['diff', '--name-only', '--no-renames', '-z', parents[0], 'HEAD']).split('\0').filter(Boolean)
 }
 
+// Not GITHUB_BASE_REF: in a GitHub stack that says main for every pull request, whatever it targets.
+export function baseRefOf(eventPath) {
+  try {
+    return JSON.parse(readFileSync(eventPath, 'utf8')).pull_request.base.ref
+  } catch {
+    return undefined // Unknown counts as another branch, so every job runs.
+  }
+}
+
 export function decide(eventName, baseRef, git) {
   if (eventName !== 'pull_request') return everything(`${eventName || 'unknown event'} runs every job`)
   if (baseRef !== 'main') return everything('the base branch is not main')
@@ -59,7 +68,7 @@ export function decide(eventName, baseRef, git) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const git = (args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-  const { web, ingestion, reason } = decide(process.env.GITHUB_EVENT_NAME, process.env.GITHUB_BASE_REF, git)
+  const { web, ingestion, reason } = decide(process.env.GITHUB_EVENT_NAME, baseRefOf(process.env.GITHUB_EVENT_PATH), git)
   const lines = `web=${web}\ningestion=${ingestion}\n`
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, lines)
   // JSON keeps a file name with a newline from starting a workflow command.
