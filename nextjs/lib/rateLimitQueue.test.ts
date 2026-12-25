@@ -113,6 +113,8 @@ describe('on a controlled clock', () => {
 
     const admitted = [...Array(LIMIT).fill(false), ...Array(30).fill(true)]
     expect(limited(outcomes)).toEqual([...admitted, ...admitted])
+    // Every check was sent: none was refused for waiting, so the refusals above are the limit's own.
+    expect(calls).toBe(2 * burst.length)
     expect(mostAtOnce).toBe(1)
   })
 
