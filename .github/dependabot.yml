@@ -29,6 +29,23 @@ updates:
           - "*"
         exclude-patterns:
           - "github/codeql-action/*"
+          - "actions/checkout"
+          - "actions/setup-node"
+          - "actions/upload-artifact"
+          - "pnpm/action-setup"
+        update-types:
+          - "minor"
+          - "patch"
+      # The performance_budgets job uses these, and any change to that job needs the
+      # perf-budget-change label and a Budget section (docs/agents/pr-guards.md), which someone
+      # has to add by hand. Kept apart so they do not hold up the other actions.
+      performance-job-actions:
+        applies-to: version-updates
+        patterns:
+          - "actions/checkout"
+          - "actions/setup-node"
+          - "actions/upload-artifact"
+          - "pnpm/action-setup"
         update-types:
           - "minor"
           - "patch"
