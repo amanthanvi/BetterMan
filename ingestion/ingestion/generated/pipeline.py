@@ -36,6 +36,8 @@ from ingestion.generated.provider import (
 from ingestion.generated.safety import has_forbidden_chars, is_destructive
 from ingestion.generated.tldr import Example, TldrIndex, TldrResult, tldr_examples
 
+# Finish reasons with which the provider, not the model, cut an answer short.
+_PROVIDER_STOPS = frozenset({"insufficient_system_resource", "aborted"})
 TARGET_EXAMPLES = 3
 MAX_EXAMPLES = 5
 # Destructive or remote-execution shapes a generated example must never show.
@@ -145,6 +147,8 @@ class GenerationStats:
     rejected_examples: Counter[str] = field(default_factory=Counter)
     invalid_responses: Counter[str] = field(default_factory=Counter)
     failed_pages: int = 0
+    # Failed pages where the provider failed too, so validation is not the cause.
+    provider_failed_pages: int = 0
     finish_reasons: Counter[str] = field(default_factory=Counter)
     content_shapes: Counter[str] = field(default_factory=Counter)
 
@@ -245,6 +249,7 @@ class Generator:
         phrases: list[str] = []
         notes: list[str] = []
         rejected = 0
+        provider_failed = False
         part = GeneratedPart(
             provider=self.provider.config.provider,
             model=self.provider.config.model,
@@ -279,7 +284,9 @@ class Generator:
                     exc.partial = part
                 raise
             if completion is None:
+                provider_failed = True
                 continue
+            provider_failed = provider_failed or completion.finish_reason in _PROVIDER_STOPS
             part.prompt_tokens += completion.prompt_tokens
             part.completion_tokens += completion.completion_tokens
             part.usd += completion.billed_usd or 0.0
@@ -323,6 +330,8 @@ class Generator:
                 notes = parsed.problems
         if not summary and not phrases and not accepted:
             self._count("failed_pages")
+            if provider_failed:
+                self._count("provider_failed_pages")
             return None
         part.summary = summary
         part.examples = accepted

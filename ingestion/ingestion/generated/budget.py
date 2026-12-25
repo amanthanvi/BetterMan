@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ingestion.generated.completion import Completion
+
 HOUR = 3600.0
 DAY = 24 * HOUR
 # (name, seconds, Go cap in USD) for DeepSeek V4.1 Flash on the Go plan.
@@ -118,6 +120,8 @@ class Checkpoint:
     ledger: list[list[float]] = field(default_factory=list)  # [timestamp, usd]
     paused_until: float = 0.0
     totals: dict[str, float] = field(default_factory=dict)
+    # Set once a scheduled run covers every candidate (completion.py).
+    completion: Completion | None = None
 
     @classmethod
     def load(cls, path: Path | None, *, now: float | None = None) -> Checkpoint:
@@ -140,25 +144,23 @@ class Checkpoint:
             ledger=ledger,
             paused_until=max(0.0, paused),
             totals={k: float(v) for k, v in data.get("totals", {}).items() if isinstance(k, str)},
+            completion=Completion.parse(data.get("completion")),
         )
 
     def save(self) -> None:
         if self.path is None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        data: dict[str, object] = {
+            "version": CHECKPOINT_VERSION,
+            "ledger": self.ledger,
+            "pausedUntil": self.paused_until,
+            "totals": self.totals,
+        }
+        if self.completion is not None:
+            data["completion"] = self.completion.to_json()
         tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(
-            json.dumps(
-                {
-                    "version": CHECKPOINT_VERSION,
-                    "ledger": self.ledger,
-                    "pausedUntil": self.paused_until,
-                    "totals": self.totals,
-                },
-                indent=1,
-            ),
-            encoding="utf-8",
-        )
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         tmp.replace(self.path)
 
     def add(self, key: str, amount: float = 1) -> None:

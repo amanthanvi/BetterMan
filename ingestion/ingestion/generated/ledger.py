@@ -106,6 +106,8 @@ def checkpoint_from_zip(data: bytes) -> bytes:
 
 
 def validate_checkpoint(raw: bytes) -> None:
+    """Checks the ledger only. A bad completion marker must not cost a valid
+    ledger; `Checkpoint.load` ignores it."""
     try:
         data = json.loads(raw)
     except ValueError as exc:
