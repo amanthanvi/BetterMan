@@ -334,6 +334,8 @@ def test_fedora_catalog_binds_filelists_to_primary_and_requires_duplicate_versio
 ):
     import hashlib
     import json
+    import sqlite3
+    from contextlib import closing
     from pathlib import Path
 
     from compression.zstd import compress
@@ -358,11 +360,15 @@ def test_fedora_catalog_binds_filelists_to_primary_and_requires_duplicate_versio
 </package>
 </metadata>"""
     entry = primary[primary.index("<package ") : primary.index("</metadata>")]
-    primary = primary.replace(entry, entry + entry.replace('ver="1"', 'ver="2"'))
+    newer, newer_digest = entry.replace('ver="1"', 'ver="2"'), "c" * 64
+    primary = primary.replace(entry, entry + newer.replace(digest, newer_digest))
     files = f'''<filelists xmlns="http://linux.duke.edu/metadata/filelists">
 <package name="fixture" arch="x86_64" pkgid="{pkgid}">
 <file>/usr/share/man/man1/fixture.1</file>
 <file>/usr/share/doc/site/a\\b.html</file>
+</package>
+<package name="fixture" arch="x86_64" pkgid="{newer_digest}">
+<file>/usr/share/man/man1/fixture-next.1</file>
 </package>
 </filelists>'''
     blobs = {
@@ -404,6 +410,10 @@ def test_fedora_catalog_binds_filelists_to_primary_and_requires_duplicate_versio
     _, packages, available = fedora.catalog(tmp_path / "indexes", pinfile)
     assert [(p.name, p.version) for p in packages] == [("fixture", "0:1-1")]
     assert available["fixture"].license == "MIT"
+    with closing(sqlite3.connect(tmp_path / "indexes/owners.sqlite3")) as owners:
+        assert owners.execute("SELECT path FROM owners").fetchall() == [
+            ("usr/share/man/man1/fixture.1",)
+        ]
     for versions, error in [
         ({}, "Multiple Fedora package versions"),
         ({"fixture": "0:1-1", "missing": "1"}, "Pinned Fedora version unavailable"),

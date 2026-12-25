@@ -18,13 +18,15 @@ function checkWithQuery(t, args) {
   return spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' })
 }
 
-test('a new public query may not accept stage, also in one-line args or as a union', (t) => {
-  const allowed = checkWithQuery(t, '{ distro: distroValidator, name: v.string() }')
+test('a new public query may not accept stage, however the key is written', (t) => {
+  const allowed = checkWithQuery(t, '{\n    // stage: resolved on the server\n    distro: distroValidator,\n    kind: v.literal("stage:one"),\n  }')
   assert.equal(allowed.status, 0, allowed.stderr)
   for (const args of [
     '{\n    stage: datasetStageValidator,\n    distro: distroValidator,\n  }',
     '{ distro: distroValidator, stage: datasetStageValidator }',
     '{ stage: datasetStageValidator, distro: distroValidator }',
+    '{ stage, distro: distroValidator }',
+    '{ distro: distroValidator, ["stage"]: datasetStageValidator }',
     '{\n    "stage": v.union(v.literal("staging"), v.literal("prod")),\n  }',
   ]) {
     const result = checkWithQuery(t, args)
