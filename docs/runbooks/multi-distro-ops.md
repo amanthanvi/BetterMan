@@ -66,7 +66,7 @@ Full imports read pinned archives, so a scheduled leg first asks whether anythin
 1. The active staging and production releases are the same release.
 2. Its release ID records a full import (`mandoc:host`) and a full 40-digit commit that is an ancestor of the commit being run.
 3. No input file differs between those two commits. `INPUT_PATHS` and `input_paths()` in `scripts/dataset-workflow.py` hold the list and the reason for each exclusion: all of `ingestion/` except the generated layer, tests, benchmarks, README and other distros' pins; this workflow and its helper; and the Convex files that turn uploads into stored rows. `pnpm ops:test` fails when a new import is missing from the list.
-4. The release is less than 95 days old, so changes the diff cannot see, such as the runner's mandoc package, still arrive. With a monthly schedule that allows up to three skips in a row before the next refresh.
+4. The release is less than 95 days old, so changes the diff cannot see, such as the runner's mandoc package, still arrive. With a monthly schedule that allows up to three skips in a row before the next refresh. The same limit applies to a page the last import dropped for a passing reason, such as a renderer timeout on a slow runner: dispatch the distro if its failure count was higher than usual.
 
 Anything else ingests as usual, including a failed request, an unexpected response or a git error. The job log gives the reason in one line: `[dataset] Ingesting debian: 1 input files changed since <commit>, including ingestion/uv.lock`.
 
