@@ -7,6 +7,8 @@ export default defineConfig({
     timeout: 5_000,
   },
   retries: process.env.CI ? 1 : 0,
+  // As in CI (half of 4 cores). More local workers share one IP address and hit the rate limits.
+  workers: process.env.CI ? undefined : 2,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000',

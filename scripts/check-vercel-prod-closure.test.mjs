@@ -9,6 +9,11 @@ import { check, describeFailure, runPnpm, vercelPaths, whyArgs } from './check-v
 const ok = (value) => ({ code: 0, stdout: typeof value === 'string' ? value : JSON.stringify(value) })
 const found = (field = 'devDependencies', via = []) => [{ name: 'vercel', dependents: [via.reduceRight((inner, name) => ({ name, dependents: [inner] }), { name: 'root', depField: field })] }]
 
+// This file's own temporary directory: one test counts what check() leaves behind, and the same test
+// may be running in another worktree.
+const scratchRoot = mkdtempSync(join(tmpdir(), 'vercel-closure-run-'))
+process.env.TMPDIR = scratchRoot
+
 // Decision logic with injected pnpm output, run against a tiny fake repository root.
 const fake = mkdtempSync(join(tmpdir(), 'vercel-closure-fake-'))
 for (const f of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) writeFileSync(join(fake, f), 'x')
@@ -84,7 +89,7 @@ test('vercelPaths rejects untrusted output', () => {
 
 // Real pnpm against scratch workspaces. `file:` packages resolve offline.
 const root = mkdtempSync(join(tmpdir(), 'vercel-closure-test-'))
-after(() => { rmSync(root, { recursive: true, force: true }); rmSync(fake, { recursive: true, force: true }) })
+after(() => rmSync(scratchRoot, { recursive: true, force: true }))
 const packageManager = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).packageManager
 const json = (file, value) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, JSON.stringify(value)) }
 const STORE = ['--store-dir', join(root, 'store')]
