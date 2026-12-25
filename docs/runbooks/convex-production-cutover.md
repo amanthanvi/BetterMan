@@ -93,8 +93,10 @@ Promotion copies manifest-verified, sealed, hydrated active release pointers fro
 Before promotion, record each affected distro's current prod `datasetReleaseId` through public `getInfo` (exposed at `/api/v1/info?distro=…`). Keep these IDs for [manual rollback](bad-ingestion-release.md).
 
 Promote with the workflow, authorizing each full archive you inspected. Do not post to
-`/ingest/promote` by hand: the server holds full archives there, but it promotes a
-curated release without any authorization.
+`/ingest/promote` by hand: the server holds full archives there unless the request
+authorizes them, but it promotes a curated release without any authorization. The
+workflow promotes on the deployment set in the GitHub `production` environment, so
+check that those values point to the deployment you just imported into.
 
 ```bash
 gh workflow run update-dataset -f ingest=false -f promote=true \
@@ -105,8 +107,8 @@ gh workflow run update-dataset -f ingest=false -f promote=true \
 An unscored full-Debian staging release is skipped with
 `FULL_DEBIAN_TIER_REQUIRED` (even with owner authorization), while other eligible
 distros promote. Debian's prod pointer stays unchanged; stage a scored replacement
-before retrying it. A full archive without its authorization is skipped with
-`FULL_<DISTRO>_PROMOTION_HELD`, and its job still succeeds.
+before retrying it. A full archive without its authorization stays in staging and its
+job still succeeds; the Dataset summary shows `full <Distro> promotion held`.
 
 For a release you inspected before dispatching, supply its saved ID explicitly:
 
@@ -122,15 +124,12 @@ time. Supply all seven IDs to pin all of them. Pinning does not authorize a full
 archive; `-f <distro>_full_promote=true` does. See the input validation limits in the
 [multi-distro runbook](multi-distro-ops.md#run-ingestion--promotion-github-actions).
 
-The expected-ID map is optional for manual callers, but supply an entry for
-every selected distro to prevent a concurrent activation from replacing a
-verified candidate. A mismatch returns `409 STAGING_RELEASE_CONFLICT` and rolls
-back the entire request. An expected ID already on prod is acknowledged without
-pointer/history writes, even if staging has since advanced. The nonforced derived
-scheduler deduplicates healthy work and re-arms failed work. Full-Debian releases still require
-explicit approval through `debian_full_promote` / `BETTERMAN_DEBIAN_FULL_PROMOTE`;
-CAS never authorizes the held release. The contract header is mandatory:
-`409 INGEST_CONTRACT_MISMATCH` means use matching code/deployment, not omit CAS.
+Pin every distro you verified, so a concurrent activation cannot replace it. A
+mismatch fails only that distro's job, before it changes production. If staging has
+moved on since your inspection, a pinned dispatch fails even when production already
+serves the pinned release, so check public `getInfo` first.
+`409 INGEST_CONTRACT_MISMATCH` means the workflow and the deployed Convex functions
+are on different contract versions.
 See [deploy recovery](multi-distro-ops.md#deploy-and-activation-recovery) for
 version-skew behavior and the active-run deployment boundary.
 
@@ -142,7 +141,8 @@ Promote-only intentionally ignores distro selectors and attempts all active stag
 export NEXT_PUBLIC_CONVEX_URL="$BETTERMAN_CONVEX_URL"
 export CONVEX_URL="$BETTERMAN_CONVEX_URL"
 export BETTERMAN_CHECK_DISTROS=debian,ubuntu,fedora,arch,alpine
-export BETTERMAN_MIN_PAGE_COUNT=20000 # fails a curated import
+# A curated import fails this minimum.
+export BETTERMAN_MIN_PAGE_COUNT=20000
 
 pnpm convex:prod-check
 ```
@@ -157,7 +157,7 @@ curl -fsS https://betterman.sh/api/v1/man/tar/1
 
 ## Rollback
 
-If prod verification fails after promotion, follow [Bad ingestion release published](bad-ingestion-release.md) to manually activate the saved previous prod release directly on `prod`, preserving manifest, seal, and hydration checks. Do not delete releases during incident response; leave old documents available for rollback. Once the incident is closed, remove superseded releases with the `prune-releases` workflow (see `docs/runbooks/multi-distro-ops.md`), which retains the newest verified inactive release per distro.
+If prod verification fails after promotion, follow [Bad ingestion release published](bad-ingestion-release.md) to manually activate the saved previous prod release directly on `prod`, preserving manifest, seal, and hydration checks; for a full archive, use its staging and promotion procedure. Do not delete releases during incident response; leave old documents available for rollback. Once the incident is closed, remove superseded releases with the `prune-releases` workflow (see `docs/runbooks/multi-distro-ops.md`), which retains the newest verified inactive release per distro.
 
 ## B4 tier gate and legacy serving
 
