@@ -30,8 +30,13 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # The base branch's copy decides, so a pull request cannot loosen the rules it is judged by.
+      # Without one there is no output, and every job runs.
       - id: scope
-        run: node scripts/ci-scope.mjs
+        run: |
+          if git show HEAD^1:scripts/ci-scope.mjs > "$RUNNER_TEMP/ci-scope.mjs"; then
+            node "$RUNNER_TEMP/ci-scope.mjs"
+          fi
 
   ci_contracts:
     name: ci_contracts
