@@ -164,12 +164,13 @@ export async function servingReleases(distro: Distro, lang: TranslatedLang, now 
 /**
  * The reads behind this view's release that Convex has not answered yet. A
  * serverless instance can be paused once the response is sent, which would lose
- * their answers, so the proxy hands them to `waitUntil`.
+ * their answers, so the proxy hands them to `waitUntil`. Debian's read may start
+ * only once the distro's own has answered, so it is looked up after that one.
  */
 export function pendingReads(distro: Distro, lang: TranslatedLang | null): Promise<unknown> | undefined {
-  const own = lang ? both.get(`${distro}:${lang}`) : releases.get(distro)
-  const pending = [own?.pending, releases.get('debian')?.pending].filter((read) => read !== undefined)
-  return pending.length ? Promise.all(pending) : undefined
+  const own = (lang ? both.get(`${distro}:${lang}`) : releases.get(distro))?.pending
+  const debian = () => releases.get('debian')?.pending
+  return own ? own.then(debian) : debian()
 }
 
 /** The part of the cache key a translation adds after the English release. */

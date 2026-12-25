@@ -207,6 +207,16 @@ describe('a read that is still unanswered when the response goes out', () => {
     expect(await view(path)).toMatchObject({ release: 'en-B', waited: 0, kept: [] })
   })
 
+  it.each(['/man/probe/1?distro=arch', '/man/probe/1?distro=arch&lang=de'])('keeps a fresh server up for Debian\'s read too, which starts after the view gave up: %s', async (path) => {
+    // Nothing known, no release of its own, and each read outlasts the view.
+    backend.infoMs = 2000
+    const first = await view(path)
+    expect(first).toMatchObject({ release: 'unknown', kept: [{ settledAt: null }] })
+    await vi.advanceTimersByTimeAsync(4000 - first.waited)
+    expect(first.kept).toEqual([{ at: first.waited, settledAt: 4000 }])
+    expect(await view(path)).toMatchObject({ release: 'en-A', waited: 0, kept: [] })
+  })
+
   it('stops keeping the server up for a hung read, however many views it had', async () => {
     await view('/man/probe/1')
     backend.infoMs = 10 * RELEASE_TTL_MS
