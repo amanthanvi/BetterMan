@@ -12,7 +12,7 @@ import { App, AppError, deploymentProblem, fingerprint, finish, isRunning, parse
 
 // A checkout whose Convex, Next.js and seed are small scripts that append what they did to `calls`.
 const FILES = {
-  'package.json': '{}', 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.gitignore': 'node_modules\n.local-app\n.env.local\n.next\n_bm\ncalls\npages\nfail-*\nslow-*\nbuild-pid\nbackend-pid\n',
+  'package.json': '{}', 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.gitignore': 'node_modules\n.local-app\n.env.local\n.next\n_bm\ncalls\npages\nfail-*\nslow-*\nbuild-pid\nbackend-pid\nhelper-pid\n.convex\n',
   'convex/schema.ts': '1', 'nextjs/package.json': '{}', 'nextjs/page.tsx': '1', 'nextjs/e2e/home.spec.ts': '1', 'nextjs/next-env.d.ts': 'committed\n',
   'node_modules/dotenv/index.js': `exports.parse = (text) => Object.fromEntries(String(text).split('\\n').filter(Boolean).map((line) => line.split(/=(.*)/s).slice(0, 2)))`,
   'node_modules/convex/package.json': '{"name":"convex","bin":{"convex":"cli.js"}}',
@@ -33,6 +33,8 @@ const FILES = {
     const fs = require('fs'); const [command, , , , port] = process.argv.slice(2)
     fs.appendFileSync('../calls', 'next ' + command + '\\n')
     const scripts = (names) => { fs.rmSync('public/_bm', { recursive: true, force: true }); fs.mkdirSync('public/_bm', { recursive: true }); for (const name of names) fs.writeFileSync('public/_bm/' + name, name) }
+    // As Next.js does: asked to stop, it leaves a detached process behind.
+    if (command === 'dev') process.on('SIGTERM', () => { fs.writeFileSync('../helper-pid', String(require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'ignore' }).pid)); process.exit(143) })
     if (command === 'dev') { scripts(['man.js']); fs.writeFileSync('next-env.d.ts', 'rewritten by dev\\n') }
     if (command === 'build' && fs.existsSync('../slow-build')) { fs.writeFileSync('../build-pid', String(process.pid)); setInterval(() => {}, 1000); return }
     if (command === 'build') {
@@ -250,6 +252,33 @@ describe('app', { concurrency: 4 }, () => {
     process.kill(+readFileSync(join(c.root, 'backend-pid'), 'utf8'), 'SIGKILL')
     await c.up()
     assert.ok(c.calls().includes('convex dev'))
+  })
+
+  test('next dev is stopped without the process it would leave behind', async (t) => {
+    const c = await checkout(t)
+    const none = () => assert.equal(existsSync(join(c.root, 'helper-pid')), false)
+    await c.up({ dev: true }); await c.up(); none()
+    await c.up({ dev: true }); await c.down(); none()
+  })
+
+  test("another checkout's Convex is left alone and avoided, and this checkout's own is never doubled", async (t) => {
+    const c = await checkout(t)
+    const backend = createServer((req, res) => { res.statusCode = req.headers.authorization === 'Convex theirs' ? 200 : 401; res.end() }).listen(0, '127.0.0.1')
+    await once(backend, 'listening')
+    t.after(() => backend.close())
+    const { port } = backend.address()
+    const file = join(c.root, '.convex/local/default/config.json')
+    const config = (adminKey) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify({ adminKey, ports: { cloud: port, site: port + 1 }, deploymentName: 'anonymous-agent' })) }
+    config('theirs')
+    await assert.rejects(c.up(), /already running on port \d+, but app:up did not start it/)
+    assert.deepEqual(c.calls(), [])
+    config('ours')
+    await c.up()
+    const moved = JSON.parse(readFileSync(file, 'utf8'))
+    assert.notEqual(moved.ports.cloud, port)
+    assert.deepEqual([moved.adminKey, moved.deploymentName], ['ours', 'anonymous-agent'])
+    assert.ok(c.calls().includes('convex dev'))
+    assert.equal(backend.listening, true)
   })
 
   test('files Git ignores still count when Next.js reads them', async (t) => {

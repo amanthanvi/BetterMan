@@ -41,7 +41,7 @@ Do not restate a row from this table in always-on prose. When a new check lands,
 - Node 26, pnpm 10.34.4, Python 3.14, `uv`.
 - `nextjs/lib/concepts.generated.json` is gitignored. Run `pnpm concepts:build` on a fresh clone before a bare `tsc`, an editor's TypeScript server, or a bare `vitest`, and again after editing `nextjs/content/concepts/*.md` while `next dev` or `test:watch` runs.
 - `pnpm convex:check` provisions a local Convex deployment and writes `.env.local`.
-- Start the app with `pnpm app:up` (`--dev` for `next dev`). It provisions and seeds local Convex, returns when the app answers, and leaves the servers running; a repeat skips what has not changed. Stop with `pnpm app:down`. Do not run `next start`, `next dev` or `convex dev` in the foreground of a tool call: they never return.
+- Start the app with `pnpm app:up` (`--dev` for `next dev`). It provisions and seeds local Convex, returns when the app answers, and leaves the servers running; a repeat skips what has not changed. Several checkouts can run at once, each with its own `--port`. Stop with `pnpm app:down`. Do not run `next start`, `next dev` or `convex dev` in the foreground of a tool call: they never return.
 - Ingestion for Linux distros runs inside Docker. FreeBSD and macOS run on the host.
 
 ## Cursor Cloud specific instructions

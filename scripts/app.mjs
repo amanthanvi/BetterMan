@@ -18,7 +18,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { createConnection } from 'node:net'
+import { createConnection, createServer } from 'node:net'
 import { delimiter, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -77,12 +77,12 @@ function onlyZombies(pid) {
 }
 
 /** Stops a server this script started, with its children. Never signals a reused pid. */
-export async function stop(server, limit = LIMITS.stop) {
+export async function stop(server, { limit = LIMITS.stop, signals = ['SIGTERM', 'SIGKILL'] } = {}) {
   if (!server?.pid) return false
   const now = startedAt(server.pid)
   // The leader may be gone while its children live on; the group id cannot be reused until they exit.
   if (now ? now !== server.startedAt : !groupAnswers(server.pid)) return false
-  for (const signal of ['SIGTERM', 'SIGKILL']) {
+  for (const signal of signals) {
     try { process.kill(-server.pid, signal) } catch { return true }
     for (const from = Date.now(); Date.now() < from + limit; await sleep(50)) {
       if (!groupAnswers(server.pid)) return true
@@ -129,6 +129,12 @@ export async function finish(what, { child, server, log }, limit) {
   if (child.exitCode !== 0) throw failed(`failed (${child.exitCode ?? child.signalCode ?? 'not started'})`)
 }
 
+// Replaced whole: a run killed halfway through a write must not lose track of the servers or the deployment.
+function replaceFile(file, text) {
+  writeFileSync(`${file}.new`, text, { mode: 0o600 })
+  renameSync(`${file}.new`, file)
+}
+
 const hashOf = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 
 /** The file's bytes, or null when there is no such file, which can become true at any time during an edit. */
@@ -168,6 +174,15 @@ const portBusy = (port) => new Promise((resolve) => {
 
 const answers = async (url, timeout = 1000) => {
   try { return (await fetch(url, { signal: AbortSignal.timeout(timeout) })).ok } catch { return false }
+}
+
+const freePorts = async (count) => {
+  const servers = await Promise.all(Array.from({ length: count }, () => new Promise((resolve, reject) => {
+    const server = createServer().once('error', reject).listen(0, '127.0.0.1', () => resolve(server))
+  })))
+  const ports = servers.map((server) => server.address().port)
+  await Promise.all(servers.map((server) => new Promise((resolve) => { server.close(resolve) })))
+  return ports
 }
 
 /** The page count the app reports, or 0 when it has no data. Waits out a slow machine, which is not lost data. */
@@ -210,9 +225,7 @@ export class App {
   log(name) { return join(this.dir, `${name}.log`) }
   save(change) {
     Object.assign(this.state, change)
-    // Replaced whole: a run killed halfway through a write would lose track of the servers.
-    writeFileSync(`${this.stateFile}.new`, `${JSON.stringify(this.state, null, 2)}\n`, { mode: 0o600 })
-    renameSync(`${this.stateFile}.new`, this.stateFile)
+    replaceFile(this.stateFile, `${JSON.stringify(this.state, null, 2)}\n`)
   }
 
   /** Runs a build or seed step to its end, recorded so that it can be stopped if this process dies first. */
@@ -247,11 +260,41 @@ export class App {
   }
 
   async down() {
-    for (const name of ['next', 'convex']) {
-      if (await stop(this.state[name])) console.log(`stopped ${name}`)
-      this.save({ [name]: null })
-    }
+    if (await this.stopNext()) console.log('stopped next')
+    if (await stop(this.state.convex)) console.log('stopped convex')
+    this.save({ convex: null })
     this.restoreNextEnv()
+  }
+
+  async stopNext() {
+    // Asked to stop, `next dev` starts a detached process that reports telemetry. That one loads next.config.ts,
+    // which empties public/_bm and watches the man page script for good. It has nothing to save, so do not ask.
+    const stopped = await stop(this.state.next, this.state.mode === 'dev' ? { signals: ['SIGKILL'] } : {})
+    this.save({ next: null })
+    return stopped
+  }
+
+  /**
+   * Every checkout's anonymous deployment has the same name. When another checkout's backend is on the port this
+   * one used last, Convex takes it for its own and refuses to start, so move this one to free ports. Its own
+   * backend, started without app:up, has to stop instead: two must not open one database.
+   */
+  async moveConvexPorts() {
+    const file = join(this.root, '.convex/local/default/config.json')
+    let config
+    try { config = JSON.parse(readFileSync(file, 'utf8')) } catch { return } // A new deployment finds its own.
+    const port = config?.ports?.cloud
+    if (!port || !(await portBusy(port))) return
+    let own = false
+    try {
+      own = (await fetch(`http://127.0.0.1:${port}/api/check_admin_key`, { headers: { Authorization: `Convex ${config.adminKey}` }, signal: AbortSignal.timeout(10_000) })).ok
+    } catch (error) {
+      if (error.name === 'TimeoutError') throw new AppError(`port ${port}, where this checkout's Convex ran last, is in use by something that does not answer`)
+      // It does not speak HTTP, so it is not Convex.
+    }
+    if (own) throw new AppError(`this checkout's Convex is already running on port ${port}, but app:up did not start it; stop it first (probably \`pnpm next:dev\`)`)
+    const [cloud, site] = await freePorts(2)
+    replaceFile(file, JSON.stringify({ ...config, ports: { ...config.ports, cloud, site } }))
   }
 
   // Next rewrites this generated, tracked file. Undo that only when nobody else had changed it.
@@ -310,9 +353,8 @@ export class App {
     // Children use this Node.js, whatever `node` a login shell would find.
     const env = { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`, CONVEX_AGENT_MODE: 'anonymous', NEXT_TELEMETRY_DISABLED: '1' }
 
-    const stopNext = async () => { await stop(this.state.next); this.save({ next: null }) }
     if (!(this.state.url === url && this.state.mode === mode && isRunning(this.state.next))) {
-      await stopNext()
+      await this.stopNext()
       if (await portBusy(port)) throw new AppError(`port ${port} is in use by something app:up did not start; stop it or pass --port`)
     }
 
@@ -323,8 +365,9 @@ export class App {
     const convexKey = fingerprint(this.root, ['convex', 'package.json', 'pnpm-lock.yaml'], [process.version, installed])
     if (!(isRunning(this.state.convex) && this.state.convexKey === convexKey && await answers(`${this.state.convexUrl}/version`, 10_000))) {
       await timed('convex', async () => {
-        await stopNext() // It caches what Convex told it.
+        await this.stopNext() // It caches what Convex told it.
         await stop(this.state.convex)
+        await this.moveConvexPorts()
         const started = start(process.execPath, [convexBin, 'dev', '--tail-logs', 'disable'], { cwd: this.root, env, log: this.log('convex') })
         this.save({ convex: started.server, convexKey: null })
         try {
@@ -348,7 +391,7 @@ export class App {
       .map((name) => String(readIfFile(join(this.root, 'nextjs', name))))
     const settings = settingsKey(appEnv, installed, hashOf(nextFiles))
     const serverKey = hashOf(settings, mode)
-    if (this.state.serverKey !== serverKey) await stopNext()
+    if (this.state.serverKey !== serverKey) await this.stopNext()
 
     const seedKey = fingerprint(this.root, ['scripts/seed-convex-e2e.mjs'], [local.CONVEX_DEPLOYMENT, appEnv.BETTERMAN_E2E_UNSCORED === '1'])
     const seed = () => timed('seed', async () => {
@@ -356,7 +399,7 @@ export class App {
       await this.run('seeding', ['scripts/seed-convex-e2e.mjs'], {
         cwd: this.root, log: this.log('seed'), env: { ...appEnv, CONVEX_HTTP_URL: siteUrl, BETTERMAN_E2E_SEED: '1', BETTERMAN_DATASET_STAGE: 'prod' },
       }, LIMITS.seed)
-      await stopNext() // It caches what the old seed held.
+      await this.stopNext() // It caches what the old seed held.
       this.save({ seedKey })
     })
 
@@ -366,7 +409,7 @@ export class App {
     const built = this.state.buildKey === buildKey && output !== null && output === this.state.buildOutput
     const clean = this.nextEnvClean()
     const build = () => timed('build', async () => {
-      await stopNext()
+      await this.stopNext()
       this.save({ buildKey: null })
       try {
         await this.run('next build', [nextBin, 'build'], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('build') }, LIMITS.build)
@@ -382,7 +425,7 @@ export class App {
 
     const serve = async () => {
       if (isRunning(this.state.next) && await answers(`${url}/robots.txt`, 10_000)) return
-      await stopNext()
+      await this.stopNext()
       // Next.js keeps fetched data on disk across restarts and builds, so it would hide an edited query or a new seed.
       for (const cache of ['cache', 'dev/cache']) rmSync(join(this.root, 'nextjs/.next', cache, 'fetch-cache'), { recursive: true, force: true })
       await timed('next', async () => {
@@ -390,7 +433,7 @@ export class App {
         this.save({ next: started.server, url, mode, serverKey })
         try {
           await waitUntil('Next.js', started, () => answers(`${url}/robots.txt`), LIMITS.next)
-        } catch (error) { await stopNext(); throw error }
+        } catch (error) { await this.stopNext(); throw error }
         this.watchNextEnv(clean)
       })
     }
