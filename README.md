@@ -108,6 +108,8 @@ BETTERMAN_E2E_SEED=1 CONVEX_INGEST_SECRET=dev \
 
 | Area | Command | What it does |
 | --- | --- | --- |
+| Local app | `pnpm app:up` / `pnpm app:up --dev` | Starts Convex, seeds the fixture and serves the production build or `next dev`, then returns; repeats skip what has not changed |
+| | `pnpm app:status` / `pnpm app:down` | Shows or stops what `app:up` started |
 | Web app | `pnpm next:lint` | ESLint |
 | | `pnpm next:grammar` | Checks the visual rules in [`DESIGN.md`](DESIGN.md) |
 | | `pnpm next:test` | Unit tests (Vitest) |

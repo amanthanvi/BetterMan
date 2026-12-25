@@ -11,15 +11,18 @@
 //
 // By default Next.js runs the production build, which is what `pnpm next:e2e`
 // expects. `--dev` runs `next dev` instead.
+//
+// Everything it starts is recorded in .local-app/state.json first, so if `app:up`
+// is itself killed, the next `app:up` or `app:down` finds what it left.
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createConnection } from 'node:net'
 import { delimiter, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '')
 // The values the CI `e2e` job uses. They only ever reach the local deployment.
@@ -40,17 +43,37 @@ export function deploymentProblem(sources) {
   return null
 }
 
-/** When this pid started, or null if it is gone. A reused pid has another start time. */
+// Fixed zone and language: the dates `ps` prints are compared as text.
+const ps = (...args) => execFileSync('ps', args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 })
+
+/** When this pid started, or null if it has ended. A reused pid has another start time. */
 export function startedAt(pid) {
   try {
-    return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
+    if (process.platform === 'linux') {
+      // Clock ticks since boot. `ps` turns them into a date that moves when the clock is corrected.
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+      return fields[0] === 'Z' ? null : `${readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()}:${fields[19]}`
+    }
+    const [state, ...date] = ps('-o', 'stat=', '-o', 'lstart=', '-p', String(pid)).trim().split(/\s+/)
+    return date.length && !state.startsWith('Z') ? date.join(' ') : null
   } catch { return null }
 }
 
 export const isRunning = (server) => Boolean(server?.pid && server.startedAt && startedAt(server.pid) === server.startedAt)
 
-function groupExists(pid) {
+function groupAnswers(pid) {
   try { process.kill(-pid, 0); return true } catch (error) { return error.code === 'EPERM' }
+}
+
+/** Whether only ended processes are left in this group. Where nothing collects them, they answer signals for good. */
+function onlyZombies(pid) {
+  try {
+    return !ps('-A', '-o', 'pgid=', '-o', 'stat=').split('\n').some((line) => {
+      const [group, state] = line.trim().split(/\s+/)
+      return +group === pid && !state.startsWith('Z')
+    })
+  } catch { return false }
 }
 
 /** Stops a server this script started, with its children. Never signals a reused pid. */
@@ -58,12 +81,13 @@ export async function stop(server, limit = LIMITS.stop) {
   if (!server?.pid) return false
   const now = startedAt(server.pid)
   // The leader may be gone while its children live on; the group id cannot be reused until they exit.
-  if (now ? now !== server.startedAt : !groupExists(server.pid)) return false
+  if (now ? now !== server.startedAt : !groupAnswers(server.pid)) return false
   for (const signal of ['SIGTERM', 'SIGKILL']) {
     try { process.kill(-server.pid, signal) } catch { return true }
-    for (const end = Date.now() + limit; Date.now() < end;) {
-      if (!groupExists(server.pid)) return true
-      await sleep(50)
+    for (const from = Date.now(); Date.now() < from + limit; await sleep(50)) {
+      if (!groupAnswers(server.pid)) return true
+      // Not sooner: a process shows as a zombie while its last threads still hold its port.
+      if (Date.now() > from + 1000 && onlyZombies(server.pid)) return true
     }
   }
   throw new AppError(`process group ${server.pid} did not stop`)
@@ -95,9 +119,8 @@ export async function waitUntil(what, { child, log }, ready, limit) {
   }
 }
 
-/** Runs a command to completion, stopping its whole group at the deadline. */
-export async function run(what, command, args, options, limit) {
-  const { child, server, log } = start(command, args, options)
+/** Waits for a started command to succeed, stopping its whole group at the deadline. */
+export async function finish(what, { child, server, log }, limit) {
   const failed = (why) => new AppError(`${what} ${why}. End of ${log}:\n${tail(log)}`)
   for (const end = Date.now() + limit; child.pid && child.exitCode === null && child.signalCode === null;) {
     if (Date.now() > end) { await stop(server); throw failed(`did not finish in ${limit / 1000} s`) }
@@ -105,6 +128,8 @@ export async function run(what, command, args, options, limit) {
   }
   if (child.exitCode !== 0) throw failed(`failed (${child.exitCode ?? child.signalCode ?? 'not started'})`)
 }
+
+const hashOf = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 
 /** The file's bytes, or null when there is no such file, which can become true at any time during an edit. */
 function readIfFile(path) {
@@ -132,7 +157,7 @@ export function fingerprint(root, paths, extra = []) {
 export function settingsKey(env, ...extra) {
   const settings = Object.entries(env).filter(([name]) => /^(NEXT_|VERCEL|SENTRY|BM_|BETTERMAN_|CSP_|CONVEX_|PUBLIC_|RATE_LIMIT_|NODE_ENV$|NODE_OPTIONS$|CI$)/.test(name)
     && !/^BETTERMAN_(E2E_|DATASET_STAGE$)/.test(name))
-  return createHash('sha256').update(JSON.stringify([process.version, extra, settings.sort()])).digest('hex')
+  return hashOf(process.version, extra, settings.sort())
 }
 
 const portBusy = (port) => new Promise((resolve) => {
@@ -141,16 +166,21 @@ const portBusy = (port) => new Promise((resolve) => {
   socket.once('connect', () => finish(true)).once('error', () => finish(false)).setTimeout(1000, () => finish(true))
 })
 
-/** The page count the app reports, or 0 while it is not serving seeded data. */
-async function servedPages(url) {
-  try {
-    const response = await fetch(`${url}/api/v1/info`, { signal: AbortSignal.timeout(5000) })
-    return response.ok ? (await response.json()).pageCount ?? 0 : 0
-  } catch { return 0 }
+const answers = async (url, timeout = 1000) => {
+  try { return (await fetch(url, { signal: AbortSignal.timeout(timeout) })).ok } catch { return false }
 }
 
-const answers = async (url) => {
-  try { return (await fetch(`${url}/robots.txt`, { signal: AbortSignal.timeout(1000) })).ok } catch { return false }
+/** The page count the app reports, or 0 when it has no data. Waits out a slow machine, which is not lost data. */
+async function servedPages(url, limit = LIMITS.next) {
+  for (const end = Date.now() + limit; ;) {
+    try {
+      const response = await fetch(`${url}/api/v1/info`, { signal: AbortSignal.timeout(limit) })
+      return response.ok ? (await response.json()).pageCount ?? 0 : 0
+    } catch {
+      if (Date.now() > end) throw new AppError(`${url}/api/v1/info did not answer in ${limit / 1000} s`)
+      await sleep(100)
+    }
+  }
 }
 
 export function parseArgs(argv) {
@@ -159,6 +189,7 @@ export function parseArgs(argv) {
   const options = { command, dev: false, rebuild: false, reseed: false, port: 3000 }
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i]
+    if (flag === '--' && i === 0) continue // pnpm passes it on.
     if (command === 'up' && ['--dev', '--rebuild', '--reseed'].includes(flag)) options[flag.slice(2)] = true
     else if (command === 'up' && flag === '--port' && /^\d+$/.test(rest[i + 1] ?? '') && +rest[i + 1] > 0 && +rest[i + 1] < 65536) options.port = +rest[++i]
     else throw new AppError(`Unknown or incomplete option: ${flag}`)
@@ -179,7 +210,22 @@ export class App {
   log(name) { return join(this.dir, `${name}.log`) }
   save(change) {
     Object.assign(this.state, change)
-    writeFileSync(this.stateFile, `${JSON.stringify(this.state, null, 2)}\n`, { mode: 0o600 })
+    // Replaced whole: a run killed halfway through a write would lose track of the servers.
+    writeFileSync(`${this.stateFile}.new`, `${JSON.stringify(this.state, null, 2)}\n`, { mode: 0o600 })
+    renameSync(`${this.stateFile}.new`, this.stateFile)
+  }
+
+  /** Runs a build or seed step to its end, recorded so that it can be stopped if this process dies first. */
+  async run(what, args, options, limit) {
+    const started = start(process.execPath, args, options)
+    this.save({ tasks: [...this.state.tasks ?? [], started.server] })
+    try { await finish(what, started, limit) } finally {
+      this.save({ tasks: this.state.tasks.filter((task) => task.pid !== started.server.pid) })
+    }
+  }
+  async stopTasks() {
+    for (const task of this.state.tasks ?? []) await stop(task)
+    this.save({ tasks: [] })
   }
 
   /**
@@ -195,6 +241,7 @@ export class App {
         throw new AppError('another app:up or app:down is running in this checkout')
       }
       this.load() // The last holder may have changed it since this App was made.
+      await this.stopTasks() // Left by a run that was killed: a second build would fight the first.
       return await work()
     } finally { lock.close() }
   }
@@ -207,7 +254,7 @@ export class App {
     this.restoreNextEnv()
   }
 
-  // Next rewrites this generated, tracked file. Undo that only when it was clean before.
+  // Next rewrites this generated, tracked file. Undo that only when nobody else had changed it.
   restoreNextEnv() {
     if (!this.state.nextEnv) return
     const file = join(this.root, 'nextjs/next-env.d.ts')
@@ -216,9 +263,10 @@ export class App {
   }
   watchNextEnv(clean) {
     const file = join(this.root, 'nextjs/next-env.d.ts')
-    if (clean && !this.nextEnvClean()) this.save({ nextEnv: readIfFile(file)?.toString() ?? null })
+    if (clean && !this.nextEnvClean({ committed: true })) this.save({ nextEnv: readIfFile(file)?.toString() ?? null })
   }
-  nextEnvClean() {
+  nextEnvClean({ committed = false } = {}) {
+    if (!committed && this.state.nextEnv && readIfFile(join(this.root, 'nextjs/next-env.d.ts'))?.toString() === this.state.nextEnv) return true
     return execFileSync('git', ['status', '--porcelain', '--', 'nextjs/next-env.d.ts'], { cwd: this.root, encoding: 'utf8' }) === ''
   }
 
@@ -241,6 +289,8 @@ export class App {
   }
 
   async up({ dev, port, rebuild, reseed }) {
+    if (process.platform === 'win32') throw new AppError('app:up runs on Linux and macOS')
+    if (process.env.BETTERMAN_HEAVY_ACTIVE) throw new AppError('run app:up without `pnpm heavy`, which stops everything a command leaves running')
     const rootRequire = createRequire(join(this.root, 'package.json'))
     let convexManifest, nextBin
     try {
@@ -254,28 +304,34 @@ export class App {
     if (problem) throw new AppError(problem)
 
     const took = {}
-    const timed = async (name, work) => { const from = Date.now(); const result = await work(); took[name] = `${((Date.now() - from) / 1000).toFixed(1)} s`; return result }
+    const timed = async (name, work) => { console.log(`${name}…`); const from = Date.now(); const result = await work(); took[name] = `${((Date.now() - from) / 1000).toFixed(1)} s`; return result }
     const url = `http://127.0.0.1:${port}`
     const mode = dev ? 'dev' : 'production'
     // Children use this Node.js, whatever `node` a login shell would find.
     const env = { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`, CONVEX_AGENT_MODE: 'anonymous', NEXT_TELEMETRY_DISABLED: '1' }
 
+    const stopNext = async () => { await stop(this.state.next); this.save({ next: null }) }
     if (!(this.state.url === url && this.state.mode === mode && isRunning(this.state.next))) {
-      await stop(this.state.next)
-      this.save({ next: null })
+      await stopNext()
       if (await portBusy(port)) throw new AppError(`port ${port} is in use by something app:up did not start; stop it or pass --port`)
     }
 
+    // What `pnpm install` last put in place, which can trail the committed lockfile.
+    const installed = hashOf(String(readIfFile(join(this.root, 'node_modules/.pnpm/lock.yaml'))))
+
     // A running `convex dev` pushes edits by itself, but only its own log says when. Restart it on a change instead.
-    const convexKey = fingerprint(this.root, ['convex', 'package.json', 'pnpm-lock.yaml'], [process.version])
-    if (!(isRunning(this.state.convex) && this.state.convexKey === convexKey)) {
+    const convexKey = fingerprint(this.root, ['convex', 'package.json', 'pnpm-lock.yaml'], [process.version, installed])
+    if (!(isRunning(this.state.convex) && this.state.convexKey === convexKey && await answers(`${this.state.convexUrl}/version`, 10_000))) {
       await timed('convex', async () => {
+        await stopNext() // It caches what Convex told it.
         await stop(this.state.convex)
         const started = start(process.execPath, [convexBin, 'dev', '--tail-logs', 'disable'], { cwd: this.root, env, log: this.log('convex') })
         this.save({ convex: started.server, convexKey: null })
         try {
           await waitUntil('Convex', started, () => tail(started.log, 1000).includes('Convex functions ready'), LIMITS.convex)
         } catch (error) { await stop(started.server); this.save({ convex: null }); throw error }
+        await Promise.all([['CONVEX_INGEST_SECRET', INGEST_SECRET], ['RATE_LIMIT_TAG_KEY', RATE_LIMIT_KEY]].map(([name, value]) =>
+          this.run(`setting ${name}`, [convexBin, 'env', 'set', name, value], { cwd: this.root, env, log: this.log(`env-${name}`) }, LIMITS.convexEnv)))
         this.save({ convexKey })
       })
     }
@@ -284,30 +340,28 @@ export class App {
     const convexUrl = local.CONVEX_URL || local.VITE_CONVEX_URL
     const siteUrl = local.CONVEX_SITE_URL || local.VITE_CONVEX_SITE_URL
     if (!convexUrl || !siteUrl) throw new AppError('Convex did not write its URLs to .env.local')
+    this.save({ convexUrl })
     const appEnv = { ...env, ...local, CONVEX_URL: convexUrl, NEXT_PUBLIC_CONVEX_URL: convexUrl, PUBLIC_BASE_URL: url, CONVEX_INGEST_SECRET: INGEST_SECRET, RATE_LIMIT_TAG_KEY: RATE_LIMIT_KEY }
 
-    const stopNext = async () => { await stop(this.state.next); this.save({ next: null }) }
-
-    // Next.js keeps the settings it started with, the Convex URL included.
-    const serverKey = settingsKey(appEnv, mode)
+    // Next.js keeps what it started with: these settings, the Convex URL, its own .env files and the installed packages.
+    const nextFiles = ['.env', '.env.local', ...['production', 'development'].flatMap((name) => [`.env.${name}`, `.env.${name}.local`])]
+      .map((name) => String(readIfFile(join(this.root, 'nextjs', name))))
+    const settings = settingsKey(appEnv, installed, hashOf(nextFiles))
+    const serverKey = hashOf(settings, mode)
     if (this.state.serverKey !== serverKey) await stopNext()
 
     const seedKey = fingerprint(this.root, ['scripts/seed-convex-e2e.mjs'], [local.CONVEX_DEPLOYMENT, appEnv.BETTERMAN_E2E_UNSCORED === '1'])
     const seed = () => timed('seed', async () => {
       this.save({ seedKey: null })
-      await Promise.all([['CONVEX_INGEST_SECRET', INGEST_SECRET], ['RATE_LIMIT_TAG_KEY', RATE_LIMIT_KEY]].map(([name, value]) =>
-        run(`setting ${name}`, process.execPath, [convexBin, 'env', 'set', name, value], { cwd: this.root, env, log: this.log(`env-${name}`) }, LIMITS.convexEnv)))
-      await run('seeding', process.execPath, ['scripts/seed-convex-e2e.mjs'], {
+      await this.run('seeding', ['scripts/seed-convex-e2e.mjs'], {
         cwd: this.root, log: this.log('seed'), env: { ...appEnv, CONVEX_HTTP_URL: siteUrl, BETTERMAN_E2E_SEED: '1', BETTERMAN_DATASET_STAGE: 'prod' },
       }, LIMITS.seed)
-      // Pages of the old seed must not outlive it in Next's memory or on its disk.
-      await stopNext()
-      for (const cache of ['cache', 'dev/cache']) rmSync(join(this.root, 'nextjs/.next', cache, 'fetch-cache'), { recursive: true, force: true })
+      await stopNext() // It caches what the old seed held.
       this.save({ seedKey })
     })
 
     // Next.js reads nothing from Convex while it builds, so seeding can overlap it.
-    const buildKey = fingerprint(this.root, ['nextjs', 'convex', 'scripts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', ':!nextjs/e2e', ':!nextjs/next-env.d.ts', ':!scripts/app*'], [settingsKey(appEnv)])
+    const buildKey = fingerprint(this.root, ['nextjs', 'convex', 'scripts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', ':!nextjs/e2e', ':!nextjs/next-env.d.ts', ':!scripts/app*'], [settings])
     const output = this.buildOutput()
     const built = this.state.buildKey === buildKey && output !== null && output === this.state.buildOutput
     const clean = this.nextEnvClean()
@@ -315,7 +369,7 @@ export class App {
       await stopNext()
       this.save({ buildKey: null })
       try {
-        await run('next build', process.execPath, [nextBin, 'build'], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('build') }, LIMITS.build)
+        await this.run('next build', [nextBin, 'build'], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('build') }, LIMITS.build)
       } finally { this.watchNextEnv(clean) }
       this.save({ buildKey, buildOutput: this.buildOutput() })
     })
@@ -327,13 +381,15 @@ export class App {
     if (failure) throw failure.reason
 
     const serve = async () => {
-      if (isRunning(this.state.next) && await answers(url)) return
+      if (isRunning(this.state.next) && await answers(`${url}/robots.txt`, 10_000)) return
       await stopNext()
+      // Next.js keeps fetched data on disk across restarts and builds, so it would hide an edited query or a new seed.
+      for (const cache of ['cache', 'dev/cache']) rmSync(join(this.root, 'nextjs/.next', cache, 'fetch-cache'), { recursive: true, force: true })
       await timed('next', async () => {
         const started = start(process.execPath, [nextBin, dev ? 'dev' : 'start', '-H', '127.0.0.1', '-p', String(port)], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('next') })
         this.save({ next: started.server, url, mode, serverKey })
         try {
-          await waitUntil('Next.js', started, () => answers(url), LIMITS.next)
+          await waitUntil('Next.js', started, () => answers(`${url}/robots.txt`), LIMITS.next)
         } catch (error) { await stopNext(); throw error }
         this.watchNextEnv(clean)
       })
@@ -359,6 +415,13 @@ async function main() {
   }
   await app.locked(async () => {
     if (options.command === 'down') return app.down()
+    for (const [signal, number] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) {
+      process.once(signal, () => {
+        for (const task of app.state.tasks ?? []) { try { process.kill(-task.pid, 'SIGTERM') } catch { /* It just ended. */ } }
+        console.error('interrupted; `pnpm app:up` continues from here and `pnpm app:down` stops what is running')
+        process.exit(128 + number)
+      })
+    }
     const from = Date.now()
     const { url, mode, pages, took } = await app.up(options)
     const steps = Object.entries(took).map(([name, time]) => `${name} ${time}`).join(', ')
@@ -367,7 +430,8 @@ async function main() {
   })
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Not a comparison with argv[1], which is false through a symlink and would do nothing, successfully.
+if (import.meta.main) {
   try { await main() } catch (error) {
     if (!(error instanceof AppError)) throw error
     console.error(error.message)
