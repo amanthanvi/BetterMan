@@ -132,6 +132,16 @@ if (process.platform === 'linux') {
     assert.equal(await heavy(fresh('slots'), ['--minutes', '0.03', ...py(`${quickOrphan(file)}time.sleep(600)`)]).done, 124)
     await until(() => gone(pidIn(file)), 'the process to end')
   })
+  test('orphans that end are collected while the command runs on', async () => {
+    const file = fresh('zombies')
+    const code = `import os, subprocess, time
+for _ in range(5): subprocess.run(["sh", "-c", "sleep 0.2 &"])
+time.sleep(3)
+states = [open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[:2] for p in os.listdir("/proc") if p.isdigit() and os.path.exists(f"/proc/{p}/stat")]
+open(${JSON.stringify(file)}, "w").write(str(sum(s[0] == "Z" and int(s[1]) == os.getppid() for s in states)) + "\\n")`
+    assert.equal(await heavy(fresh('slots'), py(code)).done, 0)
+    assert.equal(readFileSync(file, 'utf8'), '0\n')
+  })
   test('children it had before the command are left alone', async () => {
     const file = fresh('pid')
     const line = `sleep 60 & echo $! > ${file}; exec python3 ${script} python3 -c pass`

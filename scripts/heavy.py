@@ -23,6 +23,8 @@ processes: each is recorded with its start time, which must still match before a
 On Linux orphans are handed to this script, so none escape. macOS has no such call: a process whose
 parent ends within a second of starting it can be missed there, and then runs on without the limits.
 
+Ctrl-Z suspends the command and this script together. It keeps its slot, because it keeps its memory.
+
 Exit code: the command's own (128 + n for signal n), 124 for the time limit, 137 for the memory cap.
 In GitHub Actions, and inside another `pnpm heavy`, the command runs directly.
 """
@@ -38,7 +40,7 @@ import time
 from pathlib import Path
 
 GB = 1024**3
-GRACE_SECONDS = float(os.environ.get("BETTERMAN_HEAVY_GRACE_SECONDS") or 5)
+GRACE_SECONDS = max(0.5, float(os.environ.get("BETTERMAN_HEAVY_GRACE_SECONDS") or 5))
 # Tests set BETTERMAN_HEAVY_PS to run the macOS code on Linux.
 LINUX = sys.platform == "linux" and not os.environ.get("BETTERMAN_HEAVY_PS")
 PR_SET_CHILD_SUBREAPER = 36
@@ -102,7 +104,7 @@ def take_slot(slots, folder):
         time.sleep(max(0.2, 2 - (time.monotonic() - started) / 60))
 
 
-def snapshot_proc():
+def snapshot_proc(command=None):
     """Linux: start times in clock ticks since boot, which never drift as ps's dates can."""
     rows = {}
     page = os.sysconf("SC_PAGE_SIZE")
@@ -117,16 +119,27 @@ def snapshot_proc():
             fields = stat[stat.rindex(")") + 2 :].split()
             if fields[0] != "Z":
                 rows[int(entry)] = (int(fields[1]), fields[19], int(fields[21]) * page)
+            elif int(fields[1]) == os.getpid() and int(entry) != command:
+                # An adopted orphan that ended. Popen collects the command itself.
+                try:
+                    os.waitpid(int(entry), os.WNOHANG)
+                except ChildProcessError:
+                    pass
     return rows
 
 
-def snapshot():
+def snapshot(command):
     """Every process as {pid: (parent, start time, resident bytes)}, or None when that fails."""
     if LINUX:
-        return snapshot_proc()
+        return snapshot_proc(command)
     try:
         listing = subprocess.run(
-            ["ps", "-axo", "pid=,ppid=,rss=,stat=,lstart="], env=PS_ENV, capture_output=True, text=True, errors="replace", timeout=20
+            ["ps", "-axo", "pid=,ppid=,rss=,stat=,lstart="],
+            env=PS_ENV,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=20,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -148,7 +161,7 @@ class Tree:
 
     def update(self):
         """Current members as {pid: resident bytes}, or None when ps fails."""
-        rows = snapshot()
+        rows = snapshot(self.root)
         if rows is None:
             return None
         members = {pid for pid, start in self.seen.items() if pid in rows and rows[pid][1] == start}
