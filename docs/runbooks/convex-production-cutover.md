@@ -19,7 +19,7 @@ Ingestion and promotion:
 
 - `CONVEX_HTTP_URL` — Convex HTTP actions URL, usually `https://<deployment>.convex.site`.
 - `CONVEX_INGEST_SECRET` — bearer token checked by Convex HTTP ingest actions.
-- `BETTERMAN_DATASET_STAGE=staging` for import, `prod` only for direct emergency prod imports.
+- `BETTERMAN_DATASET_STAGE=staging` for every import. Never import a Linux distro with `prod`: a full archive refuses that stage, and a curated import replaces the full archive as soon as it activates.
 - `BETTERMAN_INGEST_GIT_SHA` — source revision for dataset release IDs.
 
 Protected GitHub `production` environment values used by repo workflows:
@@ -84,55 +84,17 @@ Staging is intentionally absent from the anonymous Convex API. For each distro b
 npx convex run maintenance:releaseStats '{"stage":"staging"}' --prod
 ```
 
-It reports, per active staging release, the sampled page count, alias count, and the percentage of pages with SEE ALSO links, cross-reference links, parse warnings, and empty descriptions. Linux distros should show SEE ALSO coverage well above zero; a release where it is near zero has lost cross-reference parsing. Do not add a caller-selected stage back to public queries for previewing.
+It reports, per active staging release, the sampled page count, alias count, and the percentage of pages with SEE ALSO links, cross-reference links, parse warnings, and empty descriptions. Linux distros should show SEE ALSO coverage well above zero; a release where it is near zero has lost cross-reference parsing. Its `pageCount` shows which set was imported: in November 2026 every full Linux archive had more than 41,000 pages (Debian 107,143) and the recorded curated sets fewer than 13,000. Do not promote a Linux distro that shows a curated count. Translated releases are also listed as `debian` with lower counts; add `"distro":"debian"` to the arguments to see only the English one. Do not add a caller-selected stage back to public queries for previewing.
 
 ## Promote staging to prod
 
 Promotion copies manifest-verified, sealed, hydrated active release pointers from `staging` to `prod`; it does not re-import pages. A legacy pointer with no original alias declaration cannot pass by adopting the observed alias count. Recover original ingestion evidence and validate it explicitly, or complete a fresh staging import under a new release ID first.
 
-Full archive releases stay out of production until each one is authorized. The request below carries no authorization, so the server skips them; promote them with the workflow command that follows it.
-
 Before promotion, record each affected distro's current prod `datasetReleaseId` through public `getInfo` (exposed at `/api/v1/info?distro=…`). Keep these IDs for [manual rollback](bad-ingestion-release.md).
 
-```bash
-uv run --directory ingestion python - <<'PY' > promote.json
-import json
-import os
-from datetime import datetime, UTC
-from ingestion.convex_client import ConvexIngestClient
-
-ConvexIngestClient(os.environ["CONVEX_HTTP_URL"], os.environ["CONVEX_INGEST_SECRET"]).require_deployed_contract()
-# Replace every placeholder with the staging release ID you verified above.
-expected = {distro: f"<verified-{distro}-release-id>" for distro in ["debian", "ubuntu", "fedora", "arch", "alpine"]}
-
-print(json.dumps({
-    "fromStage": "staging",
-    "toStage": "prod",
-    "distros": list(expected),
-    "expectedDatasetReleaseId": expected,
-    "activatedAt": datetime.now(tz=UTC).isoformat(),
-}))
-PY
-
-# Every release-contract route needs the deployed contract's exact version
-# (GET /ingest/contract); any other version is 409 INGEST_CONTRACT_MISMATCH.
-curl -fsS \
-  -H "Authorization: Bearer ${CONVEX_INGEST_SECRET}" \
-  -H "Content-Type: application/json" \
-  -H "X-BetterMan-Ingest-Contract: 9" \
-  --data @promote.json \
-  "${CONVEX_HTTP_URL%/}/ingest/promote"
-```
-
-Inspect both `promoted` and `skipped` in the HTTP 200 response. An unscored
-full-Debian staging release is skipped with `FULL_DEBIAN_TIER_REQUIRED` (even
-with owner authorization), while other eligible distros promote. Debian's prod
-pointer stays unchanged; stage a scored replacement before retrying it. Scored
-full Debian without owner authorization is skipped with
-`FULL_DEBIAN_PROMOTION_HELD`. A mismatched expected release ID still returns
-`409 STAGING_RELEASE_CONFLICT` and rolls back all pointer writes in the request.
-
-Or use the workflow, authorizing each full archive you inspected:
+Promote with the workflow, authorizing each full archive you inspected. Do not post to
+`/ingest/promote` by hand: the server holds full archives there, but it promotes a
+curated release without any authorization.
 
 ```bash
 gh workflow run update-dataset -f ingest=false -f promote=true \
@@ -140,18 +102,24 @@ gh workflow run update-dataset -f ingest=false -f promote=true \
   -f arch_full_promote=true -f alpine_full_promote=true
 ```
 
+An unscored full-Debian staging release is skipped with
+`FULL_DEBIAN_TIER_REQUIRED` (even with owner authorization), while other eligible
+distros promote. Debian's prod pointer stays unchanged; stage a scored replacement
+before retrying it. A full archive without its authorization is skipped with
+`FULL_<DISTRO>_PROMOTION_HELD`, and its job still succeeds.
+
 For a release you inspected before dispatching, supply its saved ID explicitly:
 
 ```bash
-gh workflow run update-dataset -f ingest=false -f promote=true \
+gh workflow run update-dataset -f ingest=false -f promote=true -f debian_full_promote=true \
   -f 'expected_release_ids={"debian":"<inspected-debian-release-id>"}'
 ```
 
 This pins Debian through any concurrency-queue wait. A different staging source
 fails that distro before POST. A partial map pins only listed distros; all seven
 are still attempted, with unlisted distros capturing verified staging at job
-time. Supply all seven IDs to pin all of them. Full-Debian authorization remains
-separate (`-f debian_full_promote=true`). See the input validation limits in the
+time. Supply all seven IDs to pin all of them. Pinning does not authorize a full
+archive; `-f <distro>_full_promote=true` does. See the input validation limits in the
 [multi-distro runbook](multi-distro-ops.md#run-ingestion--promotion-github-actions).
 
 The expected-ID map is optional for manual callers, but supply an entry for
@@ -166,7 +134,7 @@ CAS never authorizes the held release. The contract header is mandatory:
 See [deploy recovery](multi-distro-ops.md#deploy-and-activation-recovery) for
 version-skew behavior and the active-run deployment boundary.
 
-Promote-only intentionally ignores distro selectors and attempts all active staging pointers, so inspect all of them before dispatching. If the promote stage fails after successful staging activation, use this promote-only dispatch rather than re-running the failed matrix leg. Re-running the leg re-ingests for 20–50 minutes and creates another release that may displace the previous month's rollback candidate under `keep_per_distro=1`. A lost response can report failure after prod changed; check public `getInfo` before retrying. Neither promotion failures nor later smoke-check failures automatically roll back prod.
+Promote-only intentionally ignores distro selectors and attempts all active staging pointers, so inspect all of them before dispatching. If the promote stage fails after successful staging activation, use the promote-only dispatch above rather than re-running the failed matrix leg. Re-running the leg re-ingests for 20–50 minutes and creates another release that may displace the previous month's rollback candidate under `keep_per_distro=1`. A lost response can report failure after prod changed; check public `getInfo` before retrying. Neither promotion failures nor later smoke-check failures automatically roll back prod.
 
 ## Verify prod and app runtime
 
@@ -174,12 +142,10 @@ Promote-only intentionally ignores distro selectors and attempts all active stag
 export NEXT_PUBLIC_CONVEX_URL="$BETTERMAN_CONVEX_URL"
 export CONVEX_URL="$BETTERMAN_CONVEX_URL"
 export BETTERMAN_CHECK_DISTROS=debian,ubuntu,fedora,arch,alpine
-export BETTERMAN_MIN_PAGE_COUNT=1000
+export BETTERMAN_MIN_PAGE_COUNT=20000 # fails a curated import
 
 pnpm convex:prod-check
 ```
-
-A curated import also passes this minimum. Compare each reported `pageCount` with the release it replaces: full Debian has about 107,000 pages, the curated set about 4,700.
 
 Then verify the public app:
 
