@@ -71,9 +71,11 @@ saved and uploaded.
 A pass is complete when it listed every candidate and nothing was left because
 of the time limit, a budget pause, a provider limit or an error. The summary of
 a scheduled full run shows either `completePasses` (1 to 5) or `incompletePass`
-with the reason. An incomplete or failed pass restarts the count, and so does a
-change to any input: the release, prompt, model, tldr-pages commit, Convex
-contract or the code in `ingestion/ingestion/generated/`. `active_release_unread`
+with the reason. An incomplete or failed pass restarts the count; a run that
+fails before it starts listing leaves it as it was. A change to any input also
+restarts it: the release, prompt, model, tldr-pages commit, Convex contract, the
+code in `ingestion/ingestion/generated/`, or `convex/generated.ts` and
+`convex/_generatedLayer.ts`. `active_release_unread`
 means Convex did not return the staging release ID (for example while a release
 is still hydrating); that run is a full one and restarts the count.
 
