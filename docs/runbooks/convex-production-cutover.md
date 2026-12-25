@@ -52,7 +52,7 @@ npx convex deploy \
 
 ## Import fresh staging data
 
-Linux distros run through the Docker-backed ingestion path:
+Production serves full archives for the Linux distros, so pass each one's `--<distro>-full` flag. Without it the command imports only the small curated package set. Full imports run on the host and need Python 3.14, `mandoc` and, for Fedora, `bsdtar` (`libarchive-tools`):
 
 ```bash
 export CONVEX_HTTP_URL="$BETTERMAN_CONVEX_HTTP_URL"
@@ -61,18 +61,20 @@ export BETTERMAN_DATASET_STAGE=staging
 export BETTERMAN_INGEST_GIT_SHA="$(git rev-parse --short HEAD)"
 
 for distro in debian ubuntu fedora arch alpine; do
-  pnpm ingest:run -- --distro "$distro"
+  pnpm ingest:run --distro "$distro" "--${distro}-full"
 done
 ```
 
 Host-only distros depend on the runner OS:
 
 ```bash
-pnpm ingest:run -- --distro freebsd
-pnpm ingest:run -- --distro macos
+pnpm ingest:run --distro freebsd
+pnpm ingest:run --distro macos
 ```
 
-Scheduled production imports should continue to use `.github/workflows/update-docs.yml`; scheduled runs import to `staging` and promote successful distros. Manual ingest dispatches require explicit `promote=true` to promote.
+Scheduled production imports should continue to use `.github/workflows/update-docs.yml`; scheduled runs import to `staging` and promote successful distros. Manual ingest dispatches require explicit `promote=true` to promote, and `<distro>_full=true` for each Linux distro; see the [multi-distro runbook](multi-distro-ops.md#run-ingestion--promotion-github-actions).
+
+These commands import English manuals only. Translated manuals come from the [`update-translations` workflow](multi-distro-ops.md#translated-manuals-395).
 
 ## Verify staging import
 
@@ -87,6 +89,8 @@ It reports, per active staging release, the sampled page count, alias count, and
 ## Promote staging to prod
 
 Promotion copies manifest-verified, sealed, hydrated active release pointers from `staging` to `prod`; it does not re-import pages. A legacy pointer with no original alias declaration cannot pass by adopting the observed alias count. Recover original ingestion evidence and validate it explicitly, or complete a fresh staging import under a new release ID first.
+
+Full archive releases stay out of production until each one is authorized. The request below carries no authorization, so the server skips them; promote them with the workflow command that follows it.
 
 Before promotion, record each affected distro's current prod `datasetReleaseId` through public `getInfo` (exposed at `/api/v1/info?distro=…`). Keep these IDs for [manual rollback](bad-ingestion-release.md).
 
@@ -128,10 +132,12 @@ full Debian without owner authorization is skipped with
 `FULL_DEBIAN_PROMOTION_HELD`. A mismatched expected release ID still returns
 `409 STAGING_RELEASE_CONFLICT` and rolls back all pointer writes in the request.
 
-Or use the workflow:
+Or use the workflow, authorizing each full archive you inspected:
 
 ```bash
-gh workflow run update-dataset -f ingest=false -f promote=true
+gh workflow run update-dataset -f ingest=false -f promote=true \
+  -f debian_full_promote=true -f ubuntu_full_promote=true -f fedora_full_promote=true \
+  -f arch_full_promote=true -f alpine_full_promote=true
 ```
 
 For a release you inspected before dispatching, supply its saved ID explicitly:
@@ -173,6 +179,8 @@ export BETTERMAN_MIN_PAGE_COUNT=1000
 pnpm convex:prod-check
 ```
 
+A curated import also passes this minimum. Compare each reported `pageCount` with the release it replaces: full Debian has about 107,000 pages, the curated set about 4,700.
+
 Then verify the public app:
 
 ```bash
@@ -207,7 +215,8 @@ fence and dispatch pins, plus #442's generated-layer fixes. This runbook does no
 
 Merge B4 **after the November 1, 2026 05:00 UTC monthly run** completes; that run
 promotes today's unscored curated releases as usual. After deployment, the lead
-runs all seven distros with `ingest=true`, `promote=false` and no sample, inspects
+runs all seven distros with `ingest=true`, `promote=false` and no sample (a repeat
+also needs `<distro>_full=true` for each Linux distro), inspects
 each staging release's declared `indexablePageCount`, then promotes with
 `ingest=false`, `promote=true` and #443's `expected_release_ids` JSON map pinning
 **all seven inspected IDs**. Retain separate full-Debian opt-ins/owner review.

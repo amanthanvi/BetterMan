@@ -113,7 +113,8 @@ refreshes.
 Full-Debian opt-in and its separate owner authorization remain required.
 
 1. Once B4 is deployed, the lead runs an **all-distro staging-only ingest**
-   (`ingest=true`, `promote=false`, not a sample), inspects each distro's declared
+   (`ingest=true`, `promote=false`, not a sample; a repeat also needs
+   `<distro>_full=true` for each Linux distro), inspects each distro's declared
    `indexablePageCount`, then dispatches promotion with `ingest=false`,
    `promote=true` and an `expected_release_ids` JSON map containing all seven
    inspected staging IDs. These are the #443 CAS pins; do not leave an unlisted
