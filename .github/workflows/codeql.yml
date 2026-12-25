@@ -27,8 +27,24 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request's merge commit and its parents.
+          fetch-depth: 2
+
+      # Skip only when the diff was read and lists no Python file. Pushes to main and the
+      # weekly run always analyze everything.
+      - name: Look for changed Python
+        id: changed
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          if files="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [[ -n "$files" ]] &&
+            ! grep -qE '\.pyi?"?$|^\.github/workflows/codeql\.yml$' <<<"$files"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Python changed; analysis skipped."
+          fi
 
       - name: Initialize CodeQL
+        if: ${{ steps.changed.outputs.skip != 'true' }}
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: python
@@ -36,6 +52,7 @@ jobs:
           queries: security-extended,security-and-quality
 
       - name: Analyze
+        if: ${{ steps.changed.outputs.skip != 'true' }}
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: "/language:python"
@@ -50,8 +67,24 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request's merge commit and its parents.
+          fetch-depth: 2
+
+      # Skip only when the diff was read and lists no JavaScript or TypeScript file. Pushes to main and the
+      # weekly run always analyze everything.
+      - name: Look for changed JavaScript or TypeScript
+        id: changed
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          if files="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [[ -n "$files" ]] &&
+            ! grep -qE '\.([cm]?[jt]sx?|html?|vue)"?$|(^|/)(package|tsconfig[^/]*)\.json$|^\.github/workflows/codeql\.yml$' <<<"$files"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::No JavaScript or TypeScript changed; analysis skipped."
+          fi
 
       - name: Initialize CodeQL
+        if: ${{ steps.changed.outputs.skip != 'true' }}
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: javascript-typescript
@@ -59,6 +92,7 @@ jobs:
           queries: security-extended,security-and-quality
 
       - name: Analyze
+        if: ${{ steps.changed.outputs.skip != 'true' }}
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: "/language:javascript-typescript"
