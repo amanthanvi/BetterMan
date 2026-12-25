@@ -25,6 +25,7 @@ from ingestion.ingest_runner import (
     _iter_license_items,
     _LicenseSpool,
     _package_batch_digest,
+    _page_batch_limits,
     _PageRow,
     _PageSpool,
     _resolved_page_payloads,
@@ -267,7 +268,7 @@ def main() -> None:
             _upload_pages(
                 client,
                 dataset_release_id=release_id,
-                limits=(20, 8 * 1024 * 1024),
+                limits=_page_batch_limits(),
                 pages=_resolved_page_payloads(spool, refs, _build_sitemap_page_map(pages=refs)),
                 total=args.pages,
                 workers=args.workers,
@@ -304,7 +305,6 @@ def main() -> None:
         "maintenance:measurePageLookup",
         {"distro": "debian", "name": "foo::bar", "section": "3"},
     )
-    measured["jsonBytes"] += lookup["releaseJsonBytes"]
     deep = admin.call(
         "query",
         "queries:listSection",

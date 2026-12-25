@@ -197,7 +197,7 @@ def measure(root, distro, limit, curated=False, largest=False, package_names=Non
             licenses=notices,
             distro=distro,
             dataset_release_id="b2-local-audit",
-            stored=distro in {"fedora", "arch", "alpine"},
+            stored=True,
         ):
             pass
         if distro == "alpine":

@@ -346,8 +346,9 @@ and clang). Binary contents are never extracted or executed.
 The bundled `popcon-by-inst.tsv.gz` contains a fixed, checksum-verified public
 `https://popcon.debian.org/by_inst` snapshot. The lock records source and normalized
 hashes and acquisition date. Runtime never fetches mutable popularity data.
-`pnpm ingest:debian-pin-popcon` deliberately refreshes it: review and commit the
-lock/data together. Normalization keeps package/inst columns, sorts by package,
+`pnpm ingest:debian-pin-popcon` deliberately refreshes it and the hashes in
+every distro manifest that names it: review and commit the data and all changed
+manifests together. Normalization keeps package/inst columns, sorts by package,
 and writes gzip with empty filename, mtime zero, compression level 6. Refresh
 Release pins only after verifying Debian's signed archive metadata, not to bypass
 an integrity failure.
