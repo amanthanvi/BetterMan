@@ -81,8 +81,8 @@ back navigation and going offline are covered separately.
 ### Links to sections and searches
 
 App Router links used to prefetch as soon as they came into view. `/section`,
-`/search` and `/pkg` have no loading boundary, so each prefetch returned about
-200 bytes of route tree with no list or skeleton. The responses are
+`/search` and `/pkg` have no loading boundary, so each prefetch returned a route
+tree and the page's title, 200 to 1,200 bytes with no list or skeleton. The responses are
 `private, no-store`, so a CDN cannot absorb them. These links now set
 `prefetch={false}`. Links to home keep prefetching because `(site)/loading.tsx`
 puts a skeleton in the response, which shows while home loads.

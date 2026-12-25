@@ -93,6 +93,7 @@ export default async function PackagePage({ params, searchParams }: PackagePageP
         </ul>
         {data.hasMore ? (
           <p className="mt-4 text-sm">
+            {/* No prefetch: this route has no loading boundary, so a prefetch holds nothing to show sooner. */}
             <Link className="underline decoration-rule-2 underline-offset-[3px] hover:text-accent" href={`/pkg/${encodeURIComponent(data.name)}?${next}`} prefetch={false}>
               {t('More pages')}
             </Link>

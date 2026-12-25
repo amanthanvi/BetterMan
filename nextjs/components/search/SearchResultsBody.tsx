@@ -12,6 +12,7 @@ import type { ClientT } from '../../lib/i18n/server'
 import { findPattern } from '../../lib/textRanges'
 import { ResultRow } from './ResultRow'
 
+// No prefetch: /search has no loading boundary, so a prefetch holds no results or skeleton to show sooner.
 function DidYouMean({ suggestions, urlDistro, urlLang, t }: { suggestions: string[]; urlDistro: Distro | null; urlLang: Lang | null; t: ClientT }) {
   const list = suggestions.map((s, idx) => (
     <span key={s}>
