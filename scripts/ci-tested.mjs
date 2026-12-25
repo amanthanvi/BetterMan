@@ -11,6 +11,8 @@
 //     so the merge commit its CI checked out had that tree too
 //   - the newest ci.yml run for that head is this repository's and finished, and the job itself
 //     ended in "success" there (a job it skipped, through scripts/ci-scope.mjs for one, runs here)
+//   - the pull request changed nothing in .github/ and none of these scripts, so its own CI rules did
+//     not decide what its jobs checked
 //   - no other pull request used that branch or commit: a run names its head, not its pull request,
 //     and one into another branch tested other files
 //   - the job's lockfile and setup did not change: only a run on main saves a cache that every later
@@ -25,13 +27,16 @@ const SHA = /^[0-9a-f]{40}$/
 // Only these may be skipped. ci_contracts always runs: it checks live repository state.
 export const REUSABLE = ['nextjs', 'ingestion', 'performance_budgets', 'e2e']
 
-const SAVES_CACHE = { e2e: /^(pnpm-lock\.yaml$|\.github\/actions\/setup-playwright\/)/, ingestion: /^ingestion\/uv\.lock$/ }
+const SAVES_CACHE = { e2e: /^pnpm-lock\.yaml$/, ingestion: /^ingestion\/uv\.lock$/ }
 
 // `changed` lists the files this commit changes on main.
 export async function testedJobs({ event, ref, repo, sha, tree, parents, changed, get }) {
   const none = (reason) => ({ jobs: [], reason })
   if (event !== 'push' || ref !== 'refs/heads/main') return none('not a push to main')
   if (![sha, tree].every((id) => SHA.test(id)) || parents.length !== 1 || !SHA.test(parents[0])) return none('not a squash commit')
+
+  const rules = changed.find((file) => /^(\.github\/|scripts\/ci-)/.test(file))
+  if (rules) return none(`${rules} changed`)
 
   const merged = (await get(`/repos/${repo}/commits/${sha}/pulls`))
     .filter((pull) => pull.merged_at && pull.merge_commit_sha === sha && pull.base?.ref === 'main')

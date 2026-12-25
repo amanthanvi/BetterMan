@@ -53,9 +53,7 @@ test('uses the newest run, never an older green one', async () => {
 })
 test('a job runs when main has to save its new cache', async () => {
   assert.deepEqual(await scenario((w) => { w.input.changed.push('ingestion/uv.lock') }), ['nextjs', 'performance_budgets', 'e2e'])
-  for (const file of ['pnpm-lock.yaml', '.github/actions/setup-playwright/action.yml']) {
-    assert.deepEqual(await scenario((w) => { w.input.changed.push(file) }), ['nextjs', 'ingestion', 'performance_budgets'])
-  }
+  assert.deepEqual(await scenario((w) => { w.input.changed.push('pnpm-lock.yaml') }), ['nextjs', 'ingestion', 'performance_budgets'])
 })
 for (const [name, change] of Object.entries({
   'a pull request event': (w) => { w.input.event = 'pull_request' },
@@ -69,6 +67,9 @@ for (const [name, change] of Object.entries({
   'a fork': (w) => { w.pulls[0].head.repo.full_name = 'x/r' },
   'a deleted fork': (w) => { w.pulls[0].head.repo = null },
   // The second pull request's green run against another base must not count.
+  'a change to ci.yml': (w) => { w.input.changed.push('.github/workflows/ci.yml') },
+  'a change to a shared action': (w) => { w.input.changed.push('.github/actions/setup-playwright/action.yml') },
+  'a change to these rules': (w) => { w.input.changed.push('scripts/ci-tested.mjs') },
   'a second pull request from the same branch': (w) => { w.fromBranch.push({ number: 8 }) },
   'an answer about another pull request': (w) => { w.fromBranch = [{ number: 8 }] },
   'another branch at the same commit': (w) => { w.runs.push({ ...w.runs[0], id: 61, run_number: 9, head_branch: 'copy' }) },
