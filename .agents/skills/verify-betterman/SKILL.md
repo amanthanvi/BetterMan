@@ -42,8 +42,8 @@ EVIDENCE="$(pwd)/.agents/skills/verify-betterman/evidence"
 rm -rf "$EVIDENCE"
 mkdir -p "$EVIDENCE"
 chmod 700 "$EVIDENCE"
+trap 'cp .local-app/*.log "$EVIDENCE/"' EXIT
 pnpm app:up 2>&1 | tee "$EVIDENCE/launch.log"
-cp .local-app/*.log "$EVIDENCE/"
 ```
 
 Run it again after an edit. It repeats only the steps whose inputs changed, and takes under a second when none did. `--rebuild` and `--reseed` force a step. A failed step exits 1 with the end of its log.

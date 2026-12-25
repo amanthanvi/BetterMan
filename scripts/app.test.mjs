@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -8,23 +8,33 @@ import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { App, AppError, deploymentProblem, fingerprint, finish, isRunning, parseArgs, settingsKey, start, startedAt, stop, waitUntil } from './app.mjs'
+import { App, AppError, CONVEX_INPUTS, deploymentProblem, fingerprint, finish, isRunning, parseArgs, settingsKey, start, startedAt, stop, waitUntil } from './app.mjs'
 
 // A checkout whose Convex, Next.js and seed are small scripts that append what they did to `calls`.
 const FILES = {
-  'package.json': '{}', 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.gitignore': 'node_modules\n.local-app\n.env.local\n.next\n_bm\ncalls\npages\nfail-*\nslow-*\nbuild-pid\nbackend-pid\nhelper-pid\n.convex\n',
-  'convex/schema.ts': '1', 'nextjs/package.json': '{}', 'nextjs/page.tsx': '1', 'nextjs/e2e/home.spec.ts': '1', 'nextjs/next-env.d.ts': 'committed\n',
+  'package.json': '{}', 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.gitignore': 'node_modules\n.local-app\n.env.local\n.next\n_bm\ncalls\npages\nfail-*\nslow-*\nbuild-pid\nbackend-pid\nhelper-pid\n.convex\nconvex-env*\nmoved-from\nnext-env\n',
+  'convex/schema.ts': '1', 'nextjs/lib/i18n/locales.ts': '1', 'nextjs/package.json': '{}', 'nextjs/page.tsx': '1', 'nextjs/e2e/home.spec.ts': '1', 'nextjs/next-env.d.ts': 'committed\n',
   'node_modules/dotenv/index.js': `exports.parse = (text) => Object.fromEntries(String(text).split('\\n').filter(Boolean).map((line) => line.split(/=(.*)/s).slice(0, 2)))`,
   'node_modules/convex/package.json': '{"name":"convex","bin":{"convex":"cli.js"}}',
   'node_modules/convex/cli.js': `
     const fs = require('fs'); const [command] = process.argv.slice(2)
     fs.appendFileSync('calls', 'convex ' + command + '\\n')
-    if (command === 'env') process.exit(0)
+    if (command === 'env') { // Like Convex, it refuses a change that overlaps another.
+      try { fs.mkdirSync('convex-env-busy') } catch { console.log('503 OptimisticConcurrencyControlFailure'); process.exit(1) }
+      setTimeout(() => { fs.appendFileSync('convex-env', process.argv.slice(4).join('=') + '\\n'); fs.rmdirSync('convex-env-busy'); process.exit(0) }, 100)
+      return
+    }
+    if (fs.existsSync('fail-push')) { console.log('✖ TypeScript typecheck via tsc failed.\\nconvex/packages.ts:1 is wrong'); setInterval(() => {}, 1000); return }
     if (fs.existsSync('fail-convex')) { console.log('schema is wrong'); process.exit(3) }
     const backend = require('child_process').spawn(process.execPath, ['-e', "require('http').createServer((q, r) => r.end()).listen(0, '127.0.0.1', function () { console.log(this.address().port) })"], { stdio: ['ignore', 'pipe', 'ignore'] })
     fs.writeFileSync('backend-pid', String(backend.pid))
     backend.stdout.once('data', (port) => {
-      fs.writeFileSync('.env.local', 'CONVEX_DEPLOYMENT=anonymous:x\\nVITE_CONVEX_URL=http://127.0.0.1:' + String(port).trim() + '\\nVITE_CONVEX_SITE_URL=http://s\\n')
+      const saved = '.convex/local/default/config.json'
+      fs.mkdirSync('.convex/local/default', { recursive: true })
+      const config = fs.existsSync(saved) ? JSON.parse(fs.readFileSync(saved)) : { adminKey: 'new' }
+      fs.writeFileSync('moved-from', JSON.stringify(config.ports ?? null))
+      fs.writeFileSync(saved, JSON.stringify({ ...config, ports: { cloud: +port, site: 1 } }))
+      if (!fs.existsSync('.env.local')) fs.writeFileSync('.env.local', 'CONVEX_DEPLOYMENT=anonymous:x\\n')
       console.log('Convex functions ready!')
     })
     setInterval(() => {}, 1000)`,
@@ -36,14 +46,16 @@ const FILES = {
     // As Next.js does: asked to stop, it leaves a detached process behind.
     if (command === 'dev') process.on('SIGTERM', () => { fs.writeFileSync('../helper-pid', String(require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'ignore' }).pid)); process.exit(143) })
     if (command === 'dev') { scripts(['man.js']); fs.writeFileSync('next-env.d.ts', 'rewritten by dev\\n') }
-    if (command === 'build' && fs.existsSync('../slow-build')) { fs.writeFileSync('../build-pid', String(process.pid)); setInterval(() => {}, 1000); return }
+    if (command === 'build' && fs.existsSync('../slow-build')) { fs.writeFileSync('next-env.d.ts', 'half done\\n'); fs.writeFileSync('../build-pid', String(process.pid)); setInterval(() => {}, 1000); return }
     if (command === 'build') {
       if (fs.existsSync('../fail-build')) { console.log('type error in page.tsx'); process.exit(1) }
       fs.mkdirSync('.next', { recursive: true }); fs.writeFileSync('.next/BUILD_ID', String(Math.random())); scripts(['man.0123456789abcdef.js']); fs.writeFileSync('next-env.d.ts', 'rewritten\\n'); process.exit(0)
     }
+    fs.writeFileSync('../next-env', process.env.CONVEX_URL + ' ' + process.env.NEXT_PUBLIC_CONVEX_URL)
+    const key = () => fs.readFileSync('../convex-env', 'utf8').trim().split('\\n').filter((line) => line.startsWith('RATE_LIMIT_TAG_KEY=')).at(-1).split('=')[1]
     const slow = (req) => req.url.includes('info') && fs.existsSync('../slow-info') ? 1500 : 0
-    require('http').createServer((req, res) => setTimeout(() => res.end(JSON.stringify({ pageCount: fs.existsSync('../pages') ? 15 : 0 })), slow(req))).listen(port, '127.0.0.1')`,
-  'scripts/seed-convex-e2e.mjs': `import fs from 'node:fs'; fs.appendFileSync('calls', 'seed\\n'); fs.writeFileSync('pages', '')`,
+    require('http').createServer((req, res) => setTimeout(() => { if (req.url.includes('search') && key() !== process.env.RATE_LIMIT_TAG_KEY) res.statusCode = 429; res.end(JSON.stringify({ pageCount: fs.existsSync('../pages') ? 15 : 0 })) }, slow(req))).listen(port, '127.0.0.1', () => console.log('Ready in 1ms'))`,
+  'scripts/seed-convex-e2e.mjs': `import fs from 'node:fs'; fs.appendFileSync('calls', 'seed\\n'); fs.writeFileSync('pages', process.env.CONVEX_HTTP_URL)`,
 }
 
 const freePort = () => new Promise((resolve) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
@@ -71,7 +83,7 @@ async function checkout(t) {
   }
 }
 
-const CONVEX = ['convex dev', 'convex env', 'convex env']
+const CONVEX = ['convex dev'], SEED = ['convex env', 'convex env', 'seed']
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const until = async (what, done) => { for (let i = 0; i < 200; i++) { if (await done()) return; await sleep(50) } assert.fail(`timed out: ${what}`) }
 const text = async (stream) => { let all = ''; for await (const part of stream) all += part; return all }
@@ -82,7 +94,7 @@ describe('app', { concurrency: 4 }, () => {
     const c = await checkout(t)
     const first = await c.up()
     assert.equal(first.pages, 15)
-    assert.deepEqual(c.calls(), [...CONVEX, 'next build', 'next start', 'seed'].sort())
+    assert.deepEqual(c.calls(), [...CONVEX, ...SEED, 'next build', 'next start'].sort())
     const { convex, next } = c.state()
     assert.deepEqual((await c.up()).took, {})
     assert.deepEqual(c.calls(), [])
@@ -90,7 +102,7 @@ describe('app', { concurrency: 4 }, () => {
     await c.down()
     // This process is their parent here, so an ended server answers signals until Node.js collects it.
     for (const server of [convex, next]) await until('its children are stopped too', () => !alive(-server.pid))
-    assert.deepEqual(c.status(), { url: null, mode: 'production', convex: false, next: false })
+    assert.deepEqual(await c.status(), { url: null, mode: 'production', convex: false, next: false })
     assert.equal(c.git('status', '--porcelain'), '', "Next's rewrite of next-env.d.ts is undone")
   })
 
@@ -111,7 +123,7 @@ describe('app', { concurrency: 4 }, () => {
     assert.deepEqual(c.calls(), ['next build', 'next start'], 'a build made outside app:up is not trusted')
     rmSync(join(c.root, 'pages'))
     await c.up()
-    assert.deepEqual(c.calls(), ['next start', 'seed'], 'lost data is seeded again, and Next.js drops what it cached')
+    assert.deepEqual(c.calls(), [...SEED, 'next start'].sort(), 'lost data is seeded again, and Next.js drops what it cached')
   })
 
   test('a deleted file changes the fingerprint and is not an error', async (t) => {
@@ -143,7 +155,7 @@ describe('app', { concurrency: 4 }, () => {
     rmSync(join(c.root, 'fail-convex'))
     writeFileSync(join(c.root, 'fail-build'), '')
     await assert.rejects(c.up(), /next build failed \(1\)[\s\S]*type error in page\.tsx/)
-    assert.equal(c.status().convex, true, 'Convex stays up for the retry')
+    assert.equal((await c.status()).convex, true, 'Convex stays up for the retry')
     rmSync(join(c.root, 'fail-build')); c.calls()
     await c.up()
     assert.deepEqual(c.calls(), ['next build', 'next start'])
@@ -191,7 +203,10 @@ describe('app', { concurrency: 4 }, () => {
     const slow = hang()
     await assert.rejects(finish('next build', slow, 700), /did not finish in 0\.7 s[\s\S]*still compiling/)
     assert.equal(isRunning(slow.server), false)
-    await assert.rejects(finish('seeding', start('/nonexistent/binary', [], { log }), 700), /seeding failed \(not started\)/)
+    const failing = start(process.execPath, ['-e', 'console.log("✖ failed\\n- Collecting errors"); setTimeout(() => console.log("line 7 is wrong"), 900); setInterval(() => {}, 1000)'], { log })
+  await assert.rejects(waitUntil('Convex', failing, () => false, 20_000, { quiet: 300 }), /reported an error[\s\S]*line 7 is wrong/)
+  await stop(failing.server)
+  await assert.rejects(finish('seeding', start('/nonexistent/binary', [], { log }), 700), /seeding failed \(not started\)/)
   })
 
   test('killing app:up never leaves a build behind for good', async (t) => {
@@ -214,9 +229,12 @@ describe('app', { concurrency: 4 }, () => {
     // Nothing can react to SIGKILL, so the next command has to clean up, and must not need the first one's word for it.
     const killed = await interruptedBuild('SIGKILL')
     assert.equal(alive(killed.pid), true)
+    await c.down()
+    await until('the build is stopped', () => !alive(killed.pid))
+    assert.equal(c.git('status', '--porcelain', 'nextjs'), '', 'what the killed build had written is undone')
+    await interruptedBuild('SIGKILL')
     rmSync(join(c.root, 'slow-build')); c.calls()
     await c.up()
-    assert.equal(alive(killed.pid), false)
     assert.deepEqual(c.calls(), ['next build', 'next start'], 'what the killed runs did finish is kept')
   })
 
@@ -254,6 +272,52 @@ describe('app', { concurrency: 4 }, () => {
     assert.ok(c.calls().includes('convex dev'))
   })
 
+  test('an error Convex only prints is reported long before the deadline', async (t) => {
+    const c = await checkout(t)
+    writeFileSync(join(c.root, 'fail-push'), '')
+    const from = Date.now()
+    await assert.rejects(c.up(), /Convex reported an error[\s\S]*convex\/packages\.ts:1 is wrong/)
+    assert.ok(Date.now() - from < 20_000)
+    assert.equal((await c.status()).convex, false)
+  })
+
+  test('two checkouts racing for one port never share a server', async (t) => {
+    const [a, b] = [await checkout(t), await checkout(t)]
+    b.options.port = a.options.port
+    const results = await Promise.allSettled([a.up(), b.up()])
+    const winners = [a, b].filter((c, i) => results[i].status === 'fulfilled')
+    assert.equal(winners.length, 1, results.map((x) => x.reason?.message ?? 'up').join('\n---\n'))
+    assert.match(results.find((x) => x.status === 'rejected').reason.message, /port \d+ (is in use|was taken)|Next\.js exited/)
+    assert.equal((await winners[0].status()).next, true)
+    assert.equal((await (winners[0] === a ? b : a).status()).next, false)
+  })
+
+  test('addresses left in .env.local are never used', async (t) => {
+    const c = await checkout(t)
+    writeFileSync(join(c.root, '.env.local'), ['CONVEX_URL', 'NEXT_PUBLIC_CONVEX_URL', 'CONVEX_SITE_URL', 'VITE_CONVEX_URL', 'VITE_CONVEX_SITE_URL'].map((name) => `${name}=https://production.example`).join('\n'))
+    await c.up()
+    for (const file of ['pages', 'next-env']) assert.match(readFileSync(join(c.root, file), 'utf8'), /^http:\/\/127\.0\.0\.1:\d+( http:\/\/127\.0\.0\.1:\d+)?$/)
+  })
+
+  test('a key changed by hand is put back', async (t) => {
+    const c = await checkout(t)
+    await c.up(); c.calls()
+    appendFileSync(join(c.root, 'convex-env'), 'RATE_LIMIT_TAG_KEY=dev\n')
+    await c.up()
+    assert.deepEqual(c.calls(), ['convex env', 'convex env'])
+    await c.up()
+    assert.deepEqual(c.calls(), [])
+  })
+
+  test('a copied checkout does not control the servers of the original', async (t) => {
+    const [original, copy] = [await checkout(t), await checkout(t)]
+    await original.up()
+    mkdirSync(join(copy.root, '.local-app'))
+    copyFileSync(join(original.root, '.local-app/state.json'), join(copy.root, '.local-app/state.json'))
+    await copy.down()
+    assert.deepEqual([(await original.status()).convex, (await original.status()).next], [true, true])
+  })
+
   test('next dev is stopped without the process it would leave behind', async (t) => {
     const c = await checkout(t)
     const none = () => assert.equal(existsSync(join(c.root, 'helper-pid')), false)
@@ -274,10 +338,11 @@ describe('app', { concurrency: 4 }, () => {
     assert.deepEqual(c.calls(), [])
     config('ours')
     await c.up()
-    const moved = JSON.parse(readFileSync(file, 'utf8'))
-    assert.notEqual(moved.ports.cloud, port)
-    assert.deepEqual([moved.adminKey, moved.deploymentName], ['ours', 'anonymous-agent'])
-    assert.ok(c.calls().includes('convex dev'))
+    // What Convex found when it started.
+    const moved = JSON.parse(readFileSync(join(c.root, 'moved-from'), 'utf8'))
+    assert.ok(moved.cloud > 0 && moved.cloud !== port && moved.site !== port + 1)
+    const { adminKey, deploymentName } = JSON.parse(readFileSync(file, 'utf8'))
+    assert.deepEqual([adminKey, deploymentName], ['ours', 'anonymous-agent'])
     assert.equal(backend.listening, true)
   })
 
@@ -324,7 +389,7 @@ test('a changed setting reaches the server and the seed', async (t) => {
   assert.deepEqual(c.calls(), ['next dev'])
   set('BETTERMAN_E2E_UNSCORED', '1')
   await c.up({ dev: true })
-  assert.deepEqual(c.calls(), ['next dev', 'seed'])
+  assert.deepEqual(c.calls(), [...SEED, 'next dev'].sort())
   await c.up({ dev: true })
   assert.deepEqual(c.calls(), [])
   assert.equal(settingsKey({ BM_A: '1', TERM: 'x' }), settingsKey({ TERM: 'y', BM_A: '1' }), 'unrelated variables do not count')
@@ -342,6 +407,30 @@ test('stop never signals a pid that now belongs to another process', async (t) =
   assert.equal(isRunning(server), true)
   assert.equal(await stop(server), true)
   assert.equal(startedAt(server.pid), null)
+})
+
+test('children are stopped after their parent is gone, but only where they were started', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bm-app-orphan-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const orphan = async () => {
+    const { child, server } = start(process.execPath, ['-e', "console.log(require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid); process.exit()"], { cwd: dir, log: join(dir, 'log') })
+    if (child.exitCode === null) await once(child, 'exit')
+    return { server, pid: +readFileSync(join(dir, 'log'), 'utf8') }
+  }
+  const { server, pid } = await orphan()
+  // The same group number, recorded for a server of another folder: the number has been given out again.
+  assert.equal(await stop({ ...server, cwd: join(dir, 'elsewhere') }), false)
+  assert.equal(alive(pid), true)
+  assert.equal(await stop(server), true)
+  await until('the child is stopped', () => !alive(pid))
+})
+
+test('every file Convex imports from outside its folder restarts it', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  const outside = readdirSync(join(root, 'convex')).filter((name) => /^[^.]+\.ts$/.test(name))
+    .flatMap((name) => [...readFileSync(join(root, 'convex', name), 'utf8').matchAll(/from ["']\.\.\/([^"']+)["']/g)].map(([, path]) => `${path}.ts`))
+  assert.deepEqual([...new Set(outside)].filter((path) => !CONVEX_INPUTS.includes(path)), [])
+  assert.ok(outside.length > 0)
 })
 
 test('only the anonymous local loop is accepted, with the shell winning over the files', () => {

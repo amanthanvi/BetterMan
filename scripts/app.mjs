@@ -12,14 +12,14 @@
 // By default Next.js runs the production build, which is what `pnpm next:e2e`
 // expects. `--dev` runs `next dev` instead.
 //
-// Everything it starts is recorded in .local-app/state.json first, so if `app:up`
+// Everything it starts is recorded in .local-app/state.json at once, so if `app:up`
 // is itself killed, the next `app:up` or `app:down` finds what it left.
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createConnection, createServer } from 'node:net'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -29,6 +29,9 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '')
 const INGEST_SECRET = 'e2e-secret'
 const RATE_LIMIT_KEY = 'e2e-rate-limit-key'
 const LIMITS = { convex: 180_000, convexEnv: 30_000, seed: 120_000, build: 300_000, next: 60_000, stop: 10_000 }
+
+// What is pushed to Convex: its folder and the files outside it that it imports.
+export const CONVEX_INPUTS = ['convex', 'nextjs/lib/i18n/locales.ts', 'package.json', 'pnpm-lock.yaml']
 
 export class AppError extends Error {}
 
@@ -66,28 +69,40 @@ function groupAnswers(pid) {
   try { process.kill(-pid, 0); return true } catch (error) { return error.code === 'EPERM' }
 }
 
-/** Whether only ended processes are left in this group. Where nothing collects them, they answer signals for good. */
-function onlyZombies(pid) {
+/** The processes in this group that have not ended. Where nothing collects them, ended ones answer signals for good. */
+const members = (group) => ps('-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat=').split('\n').map((line) => line.trim().split(/\s+/))
+  .filter(([, pgid, state]) => +pgid === group && !state.startsWith('Z')).map(([pid]) => +pid)
+
+function workingDirectory(pid) {
   try {
-    return !ps('-A', '-o', 'pgid=', '-o', 'stat=').split('\n').some((line) => {
-      const [group, state] = line.trim().split(/\s+/)
-      return +group === pid && !state.startsWith('Z')
-    })
+    if (process.platform === 'linux') return readlinkSync(`/proc/${pid}/cwd`)
+    return /^n(.*)$/m.exec(execFileSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))?.[1] ?? null
+  } catch { return null }
+}
+
+/**
+ * Whether this is still what was started. Its first process can end before its children, and then the group's
+ * number proves nothing: it may since have been given out again. So all that is left has to run where it did.
+ */
+function isOurs(server) {
+  const now = startedAt(server.pid)
+  if (now) return now === server.startedAt
+  if (!server.cwd || !groupAnswers(server.pid)) return false
+  try {
+    const left = members(server.pid)
+    return left.length > 0 && left.every((pid) => `${workingDirectory(pid)}${sep}`.startsWith(`${server.cwd}${sep}`))
   } catch { return false }
 }
 
 /** Stops a server this script started, with its children. Never signals a reused pid. */
 export async function stop(server, { limit = LIMITS.stop, signals = ['SIGTERM', 'SIGKILL'] } = {}) {
-  if (!server?.pid) return false
-  const now = startedAt(server.pid)
-  // The leader may be gone while its children live on; the group id cannot be reused until they exit.
-  if (now ? now !== server.startedAt : !groupAnswers(server.pid)) return false
+  if (!server?.pid || !isOurs(server)) return false
   for (const signal of signals) {
     try { process.kill(-server.pid, signal) } catch { return true }
     for (const from = Date.now(); Date.now() < from + limit; await sleep(50)) {
       if (!groupAnswers(server.pid)) return true
       // Not sooner: a process shows as a zombie while its last threads still hold its port.
-      if (Date.now() > from + 1000 && onlyZombies(server.pid)) return true
+      if (Date.now() > from + 1000) { try { if (!members(server.pid).length) return true } catch { /* Keep waiting. */ } }
     }
   }
   throw new AppError(`process group ${server.pid} did not stop`)
@@ -104,16 +119,26 @@ export function start(command, args, { cwd = ROOT, env = process.env, log }) {
     const child = spawn(command, args, { cwd, env, detached: true, stdio: ['ignore', fd, fd] })
     child.on('error', () => {})
     child.unref()
-    return { child, log, server: { pid: child.pid, startedAt: child.pid ? startedAt(child.pid) : null } }
+    return { child, log, server: { pid: child.pid, startedAt: child.pid ? startedAt(child.pid) : null, cwd: realpathSync(cwd) } }
   } finally { closeSync(fd) }
 }
 
-/** Resolves when `ready()` is true. Fails at once if the process exits first, or at the deadline. */
-export async function waitUntil(what, { child, log }, ready, limit) {
+/**
+ * Resolves when `ready(log)` is true. Fails at once if the process exits, at the deadline, or when it reports an
+ * error and then goes quiet: `convex dev` waits for an edit after a failed push instead of exiting.
+ */
+export async function waitUntil(what, { child, log }, ready, limit, { quiet = 5000 } = {}) {
   const failed = (why) => new AppError(`${what} ${why}. End of ${log}:\n${tail(log)}`)
+  let last = '', since = Date.now()
   for (const end = Date.now() + limit; ;) {
-    if (await ready()) return
+    const text = tail(log, 1000)
+    if (text !== last) { last = text; since = Date.now() }
+    const isReady = await ready(text)
+    // Checked after `ready`: something else may be answering in the place of a process that has ended.
     if (child.exitCode !== null || child.signalCode !== null || !child.pid) throw failed(`exited (${child.exitCode ?? child.signalCode ?? 'not started'})`)
+    if (isReady) return
+    // A last line like `- Collecting TypeScript errors` means that the details are still coming.
+    if (text.includes('✖') && Date.now() > since + (/(^|\n)- [^\n]*$/.test(text) ? 12 * quiet : quiet)) throw failed('reported an error')
     if (Date.now() > end) throw failed(`was not ready after ${limit / 1000} s`)
     await sleep(100)
   }
@@ -217,10 +242,16 @@ export class App {
     this.root = root
     this.dir = join(root, '.local-app')
     this.stateFile = join(this.dir, 'state.json')
+    this.convexFile = join(root, '.convex/local/default/config.json')
     this.load()
   }
   load() {
     try { this.state = JSON.parse(readFileSync(this.stateFile, 'utf8')) } catch { this.state = {} }
+    // A copied checkout brings this file along, but the servers in it belong to the original.
+    if (this.state.root !== this.root) this.state = { root: this.root }
+  }
+  convexConfig() {
+    try { return JSON.parse(readFileSync(this.convexFile, 'utf8')) } catch { return null }
   }
   log(name) { return join(this.dir, `${name}.log`) }
   save(change) {
@@ -280,9 +311,7 @@ export class App {
    * backend, started without app:up, has to stop instead: two must not open one database.
    */
   async moveConvexPorts() {
-    const file = join(this.root, '.convex/local/default/config.json')
-    let config
-    try { config = JSON.parse(readFileSync(file, 'utf8')) } catch { return } // A new deployment finds its own.
+    const config = this.convexConfig() // None yet for a new deployment, which finds its own.
     const port = config?.ports?.cloud
     if (!port || !(await portBusy(port))) return
     let own = false
@@ -294,23 +323,27 @@ export class App {
     }
     if (own) throw new AppError(`this checkout's Convex is already running on port ${port}, but app:up did not start it; stop it first (probably \`pnpm next:dev\`)`)
     const [cloud, site] = await freePorts(2)
-    replaceFile(file, JSON.stringify({ ...config, ports: { ...config.ports, cloud, site } }))
+    replaceFile(this.convexFile, JSON.stringify({ ...config, ports: { ...config.ports, cloud, site } }))
   }
 
-  // Next rewrites this generated, tracked file. Undo that only when nobody else had changed it.
-  restoreNextEnv() {
-    if (!this.state.nextEnv) return
-    const file = join(this.root, 'nextjs/next-env.d.ts')
-    if (readIfFile(file)?.toString() === this.state.nextEnv) execFileSync('git', ['checkout', '--', 'nextjs/next-env.d.ts'], { cwd: this.root })
-    this.save({ nextEnv: null })
+  // Next rewrites this generated, tracked file. `nextEnv` is what it wrote, or true while it may be writing: then a
+  // killed run leaves a file that is known to be Next's. It is only set when nobody else had changed the file.
+  nextEnvIsNexts() {
+    return this.state.nextEnv === true || (Boolean(this.state.nextEnv) && readIfFile(join(this.root, 'nextjs/next-env.d.ts'))?.toString() === this.state.nextEnv)
   }
-  watchNextEnv(clean) {
-    const file = join(this.root, 'nextjs/next-env.d.ts')
-    if (clean && !this.nextEnvClean({ committed: true })) this.save({ nextEnv: readIfFile(file)?.toString() ?? null })
-  }
-  nextEnvClean({ committed = false } = {}) {
-    if (!committed && this.state.nextEnv && readIfFile(join(this.root, 'nextjs/next-env.d.ts'))?.toString() === this.state.nextEnv) return true
+  nextEnvIsCommitted() {
     return execFileSync('git', ['status', '--porcelain', '--', 'nextjs/next-env.d.ts'], { cwd: this.root, encoding: 'utf8' }) === ''
+  }
+  async whileNextWrites(work) {
+    const free = this.nextEnvIsNexts() || this.nextEnvIsCommitted()
+    this.save({ nextEnv: free ? true : null })
+    try { return await work() } finally {
+      if (free) this.save({ nextEnv: this.nextEnvIsCommitted() ? null : readIfFile(join(this.root, 'nextjs/next-env.d.ts'))?.toString() ?? null })
+    }
+  }
+  restoreNextEnv() {
+    if (this.nextEnvIsNexts()) execFileSync('git', ['checkout', '--', 'nextjs/next-env.d.ts'], { cwd: this.root })
+    this.save({ nextEnv: null })
   }
 
   /**
@@ -326,9 +359,10 @@ export class App {
     } catch { return null }
   }
 
-  status() {
-    const { url, mode } = this.state
-    return { url: isRunning(this.state.next) ? url : null, mode, convex: isRunning(this.state.convex), next: isRunning(this.state.next) }
+  async status() {
+    const { url, mode, convexUrl } = this.state
+    const next = isRunning(this.state.next) && await answers(`${url}/robots.txt`, 10_000)
+    return { url: next ? url : null, mode, convex: isRunning(this.state.convex) && await answers(`${convexUrl}/version`, 10_000), next }
   }
 
   async up({ dev, port, rebuild, reseed }) {
@@ -362,7 +396,7 @@ export class App {
     const installed = hashOf(String(readIfFile(join(this.root, 'node_modules/.pnpm/lock.yaml'))))
 
     // A running `convex dev` pushes edits by itself, but only its own log says when. Restart it on a change instead.
-    const convexKey = fingerprint(this.root, ['convex', 'package.json', 'pnpm-lock.yaml'], [process.version, installed])
+    const convexKey = fingerprint(this.root, CONVEX_INPUTS, [process.version, installed])
     if (!(isRunning(this.state.convex) && this.state.convexKey === convexKey && await answers(`${this.state.convexUrl}/version`, 10_000))) {
       await timed('convex', async () => {
         await this.stopNext() // It caches what Convex told it.
@@ -371,20 +405,19 @@ export class App {
         const started = start(process.execPath, [convexBin, 'dev', '--tail-logs', 'disable'], { cwd: this.root, env, log: this.log('convex') })
         this.save({ convex: started.server, convexKey: null })
         try {
-          await waitUntil('Convex', started, () => tail(started.log, 1000).includes('Convex functions ready'), LIMITS.convex)
+          await waitUntil('Convex', started, (log) => log.includes('Convex functions ready'), LIMITS.convex)
         } catch (error) { await stop(started.server); this.save({ convex: null }); throw error }
-        await Promise.all([['CONVEX_INGEST_SECRET', INGEST_SECRET], ['RATE_LIMIT_TAG_KEY', RATE_LIMIT_KEY]].map(([name, value]) =>
-          this.run(`setting ${name}`, [convexBin, 'env', 'set', name, value], { cwd: this.root, env, log: this.log(`env-${name}`) }, LIMITS.convexEnv)))
         this.save({ convexKey })
       })
     }
 
     const local = envFile('.env.local')
-    const convexUrl = local.CONVEX_URL || local.VITE_CONVEX_URL
-    const siteUrl = local.CONVEX_SITE_URL || local.VITE_CONVEX_SITE_URL
-    if (!convexUrl || !siteUrl) throw new AppError('Convex did not write its URLs to .env.local')
+    // Not the URLs in .env.local, which can be left over from another deployment, even a remote one.
+    const ports = this.convexConfig()?.ports
+    if (!ports?.cloud || !ports.site) throw new AppError(`Convex did not record its ports in ${this.convexFile}`)
+    const [convexUrl, siteUrl] = [ports.cloud, ports.site].map((at) => `http://127.0.0.1:${at}`)
     this.save({ convexUrl })
-    const appEnv = { ...env, ...local, CONVEX_URL: convexUrl, NEXT_PUBLIC_CONVEX_URL: convexUrl, PUBLIC_BASE_URL: url, CONVEX_INGEST_SECRET: INGEST_SECRET, RATE_LIMIT_TAG_KEY: RATE_LIMIT_KEY }
+    const appEnv = { ...env, ...local, CONVEX_URL: convexUrl, NEXT_PUBLIC_CONVEX_URL: convexUrl, VITE_CONVEX_URL: convexUrl, CONVEX_SITE_URL: siteUrl, VITE_CONVEX_SITE_URL: siteUrl, PUBLIC_BASE_URL: url, CONVEX_INGEST_SECRET: INGEST_SECRET, RATE_LIMIT_TAG_KEY: RATE_LIMIT_KEY }
 
     // Next.js keeps what it started with: these settings, the Convex URL, its own .env files and the installed packages.
     const nextFiles = ['.env', '.env.local', ...['production', 'development'].flatMap((name) => [`.env.${name}`, `.env.${name}.local`])]
@@ -393,9 +426,16 @@ export class App {
     const serverKey = hashOf(settings, mode)
     if (this.state.serverKey !== serverKey) await this.stopNext()
 
+    const setConvexEnv = async () => {
+      // One after the other: Convex rejects overlapping changes to these.
+      for (const [name, value] of [['CONVEX_INGEST_SECRET', INGEST_SECRET], ['RATE_LIMIT_TAG_KEY', RATE_LIMIT_KEY]]) {
+        await this.run(`setting ${name}`, [convexBin, 'env', 'set', name, value], { cwd: this.root, env, log: this.log(`env-${name}`) }, LIMITS.convexEnv)
+      }
+    }
     const seedKey = fingerprint(this.root, ['scripts/seed-convex-e2e.mjs'], [local.CONVEX_DEPLOYMENT, appEnv.BETTERMAN_E2E_UNSCORED === '1'])
     const seed = () => timed('seed', async () => {
       this.save({ seedKey: null })
+      await setConvexEnv()
       await this.run('seeding', ['scripts/seed-convex-e2e.mjs'], {
         cwd: this.root, log: this.log('seed'), env: { ...appEnv, CONVEX_HTTP_URL: siteUrl, BETTERMAN_E2E_SEED: '1', BETTERMAN_DATASET_STAGE: 'prod' },
       }, LIMITS.seed)
@@ -407,13 +447,10 @@ export class App {
     const buildKey = fingerprint(this.root, ['nextjs', 'convex', 'scripts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', ':!nextjs/e2e', ':!nextjs/next-env.d.ts', ':!scripts/app*'], [settings])
     const output = this.buildOutput()
     const built = this.state.buildKey === buildKey && output !== null && output === this.state.buildOutput
-    const clean = this.nextEnvClean()
     const build = () => timed('build', async () => {
       await this.stopNext()
       this.save({ buildKey: null })
-      try {
-        await this.run('next build', [nextBin, 'build'], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('build') }, LIMITS.build)
-      } finally { this.watchNextEnv(clean) }
+      await this.whileNextWrites(() => this.run('next build', [nextBin, 'build'], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('build') }, LIMITS.build))
       this.save({ buildKey, buildOutput: this.buildOutput() })
     })
     const results = await Promise.allSettled([
@@ -426,16 +463,17 @@ export class App {
     const serve = async () => {
       if (isRunning(this.state.next) && await answers(`${url}/robots.txt`, 10_000)) return
       await this.stopNext()
+      if (await portBusy(port)) throw new AppError(`port ${port} was taken while the app was starting; stop what holds it or pass --port`)
       // Next.js keeps fetched data on disk across restarts and builds, so it would hide an edited query or a new seed.
       for (const cache of ['cache', 'dev/cache']) rmSync(join(this.root, 'nextjs/.next', cache, 'fetch-cache'), { recursive: true, force: true })
-      await timed('next', async () => {
+      await timed('next', () => this.whileNextWrites(async () => {
         const started = start(process.execPath, [nextBin, dev ? 'dev' : 'start', '-H', '127.0.0.1', '-p', String(port)], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('next') })
         this.save({ next: started.server, url, mode, serverKey })
         try {
-          await waitUntil('Next.js', started, () => answers(`${url}/robots.txt`), LIMITS.next)
+          // Its own word first: another server on this port would answer too.
+          await waitUntil('Next.js', started, (log) => log.includes('Ready in') && answers(`${url}/robots.txt`), LIMITS.next)
         } catch (error) { await this.stopNext(); throw error }
-        this.watchNextEnv(clean)
-      })
+      }))
     }
     await serve()
 
@@ -443,6 +481,13 @@ export class App {
     let pages = await servedPages(url)
     if (!pages) { await seed(); await serve(); pages = await servedPages(url) }
     if (!pages) throw new AppError(`${url}/api/v1/info reports no pages after seeding. End of ${this.log('next')}:\n${tail(this.log('next'))}`)
+
+    // Search refuses everyone when Convex holds another key, for example one set by hand for `pnpm next:dev`.
+    const limited = async () => { try { return (await fetch(`${url}/api/v1/search?q=tar&limit=1`, { signal: AbortSignal.timeout(LIMITS.next) })).status === 429 } catch { return false } }
+    if (await limited()) {
+      await timed('env', setConvexEnv)
+      if (await limited()) console.log('Search is answering 429: the local rate limit is used up for now, probably by a test run.')
+    }
     return { url, mode, pages, took }
   }
 }
@@ -451,7 +496,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2))
   const app = new App()
   if (options.command === 'status') {
-    const status = app.status()
+    const status = await app.status()
     console.log(JSON.stringify(status))
     if (!status.convex || !status.next) process.exitCode = 1
     return
