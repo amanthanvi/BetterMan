@@ -35,7 +35,8 @@ for (const [files, expected] of [
 ]) test(`scope of ${files.join(', ') || 'an empty diff'}: ${expected || 'nothing'}`, () => assert.equal(flags(scopeFor(files)), expected))
 
 const root = mkdtempSync(join(tmpdir(), 'ci-scope-'))
-after(() => rmSync(root, { recursive: true, force: true }))
+const outside = mkdtempSync(join(tmpdir(), 'ci-scope-files-')) // Not in the repository, where commit() would add them.
+after(() => { for (const dir of [root, outside]) rmSync(dir, { recursive: true, force: true }) })
 const git = (args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const commit = (file, text) => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text); git(['add', '-A']); git(['commit', '-qm', file]) }
 
@@ -61,14 +62,14 @@ test('reads the pull request side of a merge commit, and runs everything otherwi
   assert.equal(flags(decide('pull_request', 'main', git)), 'web ingestion')
 })
 test('works as a copy outside the repository, as ci.yml runs it', () => {
-  const copy = join(root, 'copy.mjs'), output = join(root, 'output')
+  const copy = join(outside, 'copy.mjs'), output = join(outside, 'output')
   writeFileSync(copy, readFileSync(new URL('ci-scope.mjs', import.meta.url)))
   writeFileSync(output, '')
   execFileSync(process.execPath, [copy], { cwd: root, env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: output } })
   assert.equal(readFileSync(output, 'utf8'), 'web=true\ningestion=true\n')
 })
 test('takes the base branch from the event, not from GITHUB_BASE_REF', () => {
-  const event = join(root, 'event.json'), output = join(root, 'output')
+  const event = join(outside, 'event.json'), output = join(outside, 'output')
   const run = (base) => {
     writeFileSync(output, '')
     writeFileSync(event, base)

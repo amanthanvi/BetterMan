@@ -184,7 +184,8 @@ request changes and sets two outputs:
 
 Only an explicit "false" skips. A path the script does not know, a git error, a
 failed `scope` job, or a base branch other than `main` runs everything: retargeting
-a pull request to `main` does not start a new run. `ci_contracts` and
+a pull request to `main` does not start a new run. The script reads the base from the
+event, because `GITHUB_BASE_REF` says `main` for every pull request in a GitHub stack. `ci_contracts` and
 `dependency_review` run on every pull request. If you cancel a run by hand while
 `scope` is running, GitHub reports the skipped jobs as passed, so re-run it before
 merging.
