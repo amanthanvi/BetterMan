@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { App, AppError, deploymentProblem, isRunning, parseArgs, run, settingsKey, start, startedAt, stop, waitUntil } from './app.mjs'
+import { App, AppError, deploymentProblem, fingerprint, isRunning, parseArgs, run, settingsKey, start, startedAt, stop, waitUntil } from './app.mjs'
 
 // A checkout whose Convex, Next.js and seed are small scripts that append what they did to `calls`.
 const FILES = {
@@ -91,6 +91,16 @@ test('only the steps whose inputs changed run again', async (t) => {
   rmSync(join(c.root, 'pages'))
   await c.up()
   assert.deepEqual(c.calls(), ['convex env', 'convex env', 'next start', 'seed'], 'lost data is seeded again, and Next.js drops what it cached')
+})
+
+test('a deleted file changes the fingerprint and is not an error', async (t) => {
+  const c = await checkout(t)
+  const seen = [fingerprint(c.root, ['nextjs'])]
+  writeFileSync(join(c.root, 'nextjs/page.tsx'), '')
+  seen.push(fingerprint(c.root, ['nextjs']))
+  rmSync(join(c.root, 'nextjs/page.tsx')) // Git still lists it, so reading it fails.
+  seen.push(fingerprint(c.root, ['nextjs']))
+  assert.equal(new Set(seen).size, 3)
 })
 
 test('production is rebuilt after next dev replaced its man page scripts', async (t) => {

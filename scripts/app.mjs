@@ -13,7 +13,7 @@
 // expects. `--dev` runs `next dev` instead.
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createConnection } from 'node:net'
 import { delimiter, dirname, join } from 'node:path'
@@ -106,14 +106,21 @@ export async function run(what, command, args, options, limit) {
   if (child.exitCode !== 0) throw failed(`failed (${child.exitCode ?? child.signalCode ?? 'not started'})`)
 }
 
+/** The file's bytes, or null when there is no such file, which can become true at any time during an edit. */
+function readIfFile(path) {
+  try { return readFileSync(path) } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) return null
+    throw error
+  }
+}
+
 /** Hash of the tracked and untracked files under `paths`, by name and content, plus `extra`. */
 export function fingerprint(root, paths, extra = []) {
   const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', ...paths], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   const hash = createHash('sha256').update(JSON.stringify(extra))
   for (const file of [...new Set(files.split('\0'))].filter(Boolean).sort()) {
-    const path = join(root, file)
-    hash.update(`\0${file}\0`)
-    if (existsSync(path) && statSync(path).isFile()) hash.update(createHash('sha256').update(readFileSync(path)).digest())
+    const content = readIfFile(join(root, file))
+    hash.update(`\0${file}\0`).update(content === null ? 'missing' : createHash('sha256').update(content).digest())
   }
   return hash.digest('hex')
 }
@@ -204,12 +211,12 @@ export class App {
   restoreNextEnv() {
     if (!this.state.nextEnv) return
     const file = join(this.root, 'nextjs/next-env.d.ts')
-    if (existsSync(file) && readFileSync(file, 'utf8') === this.state.nextEnv) execFileSync('git', ['checkout', '--', 'nextjs/next-env.d.ts'], { cwd: this.root })
+    if (readIfFile(file)?.toString() === this.state.nextEnv) execFileSync('git', ['checkout', '--', 'nextjs/next-env.d.ts'], { cwd: this.root })
     this.save({ nextEnv: null })
   }
   watchNextEnv(clean) {
     const file = join(this.root, 'nextjs/next-env.d.ts')
-    if (clean && !this.nextEnvClean() && existsSync(file)) this.save({ nextEnv: readFileSync(file, 'utf8') })
+    if (clean && !this.nextEnvClean()) this.save({ nextEnv: readIfFile(file)?.toString() ?? null })
   }
   nextEnvClean() {
     return execFileSync('git', ['status', '--porcelain', '--', 'nextjs/next-env.d.ts'], { cwd: this.root, encoding: 'utf8' }) === ''
