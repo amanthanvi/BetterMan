@@ -19,6 +19,45 @@ BSD = ["freebsd", "macos"]
 RESULTS = Path("dataset-results")
 MAX_EXPECTED_RELEASE_IDS_BYTES = 4096
 RELEASE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:+-]{0,255}", re.ASCII)
+# Full-archive workflow runs record mandoc:host and all 40 digits of the commit.
+# Curated and local imports do not; a short SHA can be ambiguous, and a local run
+# may have used uncommitted files.
+FULL_RELEASE_ID_PATTERN = re.compile(
+    r"(?P<created>[0-9-]{10}T[0-9:]{8}Z)\+(?P<distro>[a-z]+)\+(?P<commit>[0-9a-f]{40})\+mandoc:host"
+)
+# Refreshes what the diff below cannot see, such as the runner's mandoc package.
+MAX_UNCHANGED_AGE = datetime.timedelta(days=95)
+# Git pathspecs for everything that can change a full-archive release. ingestion/
+# counts whole, so a new file is an input until an exclusion says why it is not.
+INPUT_PATHS = [
+    "ingestion",
+    ":(exclude)ingestion/ingestion/generated",  # The generated layer; the ingest CLI never imports it.
+    ":(exclude)ingestion/tests",
+    ":(exclude)ingestion/scripts",  # Benchmarks and audits with their own entry points.
+    ":(exclude)ingestion/README.md",
+    ".github/workflows/update-docs.yml",  # Ingest arguments, environment and renderer packages.
+    "scripts/dataset-workflow.py",  # Chooses which distros run a full import.
+    "convex/ingestContract.ts",
+    # Convex computes stored rows from each upload: option flags and signatures,
+    # symbols, providers, notices and search text, then related links at activation.
+    "convex/http.ts",
+    "convex/ingest.ts",
+    "convex/lib.ts",
+    "convex/related.ts",
+    "convex/_derivedEncoding.ts",
+    "convex/_derivedInputs.ts",
+    "convex/_derivedModel.ts",
+    "convex/_indexPolicy.ts",
+    "convex/_legacyContent.ts",
+    "convex/_manifestStorage.ts",
+    "convex/_optionFlags.ts",
+    "convex/_providers.ts",
+    "convex/_relatedLinks.ts",
+    "convex/_releaseLookups.ts",
+    "convex/_releaseManifest.ts",
+    "convex/_storedPayload.ts",
+    "convex/_symbols.ts",
+]
 
 
 def expected_release_ids():
@@ -127,6 +166,9 @@ def selection():
                 "timeout": (60 if distro == "macos" else 90 if distro == "freebsd" else 300)
                 if ingest
                 else 10,
+                # A dispatch always ingests; it is the way to force a refresh.
+                "check_unchanged": os.environ["BETTERMAN_WORKFLOW_EVENT"] == "schedule"
+                and full.get(distro, False),
             }
             for distro in distros
         ]
@@ -232,12 +274,125 @@ def request_json(request):
     return retry_request(read)
 
 
-def promote(distro):
+def convex_client():
     # The promotion-only runner has Python but no installed ingestion package.
     # This client uses only the standard library; share its exact-version gate.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ingestion"))
-    from ingestion.convex_client import CONTRACT_HEADER, REQUIRED_SCHEMA_VERSION, ConvexIngestClient
+    from ingestion import convex_client
 
+    return convex_client
+
+
+def ingest_request(path, body):
+    client = convex_client()
+    return urllib.request.Request(
+        f"{os.environ['CONVEX_HTTP_URL'].rstrip('/')}/ingest/{path}",
+        data=json.dumps(body).encode(),
+        headers={
+            "Authorization": f"Bearer {os.environ['CONVEX_INGEST_SECRET']}",
+            "Content-Type": "application/json",
+            # Every release-contract request names the exact version it was written for.
+            client.CONTRACT_HEADER: str(client.REQUIRED_SCHEMA_VERSION),
+        },
+        method="POST",
+    )
+
+
+def prod_release_id(distro):
+    info = request_json(
+        urllib.request.Request(
+            f"{os.environ['CONVEX_URL'].rstrip('/')}/api/query",
+            data=json.dumps(
+                {
+                    "path": "queries:getInfo",
+                    "args": [{"distro": distro}],
+                    "format": "convex_encoded_json",
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+    )
+    release_id = info["value"]["datasetReleaseId"]
+    if info["status"] != "success" or not isinstance(release_id, str) or not release_id:
+        raise ValueError("Missing valid previous production release ID")
+    return release_id
+
+
+def git(*args, ok=(0,)):
+    result = subprocess.run(
+        ["git", *args],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if result.returncode not in ok:
+        raise RuntimeError(f"git {args[0]} exited {result.returncode}: {result.stderr.strip()}")
+    return result
+
+
+def input_paths(distro):
+    # Debian's pins count for everyone: index policy reads them for every distro.
+    others = [other for other in FULL_DISTROS if other not in (distro, "debian")]
+    return INPUT_PATHS + [f":(exclude,glob)ingestion/data/{other}-*" for other in others]
+
+
+def unchanged_release(distro):
+    """Return (release ID, "") if a re-ingest would repeat that release, else (None, reason)."""
+    if not any(item["distro"] == distro and item["check_unchanged"] for item in selection()[0]["include"]):
+        return None, "only a scheduled full-archive import can be skipped"
+    source = request_json(ingest_request("promotion-source", {"distro": distro}))
+    release_id = source["datasetReleaseId"]
+    if source["distro"] != distro:
+        raise ValueError("Unexpected staging source distro")
+    if prod_release_id(distro) != release_id:
+        return None, "staging and production have different active releases"
+    match = FULL_RELEASE_ID_PATTERN.fullmatch(release_id)
+    if not match or match["distro"] != distro:
+        return None, f"{release_id} does not name a full-archive import and its exact commit"
+    created = datetime.datetime.strptime(match["created"], "%Y-%m-%dT%H:%M:%SZ")
+    age = datetime.datetime.now(datetime.UTC) - created.replace(tzinfo=datetime.UTC)
+    if not datetime.timedelta(0) <= age < MAX_UNCHANGED_AGE:
+        return None, f"{release_id} is {age.days} days old; the limit is {MAX_UNCHANGED_AGE.days}"
+    if git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        # Actions checks out one commit. Ancestry and changed paths need the
+        # other commits and their trees, but no file contents.
+        head = git("rev-parse", "HEAD").stdout.strip()
+        git("fetch", "--no-tags", "--unshallow", "--filter=blob:none", "origin", head)
+    commit = match["commit"]
+    if git("merge-base", "--is-ancestor", commit, "HEAD", ok=(0, 1)).returncode:
+        return None, f"{commit} is not an ancestor of the commit being run"
+    changed = git(
+        "diff-tree", "-r", "--name-only", "--no-renames", commit, "HEAD", "--", *input_paths(distro)
+    ).stdout.splitlines()
+    if changed:
+        return None, f"{len(changed)} input files changed since {commit}, including {', '.join(changed[:3])}"
+    return release_id, ""
+
+
+def unchanged(distro):
+    # Fail open: whatever goes wrong here, the leg ingests as if never checked.
+    try:
+        release_id, reason = unchanged_release(distro)
+    except Exception as error:
+        release_id, reason = None, f"check failed: {type(error).__name__}: {error}"
+    if not release_id:
+        print(f"[dataset] Ingesting {distro}: {' '.join(clean(reason).split())[:600]}", flush=True)
+        return
+    record = load(distro)
+    record.update(
+        stage=f"skipped: unchanged since {release_id}", result="success", error="", releaseId=release_id
+    )
+    save(distro, record)
+    print(f"[dataset] Skipping {distro}: no input changed since {release_id}", flush=True)
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write("skip=true\n")
+
+
+def promote(distro):
+    client_module = convex_client()
     record = load(distro)
     matrix, ingest, enabled = selection()
     selected = next((item for item in matrix["include"] if item["distro"] == distro), None)
@@ -255,23 +410,9 @@ def promote(distro):
         "activatedAt": datetime.datetime.now(datetime.UTC).isoformat(),
         "allowFullDebian": full_promotion_enabled(),
     }
-
-    def ingest_request(path, body):
-        return urllib.request.Request(
-            f"{os.environ['CONVEX_HTTP_URL'].rstrip('/')}/ingest/{path}",
-            data=json.dumps(body).encode(),
-            headers={
-                "Authorization": f"Bearer {os.environ['CONVEX_INGEST_SECRET']}",
-                "Content-Type": "application/json",
-                # Every release-contract request names the exact version it was written for.
-                CONTRACT_HEADER: str(REQUIRED_SCHEMA_VERSION),
-            },
-            method="POST",
-        )
-
     try:
         pinned = expected_release_ids().get(distro)
-        client = ConvexIngestClient(
+        client = client_module.ConvexIngestClient(
             http_url=os.environ["CONVEX_HTTP_URL"],
             ingest_secret=os.environ["CONVEX_INGEST_SECRET"],
         )
@@ -301,24 +442,7 @@ def promote(distro):
         request = ingest_request("promote", payload)
         record["stage"] = "read previous prod"
         save(distro, record)
-        info = request_json(
-            urllib.request.Request(
-                f"{os.environ['CONVEX_URL'].rstrip('/')}/api/query",
-                data=json.dumps(
-                    {
-                        "path": "queries:getInfo",
-                        "args": [{"distro": distro}],
-                        "format": "convex_encoded_json",
-                    }
-                ).encode(),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-        )
-        previous_id = info["value"]["datasetReleaseId"]
-        if info["status"] != "success" or not isinstance(previous_id, str) or not previous_id:
-            raise ValueError("Missing valid previous production release ID")
-        record.update(previousProdReleaseId=previous_id, stage="promote")
+        record.update(previousProdReleaseId=prod_release_id(distro), stage="promote")
         save(distro, record)
         result = request_json(request)
         promoted = result["promoted"]
@@ -479,6 +603,8 @@ if __name__ == "__main__":
         plan()
     elif action == "run":
         sys.exit(run(args[0], args[1], args[2:]))
+    elif action == "unchanged":
+        unchanged(args[0])
     elif action == "promote":
         sys.exit(promote(args[0]))
     elif action == "finish":
