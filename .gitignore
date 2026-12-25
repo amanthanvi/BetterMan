@@ -6,6 +6,7 @@ dist/
 .vite/
 .next/
 .perf-results/
+.local-app/
 
 # Python
 __pycache__/

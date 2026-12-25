@@ -11,9 +11,11 @@ BetterMan E2E tests live in `nextjs/e2e/` and run in CI in `.github/workflows/ci
 
 ## Run locally (match CI)
 
-Follow the exact Convex seed + Next.js startup sequence in CI’s `e2e` job. After the app is ready on port 3000, run:
+`pnpm app:up` runs the same Convex seed and Next.js production build as CI’s `e2e` job and returns when port 3000 answers. Then run:
 
 - `E2E_BASE_URL=http://127.0.0.1:3000 pnpm next:e2e`
+
+Run `pnpm app:up` again after an edit, and `pnpm app:down` when done. Logs are in `.local-app/`.
 
 
 ## Common causes

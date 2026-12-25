@@ -41,32 +41,16 @@ Do not restate a row from this table in always-on prose. When a new check lands,
 - Node 26, pnpm 10.34.4, Python 3.14, `uv`.
 - `nextjs/lib/concepts.generated.json` is gitignored. Run `pnpm concepts:build` on a fresh clone before a bare `tsc`, an editor's TypeScript server, or a bare `vitest`, and again after editing `nextjs/content/concepts/*.md` while `next dev` or `test:watch` runs.
 - `pnpm convex:check` provisions a local Convex deployment and writes `.env.local`.
+- Start the app with `pnpm app:up` (`--dev` for `next dev`). It provisions and seeds local Convex, returns when the app answers, and leaves the servers running; a repeat skips what has not changed. Stop with `pnpm app:down`. Do not run `next start`, `next dev` or `convex dev` in the foreground of a tool call: they never return.
 - Ingestion for Linux distros runs inside Docker. FreeBSD and macOS run on the host.
 
 ## Cursor Cloud specific instructions
 
 - Toolchain on Cloud Agent VMs: put Node **26.5.1** (nvm) and `uv`/`python3.14` on `PATH` ahead of `/exec-daemon/node` (`export PATH="$NVM_DIR/versions/node/v26.5.1/bin:$HOME/.local/bin:$PATH"`). Install `mandoc` (`sudo apt-get install -y --no-install-recommends mandoc`) so `pnpm ingest:test` runs the golden parser fixtures instead of skipping them outside CI.
 - Bootstrap: `pnpm install --frozen-lockfile`, then `(cd ingestion && uv sync --frozen)`. Playwright Chromium: `bash scripts/install-playwright-ci.sh` (or `pnpm -C nextjs exec playwright install chromium` once system deps exist).
-- Local Convex needs no deploy key: use `CONVEX_AGENT_MODE=anonymous` with `pnpm convex:check`. Seed fixture data while the app is up:
+- Local Convex needs no deploy key. `pnpm app:up` starts Convex, seeds fixture data and serves the production build that E2E expects; `pnpm app:up --dev` serves `next dev` with reloads.
 
-```bash
-npx convex env set CONVEX_INGEST_SECRET dev
-npx convex env set RATE_LIMIT_TAG_KEY dev
-set -a; . ./.env.local; set +a
-BETTERMAN_E2E_SEED=1 CONVEX_INGEST_SECRET=dev CONVEX_HTTP_URL="${CONVEX_SITE_URL:-$VITE_CONVEX_SITE_URL}" node scripts/seed-convex-e2e.mjs
-```
-
-- Dev server: run `pnpm convex:check`, then source `.env.local` and export Convex URLs the same way CI does before relying on Next API routes:
-
-```bash
-set -a; . ./.env.local; set +a
-export CONVEX_URL="${CONVEX_URL:-$VITE_CONVEX_URL}"
-export NEXT_PUBLIC_CONVEX_URL="$CONVEX_URL"
-export RATE_LIMIT_TAG_KEY=dev # must match Convex, or rate-limited routes return 429
-CONVEX_AGENT_MODE=anonymous pnpm next:dev
-```
-
-  App: http://localhost:3000. Representative checks: `pnpm next:lint`, `pnpm next:grammar`, `pnpm next:test`, `pnpm convex:typecheck`, `pnpm convex:test`, `pnpm ingest:lint`, `pnpm ingest:test`. E2E expects the app on port 3000 (`pnpm next:e2e`).
+  App: http://127.0.0.1:3000. Representative checks: `pnpm next:lint`, `pnpm next:grammar`, `pnpm next:test`, `pnpm convex:typecheck`, `pnpm convex:test`, `pnpm ingest:lint`, `pnpm ingest:test`. E2E expects the app on port 3000 (`pnpm next:e2e`).
 - Docker is not required for app/unit/e2e work. Full Linux distro ingestion still needs Docker (not provisioned by default on Cloud Agents).
 
 <!-- convex-ai-start -->

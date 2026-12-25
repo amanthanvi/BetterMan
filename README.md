@@ -100,6 +100,8 @@ BETTERMAN_E2E_SEED=1 CONVEX_INGEST_SECRET=dev \
   node scripts/seed-convex-e2e.mjs
 ```
 
+`pnpm app:up --dev` does all of the above in one step: it starts both servers in the background, seeds the fixture and returns when the app answers. Without `--dev` it serves the production build that `pnpm next:e2e` expects. Stop either with `pnpm app:down`.
+
 <details>
 <summary>Commands</summary>
 <br>

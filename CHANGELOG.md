@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Contributors: `pnpm app:up` starts local Convex, seeds the fixture, builds and serves the app, then returns while the servers keep running. A repeat skips the steps whose inputs have not changed, every wait has a deadline, and a failure prints the end of its log. `--dev` serves `next dev`. `pnpm app:status` and `pnpm app:down` complete the set, and the agent skills use them in place of hand-written shell.
 - Manuals, including those requested by package, fall back to Debian when the requested distribution has no release, even when Convex hides error messages. The API and generated-layer ingestion endpoints keep their missing-release 404 responses. License pagination still retries when a release changes.
 - Full Alpine imports can recover the pinned 3.23 packages missing from the primary mirror. The new fallback serves the same verified archives.
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.
