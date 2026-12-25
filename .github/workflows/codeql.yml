@@ -78,7 +78,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: |
           if files="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [[ -n "$files" ]] &&
-            ! grep -qE '\.([cm]?[jt]sx?|html?|vue)"?$|(^|/)(package|tsconfig[^/]*)\.json$|^\.github/workflows/codeql\.yml$' <<<"$files"; then
+            ! grep -qE '\.([cm]?[jt]sx?|html?|vue)"?$|(^|/)(package|tsconfig[^/]*)\.json"?$|^\.github/workflows/codeql\.yml$' <<<"$files"; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::notice::No JavaScript or TypeScript changed; analysis skipped."
           fi
