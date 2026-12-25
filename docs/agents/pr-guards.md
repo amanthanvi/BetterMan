@@ -194,8 +194,8 @@ pull request's head has the new commit's git tree, already contained the previou
 `main`, never changed its base branch, and no other pull request used its branch or
 commit. A job the pull request skipped runs on `main`. So does everything after a
 direct push, a merge from a fork, or an API error, `e2e` when the browser setup or
-`pnpm-lock.yaml` changed, and `ingestion` when `ingestion/uv.lock` changed. Re-running the `main`
-run repeats the check, so it gives the same answer.
+`pnpm-lock.yaml` changed, and `ingestion` when `ingestion/uv.lock` changed. "Re-run all jobs" on
+the `main` run runs every job.
 
 Web tests read `ingestion/tests/fixtures/` and `ingestion/data/`, so changes there run
 the web jobs too. `scripts/ci-scope.test.mjs` fails when web code starts

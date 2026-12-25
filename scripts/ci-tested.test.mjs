@@ -93,4 +93,6 @@ test('ci.yml: only the reusable jobs can be skipped, and a missing answer skips 
     const reuse = body.includes(`!contains(fromJSON(needs.scope.outputs.tested || '[]'), '${name}')`)
     assert.equal(reuse, REUSABLE.includes(name), name)
   }
+  // A re-run must not replace a failure on main with a skip.
+  assert.match(workflow, /- id: tested\n {8}if: \$\{\{ github\.event_name == 'push' && github\.run_attempt == 1 \}\}/)
 })

@@ -41,9 +41,10 @@ jobs:
       - id: scope
         run: node scripts/ci-scope.mjs
 
-      # A squash merge usually puts the files its pull request tested on main, unchanged.
+      # A squash merge usually puts the files its pull request tested on main, unchanged. A re-run
+      # runs everything, so it cannot turn a failure on main into a skipped job.
       - id: tested
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' && github.run_attempt == 1 }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci-tested.mjs
