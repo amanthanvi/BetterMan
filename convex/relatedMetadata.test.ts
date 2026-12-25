@@ -215,7 +215,7 @@ describe("related metadata backfill", () => {
     expect(peak).toBe(500);
     const links = await t.run((ctx) => ctx.db.query("manPageLinks").withIndex("by_releaseId", (q) => q.eq("releaseId", releaseId)).take(501));
     expect(links.map((link) => link.toTitle)).toEqual(Array.from({ length: 500 }, (_, index) => `target-${index}(1)`));
-  });
+  }, 15_000);
 
   it("runs queued pre-upgrade jobs while ignoring their old cursor and version", async () => {
     vi.useFakeTimers();

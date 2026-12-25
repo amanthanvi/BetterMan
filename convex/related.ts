@@ -9,6 +9,9 @@ import { datasetStageValidator, distroValidator } from "./schema";
 import { verifyDeclaredManifest } from "./_releaseManifest";
 
 const BACKFILL_BATCH_SIZE = 500;
+// Readers' rate-limit checks share the deployment's write limit, and a refused check is a 429.
+// The pause keeps two activations at once from filling it.
+const BACKFILL_PAUSE_MS = 50;
 export const MAX_BACKFILL_ATTEMPTS = 3;
 
 const targetKey = (link: Doc<"manPageLinks">) => JSON.stringify([link.toName, link.toSection]);
@@ -209,7 +212,7 @@ export const backfillRelease = internalMutation({
     for (const link of open) await ctx.db.patch(link._id, metadata.get(targetKey(link))!);
 
     if (!batch.isDone) {
-      const jobId = await ctx.scheduler.runAfter(0, internal.related.backfillRelease, {
+      const jobId = await ctx.scheduler.runAfter(BACKFILL_PAUSE_MS, internal.related.backfillRelease, {
         datasetReleaseId: args.datasetReleaseId,
       });
       await ctx.db.patch(release._id, {
