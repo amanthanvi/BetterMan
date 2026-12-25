@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Dependencies: `http-cache-semantics` 4.3.0 through `pnpm.overrides`, for GHSA-f27v-pv5m-c5g6 (a `Vary` header listing `*` among other names could match a cached response). It is development only, reached through `make-fetch-happen` in the `sigstore` tooling that checks the Vercel CLI's provenance. Dependabot could not update it because it is transitive.
 - Manuals, including those requested by package, fall back to Debian when the requested distribution has no release, even when Convex hides error messages. The API and generated-layer ingestion endpoints keep their missing-release 404 responses. License pagination still retries when a release changes.
 - Full Alpine imports can recover the pinned 3.23 packages missing from the primary mirror. The new fallback serves the same verified archives.
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.
