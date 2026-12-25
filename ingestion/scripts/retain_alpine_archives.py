@@ -14,7 +14,6 @@ from urllib.error import HTTPError
 
 from ingestion.alpine_archives import catalog
 from ingestion.debian_indexes import PINS, download
-from ingestion.standard_licenses import load_texts
 
 ALPINE_PINS = PINS.with_name("alpine-v3.23.json")
 # The importer evicts archives above this size, and an evicted archive would have to
@@ -81,16 +80,8 @@ def retain(cache: Path, pins_path: Path = ALPINE_PINS, *, workers: int = 4) -> d
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True, help="Directory of retained APKs")
-    parser.add_argument(
-        "--workdir",
-        type=Path,
-        help="Also put the pinned SPDX texts here, so a rehearsal in it needs no network",
-    )
     args = parser.parse_args()
     print(json.dumps(retain(args.cache.resolve()), indent=2))
-    if args.workdir:
-        args.workdir.mkdir(parents=True, exist_ok=True)
-        load_texts(args.workdir.resolve())
 
 
 if __name__ == "__main__":

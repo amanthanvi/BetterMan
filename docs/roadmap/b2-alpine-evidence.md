@@ -48,9 +48,9 @@ verified extraction. No unknown digest can enter the published package manifest.
 
 **Availability** — Alpine removes older APKs from its versioned repositories.
 Acquisition requires verified bytes from the cache or either mirror. If none can
-supply a pin, it stops before release creation. Since 2026-12-25 the cache starts
-from our own [retained copy](#retained-copy), so an upstream removal no longer
-stops an import.
+supply a pin, it stops before release creation. The monthly import first fills the
+cache from our own [retained copy](#retained-copy), so an upstream removal does not
+stop it while that copy exists.
 
 On 2026-12-20 the CDN and the previous fallback both returned 404 for 61
 locked APKs. The [Alpine-listed](https://mirrors.alpinelinux.org/)
@@ -80,8 +80,8 @@ secrets and never contacts Convex. Each run on `main` restores the newest copy,
 checks every file against `packageSha256`, fills gaps from the mirrors, removes files
 the lock no longer pins, and uploads the set. It then rehearses the full import in a
 network namespace without interfaces, so a package missing from the copy fails the
-rehearsal. It runs twice a month and after each lock change on `main`; pull requests
-that touch the lock run the same checks without replacing the copy.
+rehearsal. It runs twice a month and whenever the lock or the workflow changes on
+`main`; pull requests that touch either run the same checks without replacing the copy.
 
 `update-docs.yml` restores the copy before the Alpine import. A failed restore only
 means the mirrors are asked instead. The copy disappears if no run succeeds for 90

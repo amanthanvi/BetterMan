@@ -214,6 +214,7 @@ def test_missing_pinned_apk_fails_closed_with_refresh_guidance(tmp_path, monkeyp
 
 def test_restored_archive_imports_after_both_mirrors_drop_the_package(tmp_path, monkeypatch):
     from ingestion.debian_pipeline import Workspace
+    from scripts.retain_alpine_archives import IMPORT_CACHE_BYTES
 
     archive, package, _, _ = fixture(tmp_path)
     raw = archive.read_bytes()
@@ -237,6 +238,8 @@ def test_restored_archive_imports_after_both_mirrors_drop_the_package(tmp_path, 
     monkeypatch.setenv("BETTERMAN_ALPINE_CACHE_DIR", str(restored))
     workspace = Workspace(tmp_path / "workspace", distro="alpine")
     try:
+        # A larger retained set would be evicted here before it was read.
+        assert workspace.cache_limit == IMPORT_CACHE_BYTES
         workspace.acquire()
         assert workspace.acquired == {package.name}
         assert workspace.downloaded == 0

@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "ingestion/data/alpine-v*"
+      - ".github/workflows/alpine-archives.yml"
   pull_request:
     paths:
       - "ingestion/data/alpine-v*"
@@ -65,10 +66,9 @@ jobs:
       - name: Verify the copy and download what it lacks
         run: |
           uv run --frozen --directory ingestion python -m scripts.retain_alpine_archives \
-            --cache "${RUNNER_TEMP}/betterman-alpine/archives" \
-            --workdir "${RUNNER_TEMP}/betterman-alpine/rehearsal"
+            --cache "${RUNNER_TEMP}/betterman-alpine/archives"
 
-      # Before the rehearsal: a parser failure must not cost us the packages.
+      # Before anything else can fail: a rehearsal problem must not cost us the packages.
       - name: Retain the packages
         if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -78,6 +78,14 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 90
+          overwrite: true
+
+      - name: Fetch the pinned SPDX texts the rehearsal also reads
+        run: |
+          mkdir -p "${RUNNER_TEMP}/betterman-alpine/rehearsal"
+          uv run --frozen --directory ingestion python -c \
+            'import pathlib, sys; from ingestion.standard_licenses import load_texts; load_texts(pathlib.Path(sys.argv[1]))' \
+            "${RUNNER_TEMP}/betterman-alpine/rehearsal"
 
       # A network namespace without interfaces: no mirror can fill a gap in the copy.
       - name: Rehearse the full import offline
