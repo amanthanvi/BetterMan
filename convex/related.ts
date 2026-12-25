@@ -11,6 +11,8 @@ import { verifyDeclaredManifest } from "./_releaseManifest";
 const BACKFILL_BATCH_SIZE = 500;
 export const MAX_BACKFILL_ATTEMPTS = 3;
 
+const targetKey = (link: Doc<"manPageLinks">) => JSON.stringify([link.toName, link.toSection]);
+
 async function backfillStopped(ctx: QueryCtx | MutationCtx, release: Doc<"datasetReleases">): Promise<boolean> {
   const version = release.relatedMetadataVersion ?? 0;
   if (release.relatedMetadataCompletedVersion === version || release.relatedMetadataBackfillVersion !== version
@@ -190,19 +192,21 @@ export const backfillRelease = internalMutation({
       .withIndex("by_releaseId", (q) => q.eq("releaseId", release._id))
       .paginate({ cursor, numItems: BACKFILL_BATCH_SIZE });
 
-    let updated = 0;
-    for (const link of batch.page) {
-      if (link.toMissing || cachedRelatedItem(link)) continue;
+    // Activation waits for this chain, and links often share a target: read each
+    // distinct target once, all together. Convex allows 1,000 reads in flight.
+    const open = batch.page.filter((link) => !link.toMissing && !cachedRelatedItem(link));
+    const distinct = new Map(open.map((link) => [targetKey(link), link]));
+    const metadata = new Map(await Promise.all([...distinct].map(async ([key, link]) => {
       const target = await pageByNameAndSection(ctx, {
         releaseId: release._id,
         name: link.toName,
         section: link.toSection,
       });
-      await ctx.db.patch(link._id, target
+      return [key, target
         ? { toTitle: target.title, toDescription: target.description }
-        : { toMissing: true });
-      updated += 1;
-    }
+        : { toMissing: true }] as const;
+    })));
+    for (const link of open) await ctx.db.patch(link._id, metadata.get(targetKey(link))!);
 
     if (!batch.isDone) {
       const jobId = await ctx.scheduler.runAfter(0, internal.related.backfillRelease, {
@@ -225,7 +229,7 @@ export const backfillRelease = internalMutation({
     }
     return {
       processed: batch.page.length,
-      updated,
+      updated: open.length,
       isDone: batch.isDone,
       continueCursor: batch.isDone ? null : batch.continueCursor,
     };
