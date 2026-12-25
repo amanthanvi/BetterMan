@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 
 import { reservedPathSegments } from './lib/reservedPathSegments'
-import { nonHtmlSecurityHeaders, serviceWorkerSecurityHeaders } from './lib/securityHeaders'
+import { imageSecurityHeaders, nonHtmlSecurityHeaders, serviceWorkerSecurityHeaders } from './lib/securityHeaders'
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -22,13 +22,21 @@ const nextConfig: NextConfig = {
         source: '/assets/:path*',
         headers: securityHeaders,
       },
-      // Fetched on every fresh page load, so they skip the proxy (proxy.ts matcher) and get their headers here.
+      // Fetched by page views, so they skip the proxy (proxy.ts matcher) and get their headers here.
       {
         source: '/sw.js',
         headers: Object.entries(serviceWorkerSecurityHeaders()).map(([key, value]) => ({ key, value })),
       },
       {
-        source: '/favicon.svg',
+        source: '/:file(favicon\\.svg|site\\.webmanifest)',
+        headers: securityHeaders,
+      },
+      {
+        source: '/icon-192.png',
+        headers: Object.entries(imageSecurityHeaders()).map(([key, value]) => ({ key, value })),
+      },
+      {
+        source: '/fonts/bm-text/:file(bm-text-(?:roman|italic)-(?:latin|latin-ext|greek|cyrillic)\\.woff2)',
         headers: securityHeaders,
       },
       {

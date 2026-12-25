@@ -14,3 +14,8 @@ export function nonHtmlSecurityHeaders(): Record<string, string> {
 export function serviceWorkerSecurityHeaders(): Record<string, string> {
   return { ...nonHtmlSecurityHeaders(), 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'" }
 }
+
+/** For `/icon-192.png`: a browser centres an image opened on its own with inline styles, and Firefox loads the favicon beside it. */
+export function imageSecurityHeaders(): Record<string, string> {
+  return { ...nonHtmlSecurityHeaders(), 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'" }
+}

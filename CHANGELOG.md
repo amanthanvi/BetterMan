@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Cost: the web fonts, `/site.webmanifest` and `/icon-192.png` no longer run the proxy. In Chromium a first page view now runs it once instead of five times, and a repeat view once instead of twice; a first home view goes from six to two, because `/opensearch.xml` still runs it. `next.config.ts` gives these files static security headers instead, as it does for `/favicon.svg`. Cache lifetimes stay the same.
 - Manuals, including those requested by package, fall back to Debian when the requested distribution has no release, even when Convex hides error messages. The API and generated-layer ingestion endpoints keep their missing-release 404 responses. License pagination still retries when a release changes.
 - Full Alpine imports can recover the pinned 3.23 packages missing from the primary mirror. The new fallback serves the same verified archives.
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.
