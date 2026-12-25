@@ -124,7 +124,7 @@ def snapshot_proc(command=None):
                 try:
                     os.waitpid(int(entry), os.WNOHANG)
                 except ChildProcessError:
-                    pass
+                    pass  # Already collected.
     return rows
 
 
@@ -194,7 +194,7 @@ class Tree:
                             try:
                                 os.kill(pid, number)
                             except (ProcessLookupError, PermissionError):
-                                pass
+                                pass  # It ended just now, or runs as another user.
                     first = False
                 child.poll()
                 time.sleep(0.1)
@@ -224,6 +224,7 @@ def supervise(args, slot):
         tree.stop(child)
         # Frees the slot even if a process that was missed still holds a copy of the lock.
         fcntl.flock(slot, fcntl.LOCK_UN)
+        os.close(slot)
 
 
 def watch(args, child, tree):
@@ -252,7 +253,7 @@ def watch(args, child, tree):
         try:
             child.wait(timeout=min(1, max(0.01, deadline - time.monotonic())))
         except subprocess.TimeoutExpired:
-            pass
+            pass  # Still running: look at it again.
     if outcome:
         log(f"{outcome[1]}; stopping the command and everything it started")
     elif tree.update():
