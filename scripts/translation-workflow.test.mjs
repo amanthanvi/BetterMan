@@ -207,7 +207,8 @@ test('translation workflow wiring stays staging-only and shares the dataset conc
   assert.match(source, /--debian-translation "\$\{LOCALE\}" --activate/)
   assert.match(source, /id: promote\n        if: \$\{\{ matrix\.promote \}\}/)
   // Workflow expressions never reach a shell directly; matrix values pass through env.
-  assert.doesNotMatch(source, /run: .*\$\{\{/)
+  // The back-reference follows every line indented deeper than `run:`, so a block is checked to its end.
+  assert.doesNotMatch(source.replaceAll('- run:', '  run:'), /^( *)run:(?:.*\n+\1 )*.*\$\{\{/m)
   const choices = source.match(/options:\n((?:          - .*\n)+)/)[1].trim().split('\n').map((line) => line.trim().slice(2))
   const locales = readFileSync(new URL('./translation-workflow.py', import.meta.url), 'utf8').match(/^LOCALES = (\[.*\])$/m)[1]
   assert.deepEqual(choices, ['all', ...JSON.parse(locales)])

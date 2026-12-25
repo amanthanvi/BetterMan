@@ -9,7 +9,8 @@ import ingestion.cli as cli
 
 @pytest.mark.parametrize("extra", [[], ["--sample"], ["--no-activate"], ["--in-container"]])
 @pytest.mark.parametrize("stage", ["prod", " PROD ", "Prod", "\tprod\n"])
-def test_full_debian_cannot_target_prod_before_any_work(monkeypatch, extra, stage):
+@pytest.mark.parametrize("distro", ["debian", "ubuntu", "fedora", "arch", "alpine"])
+def test_full_archive_cannot_target_prod_before_any_work(monkeypatch, extra, stage, distro):
     monkeypatch.setenv("BETTERMAN_DATASET_STAGE", stage)
 
     def forbidden(**_kwargs):
@@ -19,7 +20,7 @@ def test_full_debian_cannot_target_prod_before_any_work(monkeypatch, extra, stag
     monkeypatch.setattr(cli, "run_ingest_container", forbidden)
     events = []
     monkeypatch.setattr(cli, "_log", lambda event, **fields: events.append((event, fields)))
-    assert cli.main(["ingest", "--debian-full", *extra]) == 2
+    assert cli.main(["ingest", "--distro", distro, f"--{distro}-full", *extra]) == 2
     assert "cannot use stage prod" in events[-1][1]["error"]
 
 
@@ -336,14 +337,6 @@ def test_default_debian_keeps_curated_docker_path(monkeypatch):
     monkeypatch.setattr(cli, "run_ingest_container", lambda **kw: calls.append(kw) or 0)
     assert cli.main(["ingest", "--distro", "debian"]) == 0
     assert calls == [{"sample": False, "activate": True, "distro": "debian"}]
-
-
-@pytest.mark.parametrize("extra", [[], ["--sample"], ["--no-activate"], ["--in-container"]])
-@pytest.mark.parametrize("distro", ["ubuntu", "fedora", "arch", "alpine"])
-def test_full_family_cannot_target_prod(monkeypatch, extra, distro):
-    monkeypatch.setenv("BETTERMAN_DATASET_STAGE", "prod")
-    monkeypatch.setattr(cli, "_run_ingest", lambda **kw: pytest.fail("must fail before work"))
-    assert cli.main(["ingest", "--distro", distro, f"--{distro}-full", *extra]) == 2
 
 
 def test_ubuntu_full_selects_native_archive_pipeline(monkeypatch):
