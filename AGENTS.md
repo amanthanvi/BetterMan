@@ -41,7 +41,7 @@ Do not restate a row from this table in always-on prose. When a new check lands,
 - Node 26, pnpm 10.34.4, Python 3.14, `uv`.
 - `nextjs/lib/concepts.generated.json` is gitignored. Run `pnpm concepts:build` on a fresh clone before a bare `tsc`, an editor's TypeScript server, or a bare `vitest`, and again after editing `nextjs/content/concepts/*.md` while `next dev` or `test:watch` runs.
 - `pnpm convex:check` provisions a local Convex deployment and writes `.env.local`.
-- Ingestion for Linux distros runs inside Docker. FreeBSD and macOS run on the host.
+- Curated Linux imports run inside Docker. Full Linux archives (`--<distro>-full`), FreeBSD and macOS run on the host.
 
 ## Cursor Cloud specific instructions
 
@@ -67,7 +67,7 @@ CONVEX_AGENT_MODE=anonymous pnpm next:dev
 ```
 
   App: http://localhost:3000. Representative checks: `pnpm next:lint`, `pnpm next:grammar`, `pnpm next:test`, `pnpm convex:typecheck`, `pnpm convex:test`, `pnpm ingest:lint`, `pnpm ingest:test`. E2E expects the app on port 3000 (`pnpm next:e2e`).
-- Docker is not required for app/unit/e2e work. Full Linux distro ingestion still needs Docker (not provisioned by default on Cloud Agents).
+- Docker is not required for app/unit/e2e work. Curated Linux ingestion needs Docker (not provisioned by default on Cloud Agents).
 
 <!-- convex-ai-start -->
 
