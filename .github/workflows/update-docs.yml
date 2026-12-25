@@ -246,6 +246,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     environment: production
     timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Reserve time for dataset reporting
         id: activation_deadline
@@ -310,6 +313,17 @@ jobs:
         id: alpine_renderer
         if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_alpine }}
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends mandoc
+
+      # Alpine's mirrors delete superseded builds, so alpine-archives.yml keeps a copy of
+      # every pinned package. The importer verifies each file again and asks the mirrors
+      # for any that are missing, so a failed restore does not stop the import.
+      - name: Restore retained Alpine packages
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_alpine }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/restore-alpine-archives.sh "${RUNNER_TEMP}/betterman-alpine/archives"
 
       - name: Install Arch archive renderer
         id: arch_renderer

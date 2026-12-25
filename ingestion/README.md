@@ -653,13 +653,20 @@ new downloads and cache hits. Restored extraction receipts cannot override a
 reviewed SHA256. An empty map does not re-enable bootstrap. Adding/updating/removing
 the map is a reviewed lock change; no runtime option silently refreshes it.
 
-Alpine mirrors may remove pinned older APKs. Refresh and review index/version pins
-in a new commit when necessary; never silently fall forward to a new version. Pins
-usually go stale within weeks, so refresh them before each monthly run while
-`BETTERMAN_ALPINE_FULL=1` is set. With stale pins the scheduled Alpine leg fails
-before release creation, naming the missing archive, and production keeps the last
-full Alpine release; turning the variable off instead would let the cron promote the
-curated set over it.
+Alpine mirrors delete a pinned APK soon after a newer build replaces it, so
+`.github/workflows/alpine-archives.yml` keeps our own copy of all pinned packages.
+It runs on the 10th and 25th, after a lock change on `main`, and on request: it
+verifies the copy against `packageSha256`, downloads what is missing, stores the set
+as a 90-day workflow artifact, and rehearses the full import from it with networking
+off. The monthly import restores that copy first and uses the mirrors only for
+packages it lacks. Both checks still apply to restored files.
+
+Pins therefore no longer need a refresh to keep the import working, only to publish
+newer manuals. Refresh and review index/version pins in a new commit; never silently
+fall forward to a new version. If a package is in neither the copy nor a mirror, the
+Alpine leg fails before release creation, naming the archive, and production keeps the
+last full Alpine release; turning `BETTERMAN_ALPINE_FULL` off instead would let the
+cron promote the curated set over it.
 
 ```bash
 pnpm ingest:full-benchmark --distro alpine --workdir ../.cache/b2/alpine-audit --packages 50 --curated

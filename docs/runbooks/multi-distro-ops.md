@@ -58,6 +58,17 @@ Workflow: `.github/workflows/update-docs.yml` (`update-dataset`)
 - Transient POST retries retain exactly the same expected ID. If prod already points to that ID, the transaction acknowledges success without rewriting pointers or predecessor history, even if staging has advanced. It calls the derived scheduler without force: the fingerprint deduplicates healthy completed work while failed work can resume. It still checks the expected release's persisted full-Debian identity and readiness. A new operator-pinned dispatch checks staging again and fails if it no longer matches; it does not bypass that check because an earlier dispatch might have committed. A returned ID mismatch remains a failure as a defense against unexpected servers.
 - Local no-write coverage is part of `pnpm ops:test`: the dataset workflow harness stubs acquisition/activation output and HTTP promotion. It does not load secrets, run Docker/VM ingestion, or call Convex.
 
+### Alpine packages missing upstream
+
+The Alpine import reads the copy kept by the `alpine-archives` workflow and needs a
+mirror only for packages that copy lacks. If that workflow or the Alpine import
+reports an unavailable package:
+
+1. Run `gh workflow run alpine-archives.yml`. It rebuilds the copy and rehearses the
+   import without publishing anything.
+2. If it names packages that no mirror has, refresh the pins as described in
+   [Pin refresh](../roadmap/b2-alpine-evidence.md#pin-refresh).
+
 ## Prune superseded releases (GitHub Actions)
 
 Workflow: `.github/workflows/prune-releases.yml` (`prune-releases`)
