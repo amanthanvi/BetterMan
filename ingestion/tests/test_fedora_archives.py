@@ -1,6 +1,7 @@
 """Archive trust boundaries are independent of package installation tools."""
 
 import io
+import os
 import shutil
 import tarfile
 
@@ -122,7 +123,10 @@ def test_jvm_manual_named_license_never_becomes_retained_notice_file(tmp_path, o
         store.db.close()
 
 
-@pytest.mark.skipif(shutil.which("bsdtar") is None, reason="libarchive is not installed")
+@pytest.mark.skipif(
+    shutil.which("bsdtar") is None and not os.environ.get("CI"),
+    reason="libarchive is not installed",
+)
 def test_libarchive_conversion_of_rpm_style_deferred_cpio_hardlinks(tmp_path):
     from ingestion.fedora_archives import _rpm_payload
 
@@ -324,8 +328,9 @@ def test_rpm_scriptlets_are_bounded_data_and_use_static_alternatives_parser(tmp_
         rpm_scripts(archive)
 
 
+@pytest.mark.parametrize("pkgid", ["a" * 64, "b" * 64])
 def test_fedora_catalog_binds_filelists_to_primary_and_requires_duplicate_version_pins(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, pkgid
 ):
     import hashlib
     import json
@@ -352,8 +357,10 @@ def test_fedora_catalog_binds_filelists_to_primary_and_requires_duplicate_versio
 </format>
 </package>
 </metadata>"""
+    entry = primary[primary.index("<package ") : primary.index("</metadata>")]
+    primary = primary.replace(entry, entry + entry.replace('ver="1"', 'ver="2"'))
     files = f'''<filelists xmlns="http://linux.duke.edu/metadata/filelists">
-<package name="fixture" arch="x86_64" pkgid="{digest}">
+<package name="fixture" arch="x86_64" pkgid="{pkgid}">
 <file>/usr/share/man/man1/fixture.1</file>
 <file>/usr/share/doc/site/a\\b.html</file>
 </package>
@@ -375,7 +382,10 @@ def test_fedora_catalog_binds_filelists_to_primary_and_requires_duplicate_versio
     )
     blobs["repomd.xml"] = repomd.encode()
     pins = json.loads((Path(__file__).parents[1] / "data/fedora-44.json").read_text())
-    pins.update(releaseSha256=hashlib.sha256(blobs["repomd.xml"]).hexdigest(), packageVersions={})
+    pins.update(
+        releaseSha256=hashlib.sha256(blobs["repomd.xml"]).hexdigest(),
+        packageVersions={"fixture": "0:1-1"},
+    )
     pinfile = tmp_path / "pins.json"
     pinfile.write_text(json.dumps(pins))
 
@@ -387,13 +397,21 @@ def test_fedora_catalog_binds_filelists_to_primary_and_requires_duplicate_versio
         destination.write_bytes(raw)
 
     monkeypatch.setattr(fedora, "download", download)
+    if pkgid != digest:
+        with pytest.raises(ValueError, match="digest mismatch"):
+            fedora.catalog(tmp_path / "indexes", pinfile)
+        return
     _, packages, available = fedora.catalog(tmp_path / "indexes", pinfile)
-    assert [p.name for p in packages] == ["fixture"]
+    assert [(p.name, p.version) for p in packages] == [("fixture", "0:1-1")]
     assert available["fixture"].license == "MIT"
-    pins["packageVersions"] = {"missing": "1"}
-    pinfile.write_text(json.dumps(pins))
-    with pytest.raises(ValueError, match="Pinned Fedora version unavailable"):
-        fedora.catalog(tmp_path / "indexes", pinfile)
+    for versions, error in [
+        ({}, "Multiple Fedora package versions"),
+        ({"fixture": "0:1-1", "missing": "1"}, "Pinned Fedora version unavailable"),
+    ]:
+        pins["packageVersions"] = versions
+        pinfile.write_text(json.dumps(pins))
+        with pytest.raises(ValueError, match=error):
+            fedora.catalog(tmp_path / "indexes", pinfile)
 
 
 def test_large_notices_keep_all_text_through_the_stored_license_limit():
