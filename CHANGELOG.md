@@ -4,6 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
+- Operations: the monthly Alpine import no longer depends on Alpine keeping old builds. The new `alpine-archives` workflow keeps a verified copy of all 4,532 pinned packages, checks it twice a month and after each pin change, and rehearses the full import from it with networking off. The import restores that copy first and falls back to the mirrors. The 2026-12-01 run failed because a pinned package was gone from both mirrors.
 - Manuals, including those requested by package, fall back to Debian when the requested distribution has no release, even when Convex hides error messages. The API and generated-layer ingestion endpoints keep their missing-release 404 responses. License pagination still retries when a release changes.
 - Full Alpine imports can recover the pinned 3.23 packages missing from the primary mirror. The new fallback serves the same verified archives.
 - Ingestion releases the SQLite ownership index on catalog errors so a retry can write immediately.

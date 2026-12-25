@@ -212,6 +212,40 @@ def test_missing_pinned_apk_fails_closed_with_refresh_guidance(tmp_path, monkeyp
         workspace.owners.close()
 
 
+def test_restored_archive_imports_after_both_mirrors_drop_the_package(tmp_path, monkeypatch):
+    from ingestion.debian_pipeline import Workspace
+
+    archive, package, _, _ = fixture(tmp_path)
+    raw = archive.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    package = dataclasses.replace(package, pinned_sha256=digest)
+    pins = {
+        "mirror": "https://dl-cdn.alpinelinux.org",
+        "fallbackMirror": "https://alpine.mirror.net.za",
+        "archiveSuffix": ".apk",
+        "packageSha256": {package.filename: digest},
+    }
+    mock_catalog(monkeypatch, package, pins)
+
+    def dropped(request, **kwargs):
+        raise AssertionError(f"contacted a mirror: {request.full_url}")
+
+    monkeypatch.setattr(indexes, "urlopen", dropped)
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    (restored / f"{package.cache_key}.apk").write_bytes(raw)
+    monkeypatch.setenv("BETTERMAN_ALPINE_CACHE_DIR", str(restored))
+    workspace = Workspace(tmp_path / "workspace", distro="alpine")
+    try:
+        workspace.acquire()
+        assert workspace.acquired == {package.name}
+        assert workspace.downloaded == 0
+        assert workspace.available[package.name].sha256 == digest
+    finally:
+        workspace.store.db.close()
+        workspace.owners.close()
+
+
 def test_curated_doc_owner_requires_matching_origin_version_and_docs_install_if():
     from ingestion.debian_pipeline import Workspace
 
