@@ -38,5 +38,7 @@ Docker, a subprocess, or user input.
 Recorded replay on the round-7 implementation: 50,014 marker executions,
 45,358 target facts, **zero false positives**, and 4,656 false negatives out of
 125,002 generated lines. These are admission omissions, not claims that the
-omitted commands are safe. The test prints current counts and optionally writes
-its complete counts/failure report to `BM_DIFFERENTIAL_REPORT`.
+omitted commands are safe. Four test files (`convex/explainDifferential.N.test.ts`)
+each check a quarter of the lines, so they run in parallel. Each prints its own
+counts and optionally writes its counts/failure report to
+`$BM_DIFFERENTIAL_REPORT.N`. Add the four up for the totals above.

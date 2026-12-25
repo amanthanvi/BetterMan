@@ -19,11 +19,16 @@ const DOCUMENTS_READ=66;
 // convex-test's default databaseQueries limit (DEFAULT_TRANSACTION_LIMITS in
 // convex-test/dist/transactionMetrics.js, not exported).
 const DATABASE_QUERIES=4096;
-// Every PERIOD-th line also goes through the public query.
+// Every PERIOD-th line of a shard also goes through the public query.
 const PERIOD=100;
+// One test file per shard, so vitest checks them on separate workers. Line i
+// belongs to shard i%SHARDS; each shard keeps its own coverage and samples.
+export const SHARDS=4;
 const deepFreeze=<T,>(value:T):T=>{if(value&&typeof value==='object'&&!Object.isFrozen(value)) {Object.freeze(value);Object.values(value).forEach(deepFreeze);}return value;};
 
-it('differential: target facts require actual GNU marker execution for every generated line',async()=>{
+export const differential=(shard:number)=>it(`differential: target facts require actual GNU marker execution for every generated line (shard ${shard+1} of ${SHARDS})`,async()=>{
+ // A missing or extra shard file would drop lines or check them twice.
+ expect(Object.keys(import.meta.glob('./explainDifferential.*.test.ts')).sort()).toEqual(Array.from({length:SHARDS},(_,n)=>`./explainDifferential.${n+1}.test.ts`));
  const cases=generateCases();
  expect(cases.length).toBe(truth.count);
  expect(createHash('sha256').update(JSON.stringify(cases)).digest('hex')).toBe(truth.casesSha256);
@@ -136,7 +141,7 @@ it('differential: target facts require actual GNU marker execution for every gen
   for(const field of keys) {let next=at.fields.get(field);if(!next) at.fields.set(field,next=slot(`${at.path}.${field}`));shape((value as Record<string,unknown>)[field],next,out);}
  };
  const root=slot('');
- const counts={lines:cases.length,ran:0,targetFacts:0,truePositives:0,falsePositives:0,falseNegatives:0};
+ const counts={lines:0,ran:0,targetFacts:0,truePositives:0,falsePositives:0,falseNegatives:0};
  const failures:Array<{cmd:string;ran:boolean;diagnostics:string[]}>=[];
  const overRead:Array<{cmd:string;documents:number;queries:number}>=[];
  let maxDocuments=0,maxQueries=0;
@@ -151,8 +156,9 @@ it('differential: target facts require actual GNU marker execution for every gen
  const forbidden=['fetch','setTimeout','clearTimeout','setInterval','clearInterval'] as const,globals=globalThis as Record<string,unknown>,saved=forbidden.map(name=>globals[name]);
  forbidden.forEach(name=>{globals[name]=()=>{throw new Error(`\`${name}\` is not supported in Convex queries or mutations.`);};});
  try {
-  for(let i=0;i<cases.length;i++) {
+  for(let i=shard;i<cases.length;i+=SHARDS) {
    const c=cases[i],ran=(bits[i>>3]&(1<<(i&7)))!==0;
+   counts.lines++;
    documents=0;queries=0;reads=new Set();
    const result=await handler(reader,{cmd:c.cmd,distro:'debian'});
    const peak=documents>maxDocuments||queries>maxQueries;
@@ -175,13 +181,14 @@ it('differential: target facts require actual GNU marker execution for every gen
     for(const note of stage.destructive) keys.push(`fact ${note.description}`);
     for(const token of stage.tokens) if(token.kind==='command') keys.push(`command ${token.value} ${outcome}`);
    }
-   if(i%PERIOD===0||peak||keys.some(key=>!covered.has(key))) {keys.forEach(key=>covered.add(key));sample.push({cmd:c.cmd,result,documents,queries});}
+   if((i-shard)/SHARDS%PERIOD===0||peak||keys.some(key=>!covered.has(key))) {keys.forEach(key=>covered.add(key));sample.push({cmd:c.cmd,result,documents,queries});}
   }
  } finally {forbidden.forEach((name,k)=>{globals[name]=saved[k];});}
- if(process.env.BM_DIFFERENTIAL_REPORT) writeFileSync(process.env.BM_DIFFERENTIAL_REPORT,JSON.stringify({counts,failures},null,2));
+ if(process.env.BM_DIFFERENTIAL_REPORT) writeFileSync(`${process.env.BM_DIFFERENTIAL_REPORT}.${shard+1}`,JSON.stringify({counts,failures},null,2));
  console.info('GNU differential:',JSON.stringify(counts));
  expect(failures.slice(0,40),JSON.stringify(failures.slice(0,40),null,2)).toEqual([]);
  expect(counts.falsePositives).toBe(0);
+ expect(counts.lines).toBe(Math.ceil((cases.length-shard)/SHARDS));
  expect(overRead.slice(0,40),`more than ${DOCUMENTS_READ} documents or ${DATABASE_QUERIES} queries`).toEqual([]);
  // The deployed path: argument/return validation, serialization and the
  // enforced limits. Output must match, and so must the documents and queries
