@@ -41,7 +41,7 @@ client.activate_release({
 '
 ```
 
-This uses the existing activation endpoint's manifest and seal checks and the client's hydration polling (up to 45 minutes), returning only after `pending: false` for the requested ID. On timeout or a lost response, re-check public `getInfo` before retrying the same saved ID. After success, confirm the prod ID and smoke-test representative pages and search. Curated-release rollback does not require staging activation or promotion.
+This uses the existing activation endpoint's manifest and seal checks and the client's hydration polling (up to 45 minutes), returning only after `pending: false` for the requested ID. On timeout or a lost response, re-check public `getInfo` before retrying the same saved ID. After success, confirm the prod ID and smoke-test representative pages and search. Man pages follow within a minute; while Convex is slow or failing, a server instance can keep serving the replaced release's cached pages for up to ten minutes. Curated-release rollback does not require staging activation or promotion.
 
 ## Full-Debian archive rollback
 

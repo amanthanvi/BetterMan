@@ -11,7 +11,7 @@ import { analyticsBootScriptHash } from './lib/analyticsBoot'
 import { manBootScriptHash } from './lib/manBoot'
 import { normalizeManQuery } from './lib/manQuery'
 import { decodeManParam, parseShortUrl } from './lib/shortUrl'
-import { encodeReleaseHeader, RELEASE_HEADER, RELEASE_PARAM, RELEASE_TOKEN_HEADER, releaseToken, servingRelease, servingReleases, TRANSLATION_HEADER, translationKey, UNKNOWN_RELEASE, type ReleaseInfo, type TranslationInfo } from './lib/manRelease'
+import { encodeReleaseHeader, RELEASE_HEADER, RELEASE_PARAM, RELEASE_TOKEN_HEADER, releaseToken, servingRelease, servingReleases, TRANSLATION_HEADER, translationKey, UNKNOWN_RELEASE, within, type ReleaseInfo, type TranslationInfo } from './lib/manRelease'
 
 function createNonce(): string {
   return btoa(crypto.randomUUID())
@@ -82,23 +82,11 @@ function isLoopback(request: NextRequest): boolean {
   return /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?$/.test(host)
 }
 
-// Ask Convex at most this long for the active release; past it the page renders under an unknown key.
+// With no release known yet, ask Convex at most this long; past it the page renders under an unknown key.
 const RELEASE_LOOKUP_TIMEOUT_MS = 1500
 
-async function within<T, F>(lookup: Promise<T>, fallback: F): Promise<T | F> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<F>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), RELEASE_LOOKUP_TIMEOUT_MS)
-  })
-  try {
-    return await Promise.race([lookup, timeout])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 async function releaseWithin(distro: Parameters<typeof servingRelease>[0]): Promise<ReleaseInfo | null> {
-  return await within(servingRelease(distro), null)
+  return await within(servingRelease(distro), RELEASE_LOOKUP_TIMEOUT_MS, null)
 }
 
 /**
@@ -165,7 +153,7 @@ async function manProxy(request: NextRequest, cspEnabled: boolean, text = false,
 
   // `?lang=` (#395) keys on the language's release too: its page, or English with a note.
   const lang = text ? null : resolvePublicTranslation(url.searchParams.get(LANG_PARAM))
-  const releases = lang ? await within(servingReleases(explicit ?? 'debian', lang), undefined) : undefined
+  const releases = lang ? await within(servingReleases(explicit ?? 'debian', lang), RELEASE_LOOKUP_TIMEOUT_MS, undefined) : undefined
   const release = lang ? releases?.release ?? null : await releaseWithin(explicit ?? 'debian')
   const translation: TranslationInfo | null = lang
     ? { lang, datasetReleaseId: releases?.translation ?? null, known: releases !== undefined }
