@@ -13,10 +13,11 @@
 // expects. `--dev` runs `next dev` instead.
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createConnection } from 'node:net'
 import { delimiter, dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -117,6 +118,16 @@ export function fingerprint(root, paths, extra = []) {
   return hash.digest('hex')
 }
 
+/**
+ * Hash of the settings the web app can read, so a change rebuilds or restarts it. Only the hash is
+ * stored. The seed's own settings are left out; `seedKey` has them.
+ */
+export function settingsKey(env, ...extra) {
+  const settings = Object.entries(env).filter(([name]) => /^(NEXT_|VERCEL|SENTRY|BM_|BETTERMAN_|CSP_|CONVEX_|PUBLIC_|RATE_LIMIT_|NODE_ENV$|NODE_OPTIONS$|CI$)/.test(name)
+    && !/^BETTERMAN_(E2E_|DATASET_STAGE$)/.test(name))
+  return createHash('sha256').update(JSON.stringify([process.version, extra, settings.sort()])).digest('hex')
+}
+
 const portBusy = (port) => new Promise((resolve) => {
   const socket = createConnection({ host: '127.0.0.1', port })
   const finish = (busy) => { socket.destroy(); resolve(busy) }
@@ -153,6 +164,9 @@ export class App {
     this.root = root
     this.dir = join(root, '.local-app')
     this.stateFile = join(this.dir, 'state.json')
+    this.load()
+  }
+  load() {
     try { this.state = JSON.parse(readFileSync(this.stateFile, 'utf8')) } catch { this.state = {} }
   }
   log(name) { return join(this.dir, `${name}.log`) }
@@ -161,18 +175,21 @@ export class App {
     writeFileSync(this.stateFile, `${JSON.stringify(this.state, null, 2)}\n`, { mode: 0o600 })
   }
 
-  /** One app:up or app:down at a time in a checkout. */
+  /**
+   * One app:up or app:down at a time in a checkout. The lock is SQLite's on an empty database: the
+   * system drops it when its holder exits for any reason, so there is no stale lock to recover.
+   */
   async locked(work) {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
-    const lock = join(this.dir, 'lock')
-    const mine = JSON.stringify({ pid: process.pid, startedAt: startedAt(process.pid) })
-    try { writeFileSync(lock, mine, { flag: 'wx' }) } catch {
-      let holder = null
-      try { holder = JSON.parse(readFileSync(lock, 'utf8')) } catch { /* Left half-written by a killed run. */ }
-      if (isRunning(holder)) throw new AppError(`another app command (pid ${holder.pid}) is running in this checkout`)
-      writeFileSync(lock, mine)
-    }
-    try { return await work() } finally { rmSync(lock, { force: true }) }
+    const lock = new DatabaseSync(join(this.dir, 'lock.sqlite'), { timeout: 0 })
+    try {
+      try { lock.exec('BEGIN EXCLUSIVE') } catch (error) {
+        if (error.errcode !== 5) throw error // SQLITE_BUSY
+        throw new AppError('another app:up or app:down is running in this checkout')
+      }
+      this.load() // The last holder may have changed it since this App was made.
+      return await work()
+    } finally { lock.close() }
   }
 
   async down() {
@@ -196,6 +213,19 @@ export class App {
   }
   nextEnvClean() {
     return execFileSync('git', ['status', '--porcelain', '--', 'nextjs/next-env.d.ts'], { cwd: this.root, encoding: 'utf8' }) === ''
+  }
+
+  /**
+   * Identifies what `next build` left behind, or null without a build. `next dev` keeps BUILD_ID but
+   * replaces the man page scripts in public/_bm, so both count.
+   */
+  buildOutput() {
+    const scripts = join(this.root, 'nextjs/public/_bm')
+    try {
+      const hash = createHash('sha256').update(readFileSync(join(this.root, 'nextjs/.next/BUILD_ID')))
+      for (const name of readdirSync(scripts).sort()) hash.update(`\0${name}\0`).update(readFileSync(join(scripts, name)))
+      return hash.digest('hex')
+    } catch { return null }
   }
 
   status() {
@@ -247,10 +277,15 @@ export class App {
     const convexUrl = local.CONVEX_URL || local.VITE_CONVEX_URL
     const siteUrl = local.CONVEX_SITE_URL || local.VITE_CONVEX_SITE_URL
     if (!convexUrl || !siteUrl) throw new AppError('Convex did not write its URLs to .env.local')
-    // Next.js holds the URL it started with, and a restarted deployment can move to another port.
-    if (this.state.convexUrl !== convexUrl) { await stop(this.state.next); this.save({ next: null, convexUrl }) }
     const appEnv = { ...env, ...local, CONVEX_URL: convexUrl, NEXT_PUBLIC_CONVEX_URL: convexUrl, PUBLIC_BASE_URL: url, CONVEX_INGEST_SECRET: INGEST_SECRET, RATE_LIMIT_TAG_KEY: RATE_LIMIT_KEY }
 
+    const stopNext = async () => { await stop(this.state.next); this.save({ next: null }) }
+
+    // Next.js keeps the settings it started with, the Convex URL included.
+    const serverKey = settingsKey(appEnv, mode)
+    if (this.state.serverKey !== serverKey) await stopNext()
+
+    const seedKey = fingerprint(this.root, ['scripts/seed-convex-e2e.mjs'], [local.CONVEX_DEPLOYMENT, appEnv.BETTERMAN_E2E_UNSCORED === '1'])
     const seed = () => timed('seed', async () => {
       this.save({ seedKey: null })
       await Promise.all([['CONVEX_INGEST_SECRET', INGEST_SECRET], ['RATE_LIMIT_TAG_KEY', RATE_LIMIT_KEY]].map(([name, value]) =>
@@ -258,24 +293,24 @@ export class App {
       await run('seeding', process.execPath, ['scripts/seed-convex-e2e.mjs'], {
         cwd: this.root, log: this.log('seed'), env: { ...appEnv, CONVEX_HTTP_URL: siteUrl, BETTERMAN_E2E_SEED: '1', BETTERMAN_DATASET_STAGE: 'prod' },
       }, LIMITS.seed)
+      // Pages of the old seed must not outlive it in Next's memory or on its disk.
+      await stopNext()
+      for (const cache of ['cache', 'dev/cache']) rmSync(join(this.root, 'nextjs/.next', cache, 'fetch-cache'), { recursive: true, force: true })
       this.save({ seedKey })
     })
-    const seedKey = fingerprint(this.root, ['scripts/seed-convex-e2e.mjs'], [local.CONVEX_DEPLOYMENT])
 
     // Next.js reads nothing from Convex while it builds, so seeding can overlap it.
-    const buildIdFile = join(this.root, 'nextjs/.next/BUILD_ID')
-    const buildId = () => { try { return readFileSync(buildIdFile, 'utf8') } catch { return null } }
-    const buildKey = fingerprint(this.root, ['nextjs', 'convex', 'scripts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', ':!nextjs/e2e', ':!nextjs/next-env.d.ts', ':!scripts/app*'],
-      [process.version, ...Object.entries(appEnv).filter(([name]) => /^(NEXT_PUBLIC_|VERCEL|SENTRY|BM_|BETTERMAN_)/.test(name) || ['CONVEX_URL', 'PUBLIC_BASE_URL', 'NODE_ENV'].includes(name)).sort()])
-    const built = this.state.buildKey === buildKey && buildId() !== null && buildId() === this.state.buildId
+    const buildKey = fingerprint(this.root, ['nextjs', 'convex', 'scripts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', ':!nextjs/e2e', ':!nextjs/next-env.d.ts', ':!scripts/app*'], [settingsKey(appEnv)])
+    const output = this.buildOutput()
+    const built = this.state.buildKey === buildKey && output !== null && output === this.state.buildOutput
     const clean = this.nextEnvClean()
     const build = () => timed('build', async () => {
-      await stop(this.state.next)
-      this.save({ next: null, buildKey: null })
+      await stopNext()
+      this.save({ buildKey: null })
       try {
         await run('next build', process.execPath, [nextBin, 'build'], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('build') }, LIMITS.build)
       } finally { this.watchNextEnv(clean) }
-      this.save({ buildKey, buildId: buildId() })
+      this.save({ buildKey, buildOutput: this.buildOutput() })
     })
     const results = await Promise.allSettled([
       ...(reseed || this.state.seedKey !== seedKey ? [seed()] : []),
@@ -284,19 +319,23 @@ export class App {
     const failure = results.find((result) => result.status === 'rejected')
     if (failure) throw failure.reason
 
-    const serve = () => timed('next', async () => {
-      const started = start(process.execPath, [nextBin, dev ? 'dev' : 'start', '-H', '127.0.0.1', '-p', String(port)], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('next') })
-      this.save({ next: started.server, url, mode })
-      try {
-        await waitUntil('Next.js', started, () => answers(url), LIMITS.next)
-      } catch (error) { await stop(started.server); this.save({ next: null }); throw error }
-      this.watchNextEnv(clean)
-    })
-    if (!isRunning(this.state.next) || !(await answers(url))) { await stop(this.state.next); await serve() }
+    const serve = async () => {
+      if (isRunning(this.state.next) && await answers(url)) return
+      await stopNext()
+      await timed('next', async () => {
+        const started = start(process.execPath, [nextBin, dev ? 'dev' : 'start', '-H', '127.0.0.1', '-p', String(port)], { cwd: join(this.root, 'nextjs'), env: appEnv, log: this.log('next') })
+        this.save({ next: started.server, url, mode, serverKey })
+        try {
+          await waitUntil('Next.js', started, () => answers(url), LIMITS.next)
+        } catch (error) { await stopNext(); throw error }
+        this.watchNextEnv(clean)
+      })
+    }
+    await serve()
 
     // The recorded seed can outlive the data, for example after the local deployment is deleted.
     let pages = await servedPages(url)
-    if (!pages) { await seed(); pages = await servedPages(url) }
+    if (!pages) { await seed(); await serve(); pages = await servedPages(url) }
     if (!pages) throw new AppError(`${url}/api/v1/info reports no pages after seeding. End of ${this.log('next')}:\n${tail(this.log('next'))}`)
     return { url, mode, pages, took }
   }

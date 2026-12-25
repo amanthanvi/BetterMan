@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { App, AppError, deploymentProblem, isRunning, parseArgs, run, start, startedAt, stop, waitUntil } from './app.mjs'
+import { App, AppError, deploymentProblem, isRunning, parseArgs, run, settingsKey, start, startedAt, stop, waitUntil } from './app.mjs'
 
 // A checkout whose Convex, Next.js and seed are small scripts that append what they did to `calls`.
 const FILES = {
-  'package.json': '{}', 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.gitignore': 'node_modules\n.local-app\n.env.local\n.next\ncalls\npages\nfail-*\n',
+  'package.json': '{}', 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.gitignore': 'node_modules\n.local-app\n.env.local\n.next\n_bm\ncalls\npages\nfail-*\n',
   'convex/schema.ts': '1', 'nextjs/package.json': '{}', 'nextjs/page.tsx': '1', 'nextjs/e2e/home.spec.ts': '1', 'nextjs/next-env.d.ts': 'committed\n',
   'node_modules/dotenv/index.js': `exports.parse = (text) => Object.fromEntries(String(text).split('\\n').filter(Boolean).map((line) => line.split(/=(.*)/s).slice(0, 2)))`,
   'node_modules/convex/package.json': '{"name":"convex","bin":{"convex":"cli.js"}}',
@@ -25,9 +26,11 @@ const FILES = {
   'nextjs/node_modules/next/dist/bin/next': `
     const fs = require('fs'); const [command, , , , port] = process.argv.slice(2)
     fs.appendFileSync('../calls', 'next ' + command + '\\n')
+    const scripts = (names) => { fs.rmSync('public/_bm', { recursive: true, force: true }); fs.mkdirSync('public/_bm', { recursive: true }); for (const name of names) fs.writeFileSync('public/_bm/' + name, name) }
+    if (command === 'dev') scripts(['man.js'])
     if (command === 'build') {
       if (fs.existsSync('../fail-build')) { console.log('type error in page.tsx'); process.exit(1) }
-      fs.mkdirSync('.next', { recursive: true }); fs.writeFileSync('.next/BUILD_ID', String(Math.random())); fs.writeFileSync('next-env.d.ts', 'rewritten\\n'); process.exit(0)
+      fs.mkdirSync('.next', { recursive: true }); fs.writeFileSync('.next/BUILD_ID', String(Math.random())); scripts(['man.0123456789abcdef.js']); fs.writeFileSync('next-env.d.ts', 'rewritten\\n'); process.exit(0)
     }
     require('http').createServer((req, res) => res.end(JSON.stringify({ pageCount: fs.existsSync('../pages') ? 15 : 0 }))).listen(port, '127.0.0.1')`,
   'scripts/seed-convex-e2e.mjs': `import fs from 'node:fs'; fs.appendFileSync('calls', 'seed\\n'); fs.writeFileSync('pages', '')`,
@@ -87,9 +90,32 @@ test('only the steps whose inputs changed run again', async (t) => {
   assert.deepEqual(c.calls(), ['next build', 'next start'], 'a build made outside app:up is not trusted')
   rmSync(join(c.root, 'pages'))
   await c.up()
-  assert.deepEqual(c.calls(), ['convex env', 'convex env', 'seed'], 'lost data is seeded again')
+  assert.deepEqual(c.calls(), ['convex env', 'convex env', 'next start', 'seed'], 'lost data is seeded again, and Next.js drops what it cached')
+})
+
+test('production is rebuilt after next dev replaced its man page scripts', async (t) => {
+  const c = await checkout(t)
+  await c.up(); c.calls()
   await c.up({ dev: true })
   assert.deepEqual(c.calls(), ['next dev'])
+  await c.up()
+  assert.deepEqual(c.calls(), ['next build', 'next start'])
+  assert.ok(existsSync(join(c.root, 'nextjs/public/_bm/man.0123456789abcdef.js')))
+})
+
+test('a changed setting reaches the server and the seed', async (t) => {
+  const c = await checkout(t)
+  const set = (name, value) => { process.env[name] = value; t.after(() => { delete process.env[name] }) }
+  await c.up({ dev: true }); c.calls()
+  set('BM_I18N_PREVIEW', 'ro')
+  await c.up({ dev: true })
+  assert.deepEqual(c.calls(), ['next dev'])
+  set('BETTERMAN_E2E_UNSCORED', '1')
+  await c.up({ dev: true })
+  assert.deepEqual(c.calls(), ['convex env', 'convex env', 'next dev', 'seed'])
+  await c.up({ dev: true })
+  assert.deepEqual(c.calls(), [])
+  assert.equal(settingsKey({ BM_A: '1', TERM: 'x' }), settingsKey({ TERM: 'y', BM_A: '1' }), 'unrelated variables do not count')
 })
 
 test('a crash fails at once with the reason, and the next up recovers', async (t) => {
@@ -117,12 +143,25 @@ test('a port held by another program is reported, not taken', async (t) => {
   assert.equal(await (await fetch(`http://127.0.0.1:${c.options.port}`)).text(), 'mine')
 })
 
-test('a second command in the same checkout is refused while one runs, and a dead lock is not', async (t) => {
-  const c = await checkout(t)
-  await new App(c.root).locked(() => assert.rejects(c.up(), /another app command/))
-  mkdirSync(join(c.root, '.local-app'), { recursive: true })
-  writeFileSync(join(c.root, '.local-app/lock'), JSON.stringify({ pid: process.pid, startedAt: 'long ago' }))
-  await c.down()
+test('commands in one checkout never overlap, and a killed one leaves no lock behind', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'bm-app-lock-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  await new App(root).locked(() => assert.rejects(new App(root).locked(() => {}), /another app:up or app:down/))
+  const command = (body) => spawn(process.execPath, ['--input-type=module', '-e', `import { appendFileSync } from 'node:fs'
+    import { App } from ${JSON.stringify(new URL('./app.mjs', import.meta.url).href)}
+    const log = (line) => appendFileSync(${JSON.stringify(join(root, 'log'))}, line + '\\n'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    ${body}`], { stdio: ['ignore', 'pipe', 'ignore'] })
+  const killed = command(`await new App(${JSON.stringify(root)}).locked(async () => { console.log('held'); await sleep(60_000) })`)
+  await once(killed.stdout, 'data')
+  await assert.rejects(new App(root).locked(() => {}), /another app:up or app:down/)
+  killed.kill('SIGKILL'); await once(killed, 'exit')
+  // Several start together right after the crash, which is when a stale lock file would be contested.
+  const racing = Array.from({ length: 6 }, () => command(`
+    for (let i = 0; i < 40; i++) { try { await new App(${JSON.stringify(root)}).locked(async () => { log('in'); await sleep(20); log('out') }); break } catch (error) { if (!/another app/.test(error.message)) throw error; await sleep(15) } }`))
+  assert.deepEqual((await Promise.all(racing.map((child) => once(child, 'exit')))).map(([code]) => code), [0, 0, 0, 0, 0, 0])
+  const lines = readFileSync(join(root, 'log'), 'utf8').trim().split('\n')
+  assert.ok(lines.length >= 2)
+  assert.ok(lines.every((line, i) => line === (i % 2 ? 'out' : 'in')), lines.join(' '))
 })
 
 test('stop never signals a pid that now belongs to another process', async (t) => {
