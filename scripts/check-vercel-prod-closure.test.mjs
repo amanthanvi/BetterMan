@@ -12,7 +12,7 @@ const found = (field = 'devDependencies', via = []) => [{ name: 'vercel', depend
 // This file's own temporary directory: one test counts what check() leaves behind, and the same test
 // may be running in another worktree.
 const scratchRoot = mkdtempSync(join(tmpdir(), 'vercel-closure-run-'))
-process.env.TMPDIR = scratchRoot
+for (const name of ['TMPDIR', 'TEMP', 'TMP']) process.env[name] = scratchRoot // Windows reads the last two.
 
 // Decision logic with injected pnpm output, run against a tiny fake repository root.
 const fake = mkdtempSync(join(tmpdir(), 'vercel-closure-fake-'))
