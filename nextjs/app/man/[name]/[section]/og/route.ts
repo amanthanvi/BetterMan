@@ -26,25 +26,24 @@ function noCard(): Response {
   return new Response(null, { status: 404, headers: { ...nonHtmlSecurityHeaders(), 'Cache-Control': 'private, no-store' } })
 }
 
-/** The whole page, for a flag's option or a generated summary; an alias has neither. */
-async function fullPage(distro: Distro, name: string, section: string, pkg: string | null) {
+async function cardData(distro: Distro, name: string, section: string, pkg: string | null, flag: string | null): Promise<CardData> {
+  // Package and case-sensitive lookups already need the whole page for metadata.
+  const meta = !flag && !pkg && name === name.toLowerCase()
+    ? await fetchManMetaByNameAndSection({ distro, name, section })
+    : null
+  if (meta?.page.description) return meta
+
   const found = await fetchManByNameAndSectionOrAlias({ distro, name, section, ...(pkg ? { pkg } : {}) })
   if (found.kind !== 'page') throw new NoCard()
-  return found.data
-}
-
-async function cardData(distro: Distro, name: string, section: string, pkg: string | null, flag: string | null): Promise<CardData> {
+  const page = meta?.page ?? found.data.page
+  const { content, brief } = found.data
   if (flag) {
-    const data = await fullPage(distro, name, section, pkg)
-    const option = manOption(data.content.options, flag)
+    const option = manOption(content.options, flag)
     if (!option) throw new NoCard()
-    return { page: data.page, option: { flags: option.flags, argument: option.argument, description: option.description } }
+    return { page, option: { flags: option.flags, argument: option.argument, description: option.description } }
   }
-  const { page } = await fetchManMetaByNameAndSection({ distro, name, section, ...(pkg ? { pkg } : {}) })
-  if (page.description) return { page }
   // Without a NAME line the card may carry BetterMan's generated summary, labelled.
-  const { brief } = await fullPage(distro, name, section, pkg)
-  if (!brief?.summary || !brief.generated) return { page }
+  if (page.description || !brief?.summary || !brief.generated) return { page }
   return { page, generated: { text: brief.summary, label: `generated · ${brief.generated.model}, ${brief.generated.generatedAt}` } }
 }
 
