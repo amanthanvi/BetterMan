@@ -42,6 +42,11 @@ overrides:
   terser@<5.51.3: ^5.51.3
   http-cache-semantics@<4.3.0: ^4.3.0
 
+patchedDependencies:
+  convex-test@0.0.60:
+    hash: dd844d5ebeac611812780d452c05f92dc3645a139e2494d606c593fe99736d87
+    path: patches/convex-test@0.0.60.patch
+
 importers:
 
   .:
@@ -58,7 +63,7 @@ importers:
         version: 26.6.6
       convex-test:
         specifier: 0.0.60
-        version: 0.0.60(convex@1.49.0(react@19.3.1))
+        version: 0.0.60(patch_hash=dd844d5ebeac611812780d452c05f92dc3645a139e2494d606c593fe99736d87)(convex@1.49.0(react@19.3.1))
       sigstore:
         specifier: 5.0.0
         version: 5.0.0
@@ -7062,7 +7067,7 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
-  convex-test@0.0.60(convex@1.49.0(react@19.3.1)):
+  convex-test@0.0.60(patch_hash=dd844d5ebeac611812780d452c05f92dc3645a139e2494d606c593fe99736d87)(convex@1.49.0(react@19.3.1)):
     dependencies:
       convex: 1.49.0(react@19.3.1)
 
