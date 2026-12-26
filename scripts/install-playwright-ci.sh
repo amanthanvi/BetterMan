@@ -21,6 +21,13 @@ resolve_gnu_timeout() {
 }
 
 install_playwright_ci() {
+  # Only the CI action requests the headless shell. Local installs still
+  # include desktop Chromium for developers running Playwright with --headed.
+  if (( $# > 1 )) || [[ $# == 1 && "${1:-}" != --only-shell ]]; then
+    echo "Usage: install-playwright-ci.sh [--only-shell]" >&2
+    return 2
+  fi
+
   local attempt
   local status
   local dependencies_ready=false
@@ -60,7 +67,7 @@ install_playwright_ci() {
   for attempt in 1 2; do
     status=0
     "$timeout_command" --kill-after=15s 165s \
-      pnpm -C nextjs exec playwright install chromium || status=$?
+      pnpm -C nextjs exec playwright install chromium "$@" || status=$?
     if ((status == 0)); then
       return 0
     fi
@@ -74,5 +81,5 @@ install_playwright_ci() {
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   set -euo pipefail
-  install_playwright_ci
+  install_playwright_ci "$@"
 fi
