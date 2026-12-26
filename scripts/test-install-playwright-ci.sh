@@ -130,6 +130,16 @@ run_case dependency-timeout 124 dependencies "" 124 || exit 1
 run_case dependency-kill 137 dependencies "" 137 || exit 1
 run_case dependency-exhausted 1 dependencies,dependencies 5 2 3 || exit 1
 run_case browser-retry 0 dependencies,browser,browser 5 0 1 0 || exit 1
+# Replay the same retry in CI mode. Only the two downloads should change.
+local_commands=("${fake_commands[@]}")
+fake_commands=()
+fake_sleeps=()
+install_playwright_ci --only-shell >/dev/null 2>&1
+assert_equal browser-retry commands 3 "${#fake_commands[@]}"
+assert_equal browser-retry sleeps 5 "${fake_sleeps[*]-}"
+assert_equal browser-retry dependencies "${local_commands[0]}" "${fake_commands[0]}"
+assert_equal browser-retry download "${local_commands[1]} --only-shell" "${fake_commands[1]}"
+assert_equal browser-retry retry "${local_commands[2]} --only-shell" "${fake_commands[2]}"
 run_case browser-exhausted 1 dependencies,browser,browser 5 0 1 2 || exit 1
 
 echo "Playwright CI installer tests passed (14 scenarios)."
