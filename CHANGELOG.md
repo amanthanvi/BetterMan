@@ -49,6 +49,7 @@ All notable changes to BetterMan are documented here.
 - Make the reviewed Romanian and Polish catalogs public after owner sign-off, expanding the language switch to eight translations and enabling their signed-off manual releases for promotion (#510).
 - Add Debian Romanian and Polish manual ingestion with complete UI catalogs held behind `needs-review`; require ingest contract v10 (#510).
 - Apply Romanian and Polish translation-panel corrections, including bookmark accessible names; both catalogs remain held for owner review.
+- Translation drift checks skip reading English options when a translation has no parsed options. They still compare versions.
 
 ## v2.0.0
 
