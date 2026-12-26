@@ -12,8 +12,11 @@ E2E browser cache, package prefetch and bounded installer. In this worktree run:
 
 ```bash
 pnpm ops:test
-pnpm perf:check
+pnpm heavy pnpm perf:check
 ```
+
+`pnpm heavy` waits until a slot is free on this machine (one per 8 cores), then runs
+the check with a memory and time cap. CI runs `pnpm perf:check` directly.
 
 The command builds production Next, starts its own loopback servers, and stops
 its exact child processes on completion/failure. It overwrites `nextjs/.next`;

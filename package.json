@@ -12,6 +12,7 @@
 		"convex:related-check": "node scripts/check-related-metadata.mjs",
 		"convex:prune-releases": "node scripts/prune-inactive-releases.mjs",
 		"ops:test": "node --test scripts/*.test.mjs",
+		"heavy": "python3 scripts/heavy.py",
 		"perf:check": "node scripts/check-perf-budgets.mjs",
 		"deps:provenance": "node scripts/check-vercel-provenance.mjs",
 		"next:dev": "convex dev --start \"pnpm -C nextjs dev\"",
