@@ -48,65 +48,6 @@ async function world(pages: P[], opts: { scoredRelease?: boolean; ready?: boolea
 const q = (t: ReturnType<typeof convexTest>, query: string, brief = false) =>
   withDocumentBudget(() => t.query(api.queries.search, { distro: "debian", q: query, section: null, limit: 5, offset: 0, brief }), query.startsWith("-") ? 40 : 30);
 
-describe("verified single-flag search", () => {
-  const search = (
-    t: ReturnType<typeof convexTest>,
-    args: { q: string; limit: number; offset?: number; section?: string; brief?: boolean },
-    reads: number,
-  ) => withDocumentBudget(() => t.query(api.queries.search, { distro: "debian", section: null, offset: 0, ...args }), reads);
-
-  it("uses verified hits through the lookahead and fills gaps after section filtering", async () => {
-    const flags = "-v, --verbose";
-    // Verified order is the reverse of the option index's name order.
-    const ranked: P[] = Array.from({ length: 12 }, (_, i) => ({
-      name: `tool${21 - i}`, section: i < 10 ? "1" : "8", options: [[flags]], usage: { "-v": 12 - i },
-    }));
-    const pages: P[] = [...ranked, { name: "zzz", section: "8", options: [[flags]] }];
-    const { t } = await world(pages);
-    const hits = pages.map(({ name, section }) => ({
-      name, section, title: name, description: `${name} utility`, highlights: [flags], match: "option", anchorId: "v",
-    }));
-    expect(await search(t, { q: "--verbose", limit: 10 }, 3)).toEqual({
-      query: "--verbose", results: hits.slice(0, 10), suggestions: [], hasMore: true, nextOffset: 10,
-    });
-    expect(await search(t, { q: "-v", limit: 8, brief: true }, 5)).toEqual({
-      query: "-v", results: hits.slice(0, 8), suggestions: [], hasMore: true, nextOffset: 8,
-      top: { name: "tool21", section: "1", example: null, package: null, flags: [{ flag: "-v", anchorId: "v", excerpt: flags }] },
-    });
-    expect(await search(t, { q: "--VERBOSE", limit: 8, offset: 3 }, 3)).toEqual({
-      query: "--VERBOSE", results: hits.slice(3, 11), suggestions: [], hasMore: true, nextOffset: 11,
-    });
-    // Exactly offset + limit verified hits. Only the last option row proves there's another page.
-    expect(await search(t, { q: "-v", limit: 10, offset: 2 }, hits.length + 3)).toEqual({
-      query: "-v", results: hits.slice(2, 12), suggestions: [], hasMore: true, nextOffset: 12,
-    });
-    expect(await search(t, { q: "-v", limit: 3, section: "8" }, 7)).toEqual({
-      query: "-v", results: hits.slice(10), suggestions: [], hasMore: false, nextOffset: null,
-    });
-  });
-
-  it("keeps sparse lowercase hints ahead of exact rows and only folds a long flag on a miss", async () => {
-    const { t } = await world([
-      { name: "alpha", options: [["--verbose"]], usage: { "--verbose": 1 } },
-      { name: "beta", options: [["--verbose"]] },
-      { name: "upper", options: [["--VERBOSE"]] },
-    ]);
-    expect((await search(t, { q: "--VERBOSE", limit: 8 }, 5)).results.map(h => h.name)).toEqual(["alpha", "upper"]);
-    expect((await search(t, { q: "--Verbose", limit: 8 }, 6)).results.map(h => h.name)).toEqual(["alpha", "beta"]);
-    expect((await search(t, { q: "beta --VERBOSE", limit: 8 }, 4)).results.map(h => h.name)).toEqual(["beta"]);
-  });
-
-  it("checks exact cluster spellings first and skips their hints when the letters take precedence", async () => {
-    const { t } = await world([
-      { name: "split", options: [["-x"], ["-z"]], usage: { "-x": 1, "-z": 1 } },
-      { name: "whole", section: "8", options: [["-xz"]], usage: { "-xz": 1 } },
-    ]);
-    expect((await search(t, { q: "-xz", limit: 8 }, 4)).results).toMatchObject([{ name: "whole", highlights: ["-xz"] }]);
-    // The -xz hint exists in section 8. Reading it on the section 1 miss would cost an eighth read.
-    expect((await search(t, { q: "-xz", limit: 8, section: "1" }, 7)).results).toMatchObject([{ name: "split", highlights: ["-x", "-z"] }]);
-  });
-});
-
 const S = 5470;
 // Real Debian tar(1) alias strings (ingestion/tests/fixtures/golden/tar.1.json).
 const TAR_OPTIONS: Array<[string, boolean?]> = JSON.parse(readFileSync("ingestion/tests/fixtures/golden/tar.1.json", "utf8")).options
@@ -267,5 +208,64 @@ describe("completed candidate generations", () => {
       const query = "-" + "xzabcdv".slice(0, length - 1) + "f";
       expect((await q(t, query, true)).results.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("verified single-flag search", () => {
+  const search = (
+    t: ReturnType<typeof convexTest>,
+    args: { q: string; limit: number; offset?: number; section?: string; brief?: boolean },
+    reads: number,
+  ) => withDocumentBudget(() => t.query(api.queries.search, { distro: "debian", section: null, offset: 0, ...args }), reads);
+
+  it("uses verified hits through the lookahead and fills gaps after section filtering", async () => {
+    const flags = "-v, --verbose";
+    // Verified order is the reverse of the option index's name order.
+    const ranked: P[] = Array.from({ length: 12 }, (_, i) => ({
+      name: `tool${21 - i}`, section: i < 10 ? "1" : "8", options: [[flags]], usage: { "-v": 12 - i },
+    }));
+    const pages: P[] = [...ranked, { name: "zzz", section: "8", options: [[flags]] }];
+    const { t } = await world(pages);
+    const hits = pages.map(({ name, section }) => ({
+      name, section, title: name, description: `${name} utility`, highlights: [flags], match: "option", anchorId: "v",
+    }));
+    expect(await search(t, { q: "--verbose", limit: 10 }, 3)).toEqual({
+      query: "--verbose", results: hits.slice(0, 10), suggestions: [], hasMore: true, nextOffset: 10,
+    });
+    expect(await search(t, { q: "-v", limit: 8, brief: true }, 5)).toEqual({
+      query: "-v", results: hits.slice(0, 8), suggestions: [], hasMore: true, nextOffset: 8,
+      top: { name: "tool21", section: "1", example: null, package: null, flags: [{ flag: "-v", anchorId: "v", excerpt: flags }] },
+    });
+    expect(await search(t, { q: "--VERBOSE", limit: 8, offset: 3 }, 3)).toEqual({
+      query: "--VERBOSE", results: hits.slice(3, 11), suggestions: [], hasMore: true, nextOffset: 11,
+    });
+    // Exactly offset + limit verified hits. Only the last option row proves there's another page.
+    expect(await search(t, { q: "-v", limit: 10, offset: 2 }, hits.length + 3)).toEqual({
+      query: "-v", results: hits.slice(2, 12), suggestions: [], hasMore: true, nextOffset: 12,
+    });
+    expect(await search(t, { q: "-v", limit: 3, section: "8" }, 7)).toEqual({
+      query: "-v", results: hits.slice(10), suggestions: [], hasMore: false, nextOffset: null,
+    });
+  });
+
+  it("keeps sparse lowercase hints ahead of exact rows and only folds a long flag on a miss", async () => {
+    const { t } = await world([
+      { name: "alpha", options: [["--verbose"]], usage: { "--verbose": 1 } },
+      { name: "beta", options: [["--verbose"]] },
+      { name: "upper", options: [["--VERBOSE"]] },
+    ]);
+    expect((await search(t, { q: "--VERBOSE", limit: 8 }, 5)).results.map(h => h.name)).toEqual(["alpha", "upper"]);
+    expect((await search(t, { q: "--Verbose", limit: 8 }, 6)).results.map(h => h.name)).toEqual(["alpha", "beta"]);
+    expect((await search(t, { q: "beta --VERBOSE", limit: 8 }, 4)).results.map(h => h.name)).toEqual(["beta"]);
+  });
+
+  it("checks exact cluster spellings first and skips their hints when the letters take precedence", async () => {
+    const { t } = await world([
+      { name: "split", options: [["-x"], ["-z"]], usage: { "-x": 1, "-z": 1 } },
+      { name: "whole", section: "8", options: [["-xz"]], usage: { "-xz": 1 } },
+    ]);
+    expect((await search(t, { q: "-xz", limit: 8 }, 4)).results).toMatchObject([{ name: "whole", highlights: ["-xz"] }]);
+    // The -xz hint exists in section 8. Reading it on the section 1 miss would cost an eighth read.
+    expect((await search(t, { q: "-xz", limit: 8, section: "1" }, 7)).results).toMatchObject([{ name: "split", highlights: ["-x", "-z"] }]);
   });
 });
