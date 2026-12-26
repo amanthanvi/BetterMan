@@ -511,8 +511,13 @@ type SearchHit = {
   taskPhrase?: string;
 };
 
-// pageId is internal: the top-hit brief reads the page it ranked.
-type RankedHit = SearchHit & { rank: number; pageId?: Id<"manPages">; popularityScore?: number };
+// Only the first hit can need a brief. Keep its page metadata if already read.
+type RankedHit = SearchHit & {
+  rank: number;
+  pageId?: Id<"manPages">;
+  briefPage?: Doc<"manPages">;
+  popularityScore?: number;
+};
 
 function searchDocumentHit(doc: Doc<"manPageSearchDocuments">, queryText: string, rank: number): RankedHit {
   return {
@@ -578,7 +583,7 @@ async function optionFlagRowsFor(
     .take(args.take);
 }
 
-async function optionHit(ctx: QueryCtx, row: Doc<"manPageOptionFlags">, rank: number): Promise<RankedHit | null> {
+async function optionHit(ctx: QueryCtx, row: Doc<"manPageOptionFlags">, first: boolean): Promise<RankedHit | null> {
   const page = await ctx.db.get(row.pageId);
   if (!page) return null;
   return {
@@ -589,8 +594,9 @@ async function optionHit(ctx: QueryCtx, row: Doc<"manPageOptionFlags">, rank: nu
     highlights: [row.flags],
     match: "option",
     anchorId: row.anchorId,
-    rank,
+    rank: 0,
     pageId: page._id,
+    briefPage: first ? page : undefined,
   };
 }
 
@@ -617,7 +623,7 @@ async function clusterHits(ctx: QueryCtx, releaseId: Id<"datasetReleases">, name
   }
   const hits: RankedHit[] = [];
   for (const { rows } of groups.values()) {
-    const hit = await optionHit(ctx, rows[0], 0);
+    const hit = await optionHit(ctx, rows[0], hits.length === 0);
     if (hit) { hit.highlights = [...new Set(rows.map((row) => row.flags))]; hits.push(hit); }
   }
   return hits;
@@ -647,7 +653,7 @@ async function bareClusterHits(ctx: QueryCtx, release: Doc<"datasetReleases">, f
       rows.push(row);
     }
     if (rows.length !== letters.length) continue;
-    const hit = await optionHit(ctx, rows[0], 0);
+    const hit = await optionHit(ctx, rows[0], hits.length === 0);
     if (hit) { hit.highlights = [...new Set(rows.map(row => row.flags))]; hits.push(hit); }
   }
   return hits;
@@ -851,13 +857,13 @@ const topHitValidator = v.union(v.null(), v.object({
 }));
 
 /**
- * The first hit's worked example and key flags (C5, fix 13). One page read, one
+ * The first hit's worked example and key flags (C5, fix 13). At most one page read, one
  * generated-layer read, and one option read per flag spelling (at most twelve). Key
  * flags are the page's verified example usage (B6 → B7), most used first;
  * without usage there are none rather than a guess.
  */
-async function topHit(ctx: QueryCtx, pageId: Id<"manPages">) {
-  const page = await ctx.db.get(pageId);
+async function topHit(ctx: QueryCtx, pageOrId: Doc<"manPages"> | Id<"manPages">) {
+  const page = typeof pageOrId === "string" ? await ctx.db.get(pageOrId) : pageOrId;
   if (!page) return null;
   const row = await ctx.db.query("manPageGenerated").withIndex("by_contentSha256", (q) => q.eq("contentSha256", page.contentSha256)).unique();
   const first = briefFromRecord(row)?.examples[0];
@@ -1032,7 +1038,7 @@ async function searchRelease(ctx: QueryCtx, args: SearchArgs, release: Doc<"data
         ];
         visible = [];
         for (const row of candidates.slice(offset, offset + limit)) {
-          const hit = "rank" in row ? row : await optionHit(ctx, row, 0);
+          const hit = "rank" in row ? row : await optionHit(ctx, row, visible.length === 0);
           if (hit) visible.push(hit);
         }
         hasMore = candidates.length > offset + limit;
@@ -1073,9 +1079,10 @@ async function searchRelease(ctx: QueryCtx, args: SearchArgs, release: Doc<"data
           .withIndex("by_releaseId_and_name_and_section", (q) => q.eq("releaseId", release._id).eq("name", name)
             .gte("section", section!).lt("section", prefixUpperBound(section!)))
           .take(8);
-        if (pages.length) ordered = pages.map((page) => ({
+        if (pages.length) ordered = pages.map((page, index) => ({
           name: page.name, section: page.section, title: page.title,
           description: page.description, highlights: [], rank: 20_000, pageId: page._id,
+          briefPage: index === 0 ? page : undefined,
         }));
       }
       if (!ordered.length && !optionQuery.flags.length) {
@@ -1088,7 +1095,7 @@ async function searchRelease(ctx: QueryCtx, args: SearchArgs, release: Doc<"data
     // Never advertise an offset the handler will clamp backward (MAX_SEARCH_OFFSET).
     const nextOffset =
       hasMore && offset < MAX_SEARCH_OFFSET ? Math.min(offset + visible.length, MAX_SEARCH_OFFSET) : null;
-    const top = args.brief && offset === 0 && visible[0]?.pageId ? await topHit(ctx, visible[0].pageId) : null;
+    const top = args.brief && offset === 0 && visible[0]?.pageId ? await topHit(ctx, visible[0].briefPage ?? visible[0].pageId) : null;
 
     return {
       query: queryText,
