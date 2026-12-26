@@ -41,7 +41,7 @@ Actions → generated-layer → Run workflow:
 The schedule runs at 12:00 UTC every day from the 2nd to the 15th of each
 month, after the monthly ingest, and writes when the secret exists. Each run
 resumes where the last stopped, so a full-Debian pass finishes in about a week
-of runs; once nothing is left, a run only lists candidates and exits. It reads the `staging`
+of runs. Once nothing is left, runs exit early (see "When nothing is left"). It reads the `staging`
 release; rows are keyed by content hash, so they serve the same pages once
 promoted.
 
@@ -58,6 +58,32 @@ uv run python -m ingestion.generated.cli run --source convex --distro debian \
 (`DIR/<distro>/html/*.html.gz`) without Convex; add `--out records.jsonl` to
 inspect the records. `coverage` reports tldr coverage and verifier rejections
 for the same cache.
+
+## When nothing is left
+
+A full run takes 5 to 9 minutes even with nothing new: it lists every
+candidate and retries the few pages whose model text failed validation, some
+of which recover. After five complete passes in a row over the same inputs, a
+scheduled run exits before listing. Its log has one `generation_skipped` line
+with the inputs it matched, and no `generation_summary`. The ledger is still
+saved and uploaded.
+
+A pass is complete when it listed every candidate and nothing was left because
+of the time limit, a budget pause, a provider limit or an error. The summary of
+a scheduled full run shows either `completePasses` (1 to 5) or `incompletePass`
+with the reason. An incomplete or failed pass restarts the count; a run that
+fails before it starts listing leaves it as it was. A change to any input also
+restarts it: the release, prompt, model, tldr-pages commit, Convex contract, the
+code in `ingestion/ingestion/generated/`, or `convex/generated.ts` and
+`convex/_generatedLayer.ts`. `active_release_unread`
+means Convex did not return the staging release ID (for example while a release
+is still hydrating); that run is a full one and restarts the count.
+
+To force a full run, use Run workflow with `dry_run` off, `llm` on and `limit`
+empty. Manual runs always do the full pass, and neither use nor change the
+count. "Re-run jobs" on a scheduled run is still a scheduled run, so it can
+exit early. Force a run after changing data the inputs above do not show, such
+as deleting or restoring `manPageGenerated` rows by hand.
 
 ## Ledger recovery failed
 

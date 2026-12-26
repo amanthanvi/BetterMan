@@ -57,6 +57,18 @@ def test_idempotent_posts_retry_transient_failures(monkeypatch, failure):
     sleep.assert_called_once()
 
 
+def test_the_promotion_source_read_retries_transient_failures(monkeypatch):
+    # The generated-layer run reads the active release ID here; one blip must
+    # not cost a scheduled run its completion marker.
+    body = b'{"distro":"debian","datasetReleaseId":"r1"}'
+    request = Mock(side_effect=[_http_error(503, b"outage"), BytesIO(body)])
+    monkeypatch.setattr("ingestion.convex_client.urlopen", request)
+    monkeypatch.setattr("ingestion.convex_client.time.sleep", Mock())
+    client = ConvexIngestClient("https://test.convex.site", "test-secret")
+    assert client.post("/ingest/promotion-source", {})["datasetReleaseId"] == "r1"
+    assert request.call_count == 2
+
+
 def _unreadable_http_error(status: int, read_error: BaseException) -> HTTPError:
     class UnreadableError(HTTPError):
         def read(self, *args: object, **kwargs: object) -> bytes:

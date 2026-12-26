@@ -331,6 +331,18 @@ span several windows and runs. `restore-ledger` (`ledger.py`) recovers it:
 - Runs off the default branch are dry runs, because only default-branch runs
   keep the ledger.
 
+The checkpoint also holds the completion marker (`completion.py`): how many
+complete scheduled passes in a row covered the same inputs. At five, the next
+scheduled run exits before listing candidates. The inputs are the distro, stage
+and active release ID (which pages exist), the prompt version, provider, model
+and endpoint (what a retry would ask), the tldr-pages commit, the Convex
+contract with its limits (which pages are too large to read), and a hash of
+`ingestion/ingestion/generated/` and `popularity.py` (selection, generation and
+validation). Budget, rate, time and retry limits are not inputs, because a pass
+that one of them stopped is never complete. A missing, malformed or different
+marker means a full run and never affects the ledger. Only scheduled runs use
+or write it.
+
 Generated text is never restored from an artifact; the Convex rows record
 what is done, so a finished page is not paid for twice. `--cache-dir` keeps
 generated parts within one run or on an operator's machine.

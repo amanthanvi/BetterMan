@@ -87,6 +87,14 @@ class GeneratedStore:
         assert self._limits is not None
         return self._limits
 
+    def active_release_id(self, *, distro: str) -> str:
+        """The active staging release, which staging candidates are listed from."""
+        result = self.client.post("/ingest/promotion-source", {"distro": distro})
+        release_id = result.get("datasetReleaseId")
+        if result.get("distro") != distro or not isinstance(release_id, str) or not release_id:
+            raise RuntimeError("unexpected promotion-source response")
+        return release_id
+
     def candidates(
         self, *, stage: str, distro: str, section: str | None
     ) -> Iterator[RemoteCandidate]:
