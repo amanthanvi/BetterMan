@@ -3,6 +3,7 @@ import { convexTest, type TestConvex } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { withDocumentBudget } from "../scripts/perf-metrics.mjs";
 import { api, internal } from "./_generated/api";
 import { flagTakesArgument, flagArgumentOptional, flagAllowsShortEquals, MAX_OPTION_FLAG_ROWS_PER_PAGE, optionFlagRows, parseOptionQuery } from "./_optionFlags";
 import { syncFlagCandidates } from "./_flagSearch";
@@ -192,6 +193,45 @@ function search(t: Harness, q: string, section: string | null = null) {
 }
 
 describe("option search", () => {
+  // Every brief reads the stored example and two flag rows. Only the ranked
+  // candidate (-x) and text hit (tar) still need to fetch the page at that point.
+  it.each([
+    ["tar -x", 7, ["-x, --extract"]],
+    ["tar -xz", 8, ["-x, --extract", "-z, --gzip"]],
+    ["-xz", 10, ["-x, --extract", "-z, --gzip"]],
+    ["tar(1)", 6, []],
+    ["-x", 9, ["-x, --extract"]],
+    ["tar", 8, ["⟪tar⟫ description"]],
+  ] as const)("reads the first manual once for the brief on %s", async (q, reads, highlights) => {
+    const t = await seeded([page("ar", [tarOptions[1]]), page("tar", tarOptions, { section: "1p" })]);
+    const example = { command: "tar -xz", description: "Extract an archive." };
+    await t.run(async (ctx) => {
+      const tar = (await ctx.db.query("manPages").withIndex("by_contentSha256", index => index.eq("contentSha256", "tar-1p")).unique())!;
+      const flagUsage = [{ flag: "-x", count: 2 }, { flag: "-z", count: 1 }];
+      const verifiedFlagUsage = flagUsage.map(usage => ({ ...usage, source: "examples" as const }));
+      await ctx.db.patch(tar._id, { sourcePackage: "tar-tools", verifiedFlagUsage });
+      await ctx.db.insert("manPageGenerated", {
+        contentSha256: tar.contentSha256, updatedAt: "now", page: { examples: [example], flagUsage },
+      });
+      await ctx.db.patch(tar.releaseId, { flagSearchReady: true });
+      await syncFlagCandidates(ctx, { ...tar, verifiedFlagUsage });
+    });
+    const result = await withDocumentBudget(() => t.query(api.queries.search, {
+      distro: "debian", q, section: null, limit: 1, offset: 0, brief: true,
+    }), reads);
+    expect(result.results).toEqual([{
+      name: "tar", section: "1p", title: "tar(1p)", description: "tar description", highlights,
+      ...(q.includes("-") ? { match: "option", anchorId: "opt-extract" } : {}),
+    }]);
+    expect(result.top).toEqual({
+      name: "tar", section: "1p", package: "tar-tools", example: { ...example, source: "page" },
+      flags: [
+        { flag: "-x", anchorId: "opt-extract", excerpt: "-x, --extract" },
+        { flag: "-z", anchorId: "opt-gzip", excerpt: "-z, --gzip" },
+      ],
+    });
+  });
+
   it("uses golden argument metadata and stops before attached argument letters", async () => {
     const t = await seeded([page("tar", tarGolden.options), page("mysql", [
       { flags: "-u, --user=USER", anchorId: "user" },
