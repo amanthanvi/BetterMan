@@ -109,9 +109,11 @@ Missing attestations fail even if registry signatures pass.
 Operational contract tests also require the gate to run unconditionally after
 installation and before deployment-secret exposure, and require the deploy step
 to refuse any `vercel --version` other than the exact pin in the trusted tooling
-`package.json` that the gate verified. Dependabot vulnerability alerts and weekly
-update PRs remain enabled; an upgrade cannot silently bypass the same provenance
-and dependency-review gates.
+`package.json` that the gate verified. Dependabot vulnerability alerts and
+security updates remain enabled; an upgrade cannot silently bypass the same
+provenance and dependency-review gates. Weekly version updates for `vercel` are
+paused in `.github/dependabot.yml`, because no release since 58.4.4 can pass.
+Remove that `ignore` entry when attested releases return.
 
 The CLI is pinned to 58.4.4, the newest attested stable release. Its verified
 source commit is `6331571e2fe14de31a01d00deead9e7a349e53a6`. Vercel moved later
