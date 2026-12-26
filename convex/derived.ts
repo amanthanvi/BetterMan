@@ -297,11 +297,13 @@ async function saveRow(ctx: MutationCtx, page: Doc<"manPages">, key: string, fin
 type ComparisonPlan = { pages: (Doc<"manPages"> | null)[]; aliases: { name: string; section: string }[]; reads: number };
 async function processName(ctx: MutationCtx, build: Doc<"derivedBuilds">, name: string, section: string) {
   const pages = await Promise.all(build.pointers.map((p) => pageByName(ctx, p.releaseId, name, section)));
+  // Even with every peer resolved, bsdtar(1) needs its tar(1) alias for semanticName.
+  const needAliases = pages.includes(null) || (name === "bsdtar" && section === "1");
   const comparisons: ComparisonPlan[] = [];
   const allInputs = new Map(pages.filter((p): p is Doc<"manPages"> => p !== null).map((p) => [p._id, p]));
   for (const source of pages) {
     const comparison: ComparisonPlan = { pages: [...pages], aliases: [], reads: 0 };
-    if (source?.name === name && source.section === section) {
+    if (needAliases && source?.name === name && source.section === section) {
       const aliases = await ctx.db.query("manPageAliases").withIndex("by_releaseId_and_targetName_and_targetSection", (q) =>
         q.eq("releaseId", source.releaseId).eq("targetName", source.name).eq("targetSection", source.section)).take(8);
       comparison.aliases = aliases.filter(alias => !alias.targetPackage || alias.targetPackage === source.sourcePackage)
