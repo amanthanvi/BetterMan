@@ -104,7 +104,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           footer={
             results.hasMore ? (
               <p className="mt-4 text-sm">
-                <Link href={searchHref({ q, urlDistro, urlLang })} className="underline decoration-rule-2 underline-offset-[3px] hover:text-accent">
+                <Link href={searchHref({ q, urlDistro, urlLang })} prefetch={false} className="underline decoration-rule-2 underline-offset-[3px] hover:text-accent">
                   {t('All results for “{q}”', { q })}
                 </Link>
               </p>
@@ -121,9 +121,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               {visible.length ? <p className="text-xs text-ink-3">{sectionsLabel(visible.map((s) => s.section), t)}</p> : null}
             </div>
             <ul className="mt-1.5 grid gap-x-8 font-serif text-md sm:grid-cols-2">
+              {/* No prefetch: /section has no loading boundary, so a prefetch holds no list or skeleton to show sooner. */}
               {visible.map((s) => (
                 <li key={s.section}>
                   <Link
+                    prefetch={false}
                     href={withDistro(`/section/${encodeURIComponent(s.section)}`, urlDistro, urlLang)}
                     className="group block py-2 no-underline sm:py-1"
                     title={nameOf(s)}

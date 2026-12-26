@@ -29,7 +29,7 @@ export default async function NotFound() {
           <Link href={withLang('/', explicit)} className="underline">
             {t('Go home')}
           </Link>
-          <Link href={withLang('/search', explicit)} className="underline">
+          <Link href={withLang('/search', explicit)} prefetch={false} className="underline">
             {t('Search')}
           </Link>
         </p>
