@@ -50,7 +50,10 @@ for (const filePath of typescriptFiles(convexRoot)) {
   publicFunctions += inspected.length
   for (const match of inspected) {
     const functionName = `${fileName}:${match[1]}`
-    const stageProperty = match[3].match(/^\s*stage\s*:\s*([^,\n]+),?\s*$/m)?.[1]
+    const args = match[3].replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '')
+    // The key can be quoted or computed; shorthand `stage` has no value to capture.
+    const stageKey = args.match(/(?:^|[{,\s])(?:stage|\[?["']stage["']\]?)\s*(?::\s*([^,\n]+)|(?=[,}\n]|$))/)
+    const stageProperty = stageKey && (stageKey[1]?.trim() ?? 'stage')
     const nextExport = source.indexOf('\nexport const ', match.index + match[0].length)
     const functionSource = source.slice(match.index, nextExport === -1 ? source.length : nextExport)
 

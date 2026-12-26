@@ -25,7 +25,7 @@ def test_page_examples_come_from_the_examples_section_in_order():
     assert all("git" in example.command for example in examples)
     assert flags  # some EXAMPLES verify against git-commit's own options
     bsd_examples, _ = page_examples(BSD_LS)
-    assert bsd_examples and bsd_examples[0].command.startswith("$ ls") or bsd_examples
+    assert [e.command for e in bsd_examples] == ["$ ls -l", "$ ls -lioF", "$ ls -lt /var/log"]
 
 
 def test_pages_without_examples_have_none():

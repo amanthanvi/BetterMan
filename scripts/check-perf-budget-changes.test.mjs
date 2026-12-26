@@ -38,10 +38,12 @@ test('Budget must be an exact heading with substantive prose in its section', ()
     `<!--\n${body}\n-->`, `\`\`\`markdown\n${body}\n\`\`\``,
     `## Budget\n<!-- ${explanation} -->`, `## Budget\n\`\`\`\n${explanation}\n\`\`\``,
     `## Budget\nTODO explain the reason for this change and its costs here.`,
+    `\`\`\`pnpm perf:check\`\`\`\n\n\`\`\`\n${body}\n\`\`\``,
   ]) assert.equal(hasBudgetExplanation(invalid), false, invalid)
   assert.equal(hasBudgetExplanation(`${body}\n### Measurement\nDetails\n## Proof\nSHA`), true)
   assert.equal(hasBudgetExplanation(`## Budget\n\n## Other\nDetails\n${body}`), true)
   assert.equal(hasBudgetExplanation(`## Budget\n\`\`\`\n## Other\n\`\`\`\n${explanation}`), true)
+  assert.equal(hasBudgetExplanation(`\`\`\`pnpm perf:check\`\`\` passes locally.\n\n${body}`), true)
 })
 
 test('diagnostics identify raised baselines, widened tolerances, removed metrics and initialization', () => {

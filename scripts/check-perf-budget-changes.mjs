@@ -67,7 +67,8 @@ export function hasBudgetExplanation(body) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null
       continue
     }
-    if (marker) { fence = marker[1]; continue }
+    // A backtick fence cannot have a backtick in its info string, so ```pnpm test``` is a one-line span.
+    if (marker && !(marker[1][0] === '`' && marker[2].includes('`'))) { fence = marker[1]; continue }
     const heading = /^ {0,3}(#{1,6})(?:\s+|$)/.exec(line)
     if (heading && heading[1].length <= 2) {
       if (inBudget) sections.push(prose.join(' '))
