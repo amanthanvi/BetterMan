@@ -208,6 +208,11 @@ export function adaptiveLimit(bounds, { growAfter = GROW_AFTER, maxGrowAfter = G
         probing = true
       }
     },
+    // A page the server ended early: ask for about twice what fitted, so it does not load rows it will not use.
+    sized(scanned) {
+      const fit = Math.max(bounds.min, scanned * 2)
+      if (fit < start) { start = fit; cleanStreak = 0 }
+    },
     get current() {
       return start
     },
@@ -286,6 +291,7 @@ async function sweepTable(run, { table, functionName, bounds, totals, counters, 
       if (!result.isDone && (typeof result.continueCursor !== 'string' || !result.continueCursor || result.continueCursor === cursor)) {
         throw new Error(`${table} sweep did not advance: missing or stalled continuation cursor`)
       }
+      if (!result.isDone) limit.sized(result.scanned)
       pages++
       if ('pages' in totals) totals.pages++
       for (const key of counters) totals[key] += result[key] ?? 0
@@ -304,7 +310,7 @@ async function sweepTable(run, { table, functionName, bounds, totals, counters, 
 export async function cleanupOrphanBlobs(run, options = {}) {
   const totals = { scanned: 0, orphans: 0, blobDeletes: 0, chunkDeletes: 0, storageDeletes: 0, oversizedSkipped: 0, pages: 0 }
   return sweepTable(run, { ...options, table: 'manPageContentBlobs', functionName: 'cleanupOrphanContentBlobsBatch',
-    bounds: { start: 100, min: 5 }, totals, counters: Object.keys(totals).filter(key => key !== 'pages') })
+    bounds: { start: 250, min: 5 }, totals, counters: Object.keys(totals).filter(key => key !== 'pages') })
 }
 
 export async function cleanupOrphanManifestFiles(run, options = {}) {
@@ -326,7 +332,7 @@ export async function cleanupOrphanDerivedCaches(run, options = {}) {
   const totals = { scanned: 0, orphans: 0, deleted: 0, unknownSkipped: 0, pages: 0 }
   for (const table of options.table ? [options.table] : DERIVED_TABLES) {
     const result = await sweepTable(run, { ...options, table, functionName: 'cleanupOrphanDerivedCachesBatch',
-      bounds: { start: 8, min: 1 }, totals: { scanned: 0, orphans: 0, deleted: 0, unknownSkipped: 0, pages: 0 },
+      bounds: { start: table === 'derivedLegacySignatures' ? 8 : 500, min: 1 }, totals: { scanned: 0, orphans: 0, deleted: 0, unknownSkipped: 0, pages: 0 },
       counters: ['scanned', 'orphans', 'deleted', 'unknownSkipped'] })
     for (const key of Object.keys(totals)) totals[key] += result[key]
   }
