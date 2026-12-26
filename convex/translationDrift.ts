@@ -93,11 +93,12 @@ export const runBatch = internalMutation({
       const existing = await ctx.db.query("manPageTranslationDrift")
         .withIndex("by_releaseId_and_pageId", (q) => q.eq("releaseId", args.releaseId).eq("pageId", page._id)).unique();
       const englishPage = await pageByNameAndSection(ctx, { releaseId: english._id, name: page.name, section: page.section });
+      const translatedFlags = englishPage ? await flags(ctx, page._id) : [];
       const drift = englishPage ? translationDrift({
         documentedVersion: page.documentedVersion,
         englishPackageVersion: englishPage.sourcePackageVersion,
-        translatedFlags: await flags(ctx, page._id),
-        englishFlags: await flags(ctx, englishPage._id),
+        translatedFlags,
+        englishFlags: translatedFlags.length ? await flags(ctx, englishPage._id) : [],
       }) : null;
       if (!drift) {
         if (existing) await ctx.db.delete(existing._id);
