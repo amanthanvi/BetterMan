@@ -31,6 +31,8 @@ export function checkKeepAligned({
   generatedStore = read('ingestion/ingestion/generated/store.py'),
   optionFlags = read('convex/_optionFlags.ts'),
   ingestRunner = read('ingestion/ingestion/ingest_runner.py'),
+  convexHttp = read('convex/http.ts'),
+  debianPublish = read('ingestion/ingestion/debian_publish.py'),
 } = {}) {
   const tsVersion = Number(
     exactlyOne(
@@ -95,16 +97,33 @@ export function checkKeepAligned({
       'Change MAX_OPTION_FLAG_ROWS_PER_PAGE and max_option_rows together.',
   )
 
+  const tsLicenses = Number(
+    exactlyOne(convexHttp, /input\.licenses\.length > (\d+)/g, 'convex/http.ts /ingest/licenses limit'),
+  )
+  const pyLicenses = Number(
+    exactlyOne(
+      debianPublish,
+      /^LICENSE_BATCH_ITEMS = (\d+)$/gm,
+      'ingestion/ingestion/debian_publish.py LICENSE_BATCH_ITEMS',
+    ),
+  )
+  assert.ok(
+    pyLicenses <= tsLicenses,
+    `LICENSE_BATCH_ITEMS too large: debian_publish.py sends ${pyLicenses}, /ingest/licenses accepts ${tsLicenses}. ` +
+      'Lower LICENSE_BATCH_ITEMS, or raise the limit in convex/http.ts and deploy Convex first.',
+  )
+
   return {
     generatedContractVersion: tsVersion,
     maxOptionFlagRowsPerPage: tsRows,
+    maxLicensesPerRequest: tsLicenses,
   }
 }
 
 function main() {
   const result = checkKeepAligned()
   console.log(
-    `Keep-aligned constants passed (generatedContractVersion=${result.generatedContractVersion}, maxOptionFlagRowsPerPage=${result.maxOptionFlagRowsPerPage}).`,
+    `Keep-aligned constants passed (generatedContractVersion=${result.generatedContractVersion}, maxOptionFlagRowsPerPage=${result.maxOptionFlagRowsPerPage}, maxLicensesPerRequest=${result.maxLicensesPerRequest}).`,
   )
 }
 
