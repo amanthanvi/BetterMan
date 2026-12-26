@@ -675,9 +675,11 @@ export const setVerifiedFlagUsage = internalMutation({
     if (!release || release.pruning) throw new Error("RELEASE_NOT_AVAILABLE");
     await ctx.db.patch(page._id, { verifiedFlagUsage: args.usage });
     if (args.refresh !== false) await ctx.scheduler.runAfter(0, internal.taskPhrases.requestFlagRefresh, { releaseId: page.releaseId });
-    const input = await inputForPage(ctx, page);
     const row = await storedRow(ctx, page.locale, page.distro, page.name, page.section);
-    if (row && row.releaseId === page.releaseId && row.pageId === page._id && input?.status === "ready" && row.sourceContentSha256 === page.contentSha256) {
+    // Leave input hydration and content-size repairs to the derived build unless we can update this summary.
+    if (row && row.releaseId === page.releaseId && row.pageId === page._id && row.sourceContentSha256 === page.contentSha256) {
+      const input = await inputForPage(ctx, page);
+      if (input?.status !== "ready") return;
       const summary = decodeSummary(row.summaryJson);
       summary.mostUsed = rankFlags(decodeOptions(input.optionsJson), args.usage);
       await ctx.db.patch(row._id, { summaryJson: encodeSummary(summary), dependencyFingerprint: undefined });
