@@ -1,4 +1,5 @@
 import { readdirSync } from 'node:fs'
+import { unstable_getResponseFromNextConfig } from 'next/experimental/testing/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import { analyticsConfig } from './lib/analyticsConfig'
 import { nextConfig } from './next.config'
@@ -14,18 +15,39 @@ it('sets non-HTML security headers without invoking middleware for static assets
   ]))
 })
 
-it('gives the proxy-skipped service worker and favicon their own security headers', async () => {
+it('gives the proxy-skipped service worker its own security headers', async () => {
   expect(await nextConfig.headers!()).toEqual(expect.arrayContaining([
     // The worker's fetch() passes pages through, so its CSP keeps same-origin connections.
     { source: '/sw.js', headers: expect.arrayContaining([
       { key: 'Content-Security-Policy', value: "default-src 'self'; frame-ancestors 'none'" },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
     ]) },
-    { source: '/favicon.svg', headers: expect.arrayContaining([
-      { key: 'Content-Security-Policy', value: "default-src 'none'; frame-ancestors 'none'" },
-      { key: 'X-Content-Type-Options', value: 'nosniff' },
-    ]) },
   ]))
+})
+
+it('gives every proxy-skipped font, icon and manifest its security headers and keeps its cache lifetime', async () => {
+  vi.stubEnv('NODE_ENV', 'production')
+  const get = async (path: string) => (await unstable_getResponseFromNextConfig({ url: `https://betterman.sh${path}`, nextConfig })).headers
+  const fonts = readdirSync(new URL('./public/fonts/bm-text/', import.meta.url)).filter((file) => file.endsWith('.woff2'))
+  expect(fonts.length).toBeGreaterThan(0)
+  const strict = "default-src 'none'; frame-ancestors 'none'"
+  for (const [path, cacheControl, csp] of [
+    ...fonts.map((file) => [`/fonts/bm-text/${file}`, 'public, max-age=2592000', strict] as const),
+    ['/favicon.svg', 'public, max-age=86400', strict],
+    ['/site.webmanifest', null, strict],
+    // Inline styles, or the browser's own image viewer loses its layout when the icon is opened directly.
+    ['/icon-192.png', 'public, max-age=86400', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"],
+  ] as const) {
+    const headers = await get(path)
+    expect(headers.get('content-security-policy'), path).toBe(csp)
+    expect(headers.get('x-content-type-options'), path).toBe('nosniff')
+    expect(headers.get('strict-transport-security'), path).toBe('max-age=31536000; includeSubDomains')
+    expect(headers.get('cache-control'), path).toBe(cacheControl)
+  }
+  // Paths the proxy still answers get no second policy from here.
+  for (const path of ['/fonts', '/fonts/missing', '/fonts/bm-text/missing.woff2', '/fonts/bm-text/OFL.txt', '/icon-512.png', '/site.webmanifest/x']) {
+    expect((await get(path)).get('content-security-policy'), path).toBeNull()
+  }
 })
 
 it('keeps test files out of the Pages Router public route tree', () => {
