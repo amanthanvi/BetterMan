@@ -12,7 +12,7 @@
     "format": "package tab installed-count; normalized from rank/name/inst columns of by_inst"
   },
   "distro": "alpine",
-  "fallbackMirror": "https://dl-3.alpinelinux.org/alpine/v3.23",
+  "fallbackMirror": "https://alpine.mirror.net.za/v3.23",
   "archiveSuffix": ".apk",
   "repositories": [
     {

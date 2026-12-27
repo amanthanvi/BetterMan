@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { RunningHead } from '../../../components/man/RunningHead'
-import { useT } from '../../../components/state/lang'
-import { tRich } from '../../../lib/i18n/rich'
-import type { LicenseTextResponse, LicensesResponse } from '../../../lib/api'
+import styles from './licenses.module.css'
+import { RunningHead } from '../../components/man/RunningHead'
+import { useT } from '../../components/state/lang'
+import { tRich } from '../../lib/i18n/rich'
+import type { LicenseTextResponse, LicensesResponse } from '../../lib/api'
 
 function buildLicenseTextUrl(opts: { distro: string; pkg: string }) {
   const url = new URL(`/api/v1/licenses/${encodeURIComponent(opts.pkg)}`, window.location.origin)
@@ -16,6 +17,10 @@ function buildLicenseTextUrl(opts: { distro: string; pkg: string }) {
 export function LicensesClient({ distro, data }: { distro: string; data: LicensesResponse }) {
   const t = useT()
   const [filter, setFilter] = useState('')
+  // The server-rendered field can already contain text when React takes over.
+  const readInitialFilter = useCallback((field: HTMLInputElement | null) => {
+    if (field?.value) setFilter(field.value)
+  }, [])
   const [visibleLimit, setVisibleLimit] = useState(data.packages.length <= 5000 ? 5000 : 200)
   const [selected, setSelected] = useState<string | null>(null)
   const [license, setLicense] = useState<LicenseTextResponse | null>(null)
@@ -28,6 +33,13 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
     if (!q) return list
     return list.filter((p) => p.name.toLowerCase().includes(q))
   }, [data.packages, filter])
+  // Browsers can skip layout for the middle groups without dropping rows
+  // from the initial HTML, browser Find or keyboard navigation.
+  const groups = []
+  const visibleCount = Math.min(visibleLimit, packages.length)
+  for (let start = 0; start < visibleCount; start += 100) {
+    groups.push(packages.slice(start, Math.min(start + 100, visibleCount)))
+  }
 
   useEffect(() => {
     setLicense(null)
@@ -115,52 +127,56 @@ export function LicensesClient({ distro, data }: { distro: string; data: License
         <aside className="space-y-3">
           <input
             name="bm-licenses-filter"
+            ref={readInitialFilter}
             value={filter}
             onChange={(e) => { setFilter(e.target.value); setVisibleLimit(data.packages.length <= 5000 ? 5000 : 200) }}
             placeholder={t('Filter packages…')}
-            className="bm-field py-1.5 text-sm"
+            className="bm-js bm-field py-1.5 text-sm"
             aria-label={t('Filter packages')}
           />
 
           <div className="border-t border-rule">
-            <ul className="max-h-[70vh] overflow-y-auto">
-              {packages.slice(0, visibleLimit).map((p) => {
-                const isSelected = p.name === selected
-                return (
-                  <li key={p.name} className="border-b border-rule last:border-b-0">
-                    <button
-                      type="button"
-                      className={`w-full py-1.5 text-left transition-colors ${p.hasLicenseText && !p.licenseWarning ? 'hover:text-accent' : 'opacity-50'}`}
-                      aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => setSelected(p.hasLicenseText ? p.name : null)}
-                      disabled={!p.hasLicenseText}
-                    >
-                      <div className="flex items-baseline justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className={`truncate font-mono text-sm font-bold ${isSelected ? 'text-accent' : ''}`}>
+            <div role="list" className={`${styles.packages} divide-y divide-rule font-mono text-xs text-ink-3`}>
+              {groups.map((group, i) => (
+                <ul key={i} role="none" className="divide-y divide-rule">
+                  {group.map((p) => {
+                    const isSelected = p.name === selected
+                    const warning = !p.hasLicenseText || p.licenseWarning ? t('No license text.') : null
+                    return (
+                      <li key={p.name} role="listitem">
+                        <button
+                          type="button"
+                          data-warning={p.licenseWarning ? '' : undefined}
+                          aria-current={isSelected ? 'true' : undefined}
+                          onClick={() => setSelected(p.hasLicenseText ? p.name : null)}
+                          disabled={!p.hasLicenseText}
+                        >
+                          <span>
                             {p.name}
-                          </div>
-                          {!p.hasLicenseText || p.licenseWarning ? (
-                            <div className="text-xs text-ink-3">{t('No license text.')}</div>
-                          ) : null}
-                        </div>
-                        <div className="shrink-0 font-mono text-xs text-ink-3">{p.version}</div>
-                      </div>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+                            {warning ? (
+                              <span className="block whitespace-normal font-sans text-xs font-normal text-ink-3">{warning}</span>
+                            ) : null}
+                          </span>
+                          {` ${p.version}`}
+                        </button>
+                        {/* With scripting enabled, noscript contains raw HTML entities during hydration. */}
+                        <noscript suppressHydrationWarning>{`${p.name} ${p.version}${warning ? ` ${warning}` : ''}`}</noscript>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ))}
+            </div>
             {packages.length > visibleLimit ? (
               <button type="button" onClick={() => setVisibleLimit((count) => count + 200)}
-                className="mt-3 font-mono text-xs text-ink-2 underline decoration-rule-2 underline-offset-[3px] hover:text-accent">
+                className="bm-js mt-3 font-mono text-xs text-ink-2 underline decoration-rule-2 underline-offset-[3px] hover:text-accent">
                 {t('Load more packages ({shown} of {total})', { shown: visibleLimit, total: packages.length })}
               </button>
             ) : null}
           </div>
         </aside>
 
-        <section className="min-h-[18rem]">
+        <section className="bm-js min-h-[18rem]">
           {!selected ? (
             <p className="py-2 font-serif text-lg italic text-ink-2">
               {t('Select a package to view its license text.')}

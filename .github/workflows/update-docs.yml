@@ -9,7 +9,7 @@ on:
         required: false
         default: true
       linux:
-        description: Run Linux distro ingests (full archives require separate per-distro opt-ins)
+        description: Run Linux distro ingests (without its full input, a distro imports only the small curated set)
         type: boolean
         required: false
         default: true
@@ -246,6 +246,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     environment: production
     timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Reserve time for dataset reporting
         id: activation_deadline
@@ -310,6 +313,17 @@ jobs:
         id: alpine_renderer
         if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_alpine }}
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends mandoc
+
+      # Alpine's mirrors delete superseded builds, so alpine-archives.yml keeps a copy of
+      # every pinned package. The importer verifies each file again and asks the mirrors
+      # for any that are missing, so a failed restore does not stop the import.
+      - name: Restore retained Alpine packages
+        if: ${{ needs.plan.outputs.ingest == 'true' && matrix.full_alpine }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/restore-alpine-archives.sh "${RUNNER_TEMP}/betterman-alpine/archives"
 
       - name: Install Arch archive renderer
         id: arch_renderer
@@ -379,7 +393,7 @@ jobs:
       - name: Ingest FreeBSD to Convex staging
         id: freebsd
         if: ${{ needs.plan.outputs.ingest == 'true' && matrix.distro == 'freebsd' }}
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1
         with:
           # pkg builds for the newest 15.x minor; bump when a new minor ships.
           release: "15.1"

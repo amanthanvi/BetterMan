@@ -79,7 +79,12 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     t,
     cycleTheme: theme.cycle,
     navigate: (href) => {
-      distro.startNavigation(() => router.push(href))
+      if (href.startsWith('/man/')) {
+        distro.startManualNavigation('palette')
+        window.location.assign(href)
+      } else {
+        distro.startNavigation(() => router.push(href))
+      }
       close()
     },
     reset: () => {

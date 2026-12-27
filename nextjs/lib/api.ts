@@ -1,6 +1,7 @@
 import { packageName } from './packageName'
 import { NO_LICENSE_TEXT } from './licenseText'
 import { api } from '../../convex/_generated/api'
+import { portabilityPages } from '../../convex/_explainBounds'
 import { unstable_cache } from 'next/cache'
 import type { FunctionReturnType } from 'convex/server'
 import type { Distro } from './distro'
@@ -126,8 +127,9 @@ export async function withDistroFallback<T>(
   }
 }
 
-function isMissingActiveReleaseError(err: unknown): boolean {
-  return err instanceof Error && err.message.includes('ACTIVE_RELEASE_NOT_FOUND')
+// Production can redact the message. Older backends only sent the message.
+function isReleaseError(err: unknown, code: 'ACTIVE_RELEASE_NOT_FOUND' | 'RELEASE_CHANGED'): boolean {
+  return err instanceof ConvexError ? err.data === code : err instanceof Error && err.message.includes(code)
 }
 
 // Next's data cache rejects entries above 2 MiB; return large manuals once without a retry.
@@ -179,7 +181,7 @@ async function mapConvexError<T>(fn: () => Promise<T>): Promise<T> {
     return await fn()
   } catch (err) {
     if (err instanceof UncacheableManPage) return err.value as T
-    if (isMissingActiveReleaseError(err)) {
+    if (isReleaseError(err, 'ACTIVE_RELEASE_NOT_FOUND')) {
       throw apiError(404, 'RELEASE_NOT_FOUND', 'Dataset release not found')
     }
     throw err
@@ -341,6 +343,30 @@ const cachedLicensePage = unstable_cache(
   { revalidate: PUBLIC_REVALIDATE_SECONDS },
 )
 
+function warningPackages(manifest: Record<string, unknown> | null): string[] {
+  const names: string[] = []
+  if (!Array.isArray(manifest?.packages)) return names
+  for (const entry of manifest.packages) {
+    if (typeof entry?.name === 'string' && Array.isArray(entry.standardLicenseIdentifiers) && !entry.standardLicenseIdentifiers.length) {
+      names.push(entry.name.toLowerCase())
+    }
+  }
+  return names
+}
+
+// A storage URL names an immutable manifest. Keep this small projection
+// across hourly page refreshes. Bump the key if the warning rules change.
+const cachedLicenseManifest = unstable_cache(
+  async (url: string, inline: boolean) => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('Failed to load package manifest')
+    const manifest = await response.json()
+    return { manifest: inline ? manifest : null, warnings: warningPackages(manifest) }
+  },
+  ['betterman', 'license-manifest', 'v1'],
+  { revalidate: false },
+)
+
 // Cache bounded pages, not a joined 17k-package response (>Next's 2 MiB entry
 // limit). The license surface can join them without repeating backend reads.
 async function cachedLicenses(distro: Distro) {
@@ -350,7 +376,7 @@ async function cachedLicenses(distro: Distro) {
     try {
       return await licensesForRelease(distro, attempt > 0)
     } catch (error) {
-      if (!(error instanceof Error) || !error.message.includes('RELEASE_CHANGED')) throw error
+      if (!isReleaseError(error, 'RELEASE_CHANGED')) throw error
     }
   }
   throw new FastApiError(503, 'RELEASE_CHANGED', 'Dataset changed during pagination; retry shortly')
@@ -368,23 +394,13 @@ async function licensesForRelease(distro: Distro, fresh: boolean) {
     if (page.nextCursor === cursor) throw new Error('License pagination did not advance')
     cursor = page.nextCursor
   }
-  let packageManifest = first.packageManifest
   const inlineManifest = (first.packageManifestBytes ?? 0) <= 64 * 1024
   // B2 coverage lives in opaque provenance; project only warning names into HTML.
-  if (first.packageManifestUrl && (inlineManifest || ['fedora', 'arch', 'alpine'].includes(distro))) {
-    const response = await fetch(first.packageManifestUrl)
-    if (!response.ok) throw new Error('Failed to load package manifest')
-    packageManifest = await response.json()
-  }
-  const warningOnly = new Set<string>()
-  if (Array.isArray(packageManifest?.packages)) {
-    for (const entry of packageManifest.packages) {
-      if (typeof entry?.name === 'string' && Array.isArray(entry.standardLicenseIdentifiers) && entry.standardLicenseIdentifiers.length === 0) {
-        warningOnly.add(entry.name.toLowerCase())
-      }
-    }
-  }
-  return { ...first, packageManifest: inlineManifest ? packageManifest : first.packageManifest,
+  const detached = first.packageManifestUrl && (inlineManifest || ['fedora', 'arch', 'alpine'].includes(distro))
+    ? await cachedLicenseManifest(first.packageManifestUrl, inlineManifest)
+    : null
+  const warningOnly = new Set(detached?.warnings ?? warningPackages(first.packageManifest))
+  return { ...first, packageManifest: detached && inlineManifest ? detached.manifest : first.packageManifest,
     packages: packages.map(p => warningOnly.has(p.name.toLowerCase()) ? { ...p, licenseWarning: NO_LICENSE_TEXT } : p) }
 }
 
@@ -554,7 +570,7 @@ export type TranslationAnswer =
   | { state: 'translated'; locale: string; englishReleaseId: string; englishHasRoute?: boolean; englishIndexable?: boolean; languages?: string[] }
   | { state: 'missing'; locale: string; translatedReleaseId: string | null }
 
-export type TranslatedManResult = (ManByNameAndSectionResult | { kind: 'not_found'; datasetReleaseId?: string }) & { translation: TranslationAnswer }
+export type TranslatedManResult = (ManByNameAndSectionResult | { kind: 'not_found'; datasetReleaseId?: string }) & { translation: TranslationAnswer; related?: SectionPage[] }
 
 /**
  * Whether the proxy's two keys answered a `?lang=` read: the language's release
@@ -748,16 +764,32 @@ export async function fetchPortability(opts: { distro: Distro; name: string; sec
 
 export type { Explanation } from '../../convex/explain'
 export type ExplainResult =
-  | { kind: 'ok'; data: import('../../convex/explain').Explanation }
+  | ({ kind: 'ok' } & FunctionReturnType<typeof api.explain.explainPage>)
   | { kind: 'limit' }
   | { kind: 'unavailable' }
 
 const EXPLAIN_LIMIT_CODES = new Set(['EXPLAIN_INPUT_TOO_LONG', 'EXPLAIN_TOO_MANY_TOKENS', 'EXPLAIN_TOO_MANY_STAGES', 'EXPLAIN_TOO_DEEP'])
 
+async function explanationPage(opts: { distro: Distro; cmd: string }) {
+  const client = convex()
+  try {
+    return await client.query(api.explain.explainPage, opts)
+  } catch (error) {
+    // An older deployment has only the v1 query. Never retry ordinary errors or limits.
+    if (!(error instanceof Error) || !error.message.includes("Could not find public function for 'explain:explainPage'")) throw error
+    const data = await client.query(api.explain.explain, opts)
+    const portability = await Promise.all([...portabilityPages(data)].map(async ([key, { name, section, anchors }]) => {
+      const cells = await client.query(api.portability.getCells, { distro: opts.distro, name, section, anchors: [...anchors] }).catch(() => null)
+      return [key, cells] as const
+    }))
+    return { data, portability }
+  }
+}
+
 /** Uncached: a command line can hold anything the reader pasted. */
 export async function fetchExplanation(opts: { distro: Distro; cmd: string }): Promise<ExplainResult> {
   try {
-    return { kind: 'ok', data: await mapConvexError(() => convex().query(api.explain.explain, opts)) }
+    return { kind: 'ok', ...await mapConvexError(() => explanationPage(opts)) }
   } catch (error) {
     if (isReleaseNotFoundError(error)) throw error
     const data = error instanceof ConvexError ? error.data : null
@@ -768,13 +800,3 @@ export async function fetchExplanation(opts: { distro: Distro; cmd: string }): P
 }
 
 export type PortabilityCells = NonNullable<FunctionReturnType<typeof api.portability.getCells>>
-
-/** The three-system cells for the options one explained line uses, per manual. */
-export async function fetchPortabilityCells(opts: { distro: Distro; name: string; section: string; anchors: string[] }): Promise<PortabilityCells | null> {
-  try {
-    return await mapConvexError(() => convex().query(api.portability.getCells, opts))
-  } catch {
-    // Cells are enrichment: without them the flags still explain.
-    return null
-  }
-}

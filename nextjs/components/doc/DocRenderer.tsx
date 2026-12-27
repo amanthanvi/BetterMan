@@ -51,7 +51,7 @@ export function DocRenderer({
     return (
       <div className="bm-manual">
         {blocks.map((block, idx) => (
-          <BlockView key={blockKey(block, idx)} block={block} ctx={ctx} urlDistro={urlDistro} />
+          <BlockView key={blockKey(block, idx)} block={block} ctx={ctx} urlDistro={urlDistro} topLevel />
         ))}
       </div>
     )
@@ -110,7 +110,12 @@ function inlinesLength(inlines: InlineNode[]): number {
   return inlines.reduce((sum, inline) => sum + (inline.type === 'text' || inline.type === 'code' ? inline.text.length : inlinesLength(inline.inlines)), 0)
 }
 
-function BlockView({ block, ctx, urlDistro }: { block: BlockNode; ctx: RenderCtx; urlDistro: Distro | null }) {
+function BlockView({ block, ctx, urlDistro, topLevel }: { block: BlockNode; ctx: RenderCtx; urlDistro: Distro | null; topLevel?: boolean }) {
+  // Wrapped pages already skip offscreen blocks. On shorter pages a single
+  // long list can still account for most of the layout work.
+  const defer = topLevel && (block.type === 'definition_list' || block.type === 'list') && block.items.length >= 10
+    ? { className: 'bm-long-list', style: { containIntrinsicBlockSize: `auto ${estimateBlockHeight(block)}px` } }
+    : undefined
   switch (block.type) {
     case 'heading': {
       const level = clamp(block.level, 2, 6)
@@ -128,7 +133,7 @@ function BlockView({ block, ctx, urlDistro }: { block: BlockNode; ctx: RenderCtx
     case 'list': {
       const ListTag = (block.ordered ? 'ol' : 'ul') as 'ol'
       return (
-        <ListTag>
+        <ListTag {...defer}>
           {block.items.map((itemBlocks, idx) => (
             <li key={idx}>
               {itemBlocks.map((child, childIdx) => (
@@ -143,7 +148,7 @@ function BlockView({ block, ctx, urlDistro }: { block: BlockNode; ctx: RenderCtx
     case 'definition_list':
       /* troff .TP: the term on its own line, the definition under it with a hanging indent. */
       return (
-        <dl>
+        <dl {...defer}>
           {block.items.map((item, idx) => (
             <Fragment key={item.id ?? idx}>
               <dt id={item.id ?? undefined}>{renderInlines(item.termInlines, ctx, urlDistro)}</dt>
@@ -203,7 +208,7 @@ function renderInlines(inlines: InlineNode[], ctx: RenderCtx, urlDistro: Distro 
   return inlines.map((inline, idx) => {
     switch (inline.type) {
       case 'text':
-        return <span key={idx}>{linkify ? linkifyText(inline.text) : inline.text}</span>
+        return linkify ? linkifyText(inline.text) : inline.text
       case 'code':
         /* troff bold: "type this literally". Bold serif in prose, bold mono in option terms. */
         return <code key={idx}>{inline.text}</code>

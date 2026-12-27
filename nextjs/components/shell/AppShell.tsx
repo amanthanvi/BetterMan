@@ -198,6 +198,9 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     popRouteKeyRef.current = null
     lastRouteKeyRef.current = routeKey
 
+    // A reader can focus a server-rendered field before hydration. Leave the
+    // initial focus of pages with autofocus to the usual keyboard handling.
+    if (!prevKey && !window.location.hash && document.activeElement?.matches('input:not([autofocus])')) return
     // The reader may still be typing or have opened a dialog by the time
     // live results arrive. Preserve that focus and its scroll position.
     const samePage = prevKey?.startsWith(`${pathname}?`) && !window.location.hash
@@ -318,6 +321,12 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
     setThemeAnnouncement(t('Theme: {mode}.', { mode: t(THEME_NAME[theme.mode]) }))
   }, [t, theme.mode])
 
+  function onManualClick(event: React.MouseEvent<HTMLElement>) {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="/man/"]:not([target], [download])')
+    if (link) distro.startManualNavigation(link)
+  }
+
   return (
     <div className="min-h-dvh bg-paper text-ink">
       <a
@@ -383,7 +392,7 @@ export function AppShell({ children, langNav }: { children: React.ReactNode; /**
       {CommandPalette ? <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} /> : null}
 
       {/* clip, not hidden: hanging section numbers may overhang without making main a scroll container. */}
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-page overflow-x-clip px-5 pb-10 outline-none md:px-12">
+      <main id="main-content" onClick={onManualClick} tabIndex={-1} className="mx-auto max-w-page overflow-x-clip px-5 pb-10 outline-none md:px-12">
         {children}
       </main>
 

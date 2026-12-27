@@ -34,6 +34,42 @@ test('man: the options index filters by text and portability, and never hides th
   await expect(count).toHaveText('10 options')
 })
 
+test('man: a reader who scrolls before startup keeps the same option in view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 400 })
+  let resume!: () => void
+  const held = new Promise<void>((resolve) => { resume = resolve })
+  await page.route('**/_bm/man.*.js', async (route) => {
+    await held
+    await route.continue()
+  })
+  const option = page.locator('dt#opt-color')
+  try {
+    await page.goto('/man/ls/1', { waitUntil: 'commit' })
+    await expect(option).toBeVisible()
+    await option.evaluate((term) => {
+      term.scrollIntoView({ block: 'center' })
+      const initial = term.getBoundingClientRect().top
+      const list = term.closest('dl')!
+      // The estimate should be gone by the first paint after startup.
+      const observer = new MutationObserver(() => {
+        if (!list.hasAttribute('data-bm-defer-list')) return
+        observer.disconnect()
+        requestAnimationFrame(() => {
+          if (!list.hasAttribute('data-bm-defer-list')) term.dataset.shift = String(term.getBoundingClientRect().top - initial)
+        })
+      })
+      observer.observe(list, { attributes: true, attributeFilter: ['data-bm-defer-list'] })
+    })
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  } finally {
+    resume()
+  }
+  await waitForInteractiveShell(page)
+  await expect(option).toHaveAttribute('data-shift', /.+/)
+  expect(Math.abs(Number(await option.getAttribute('data-shift')))).toBeLessThan(5)
+  await expect(page.locator('[data-bm-defer-list]')).toHaveCount(0)
+})
+
 test('man: ?portability=text writes the cells as words, and links back to the glyph', async ({ page }) => {
   await page.goto('/man/ls/1')
   await page.getByRole('link', { name: 'Show portability as words' }).click()

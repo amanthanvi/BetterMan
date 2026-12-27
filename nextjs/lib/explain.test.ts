@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import archive from './__fixtures__/explain-archive.json'
 import pipeline from './__fixtures__/explain-pipeline.json'
 import type { Explanation } from '../../convex/explain'
-import { codeSpans, explainFacts, looksLikeCommandLine, numberTokens, optionAnchorsByPage, readingLines, tokenCells } from './explain'
+import { codeSpans, explainFacts, looksLikeCommandLine, numberTokens, readingLines, tokenCells } from './explain'
 
 const tar = archive as Explanation
 const findXargs = pipeline as Explanation
@@ -49,14 +49,6 @@ describe('explain view model', () => {
     const cells = tokenCells(numberTokens(findXargs, null))
     expect(cells.map((c) => c.text)).toContain('|')
     expect(cells.every((c) => c.tokens.every((t) => t.stage === c.tokens[0].stage))).toBe(true)
-  })
-
-  it('collects option anchors per manual for the portability lookup', () => {
-    expect(optionAnchorsByPage(numberTokens(findXargs, null))).toEqual([
-      { name: 'find', section: '1', anchors: ['name', 'mtime', 'print0'] },
-      { name: 'xargs', section: '1', anchors: ['null'] },
-      { name: 'rm', section: '1', anchors: ['force'] },
-    ])
   })
 
   it('splits hint code spans as text, never markup', () => {

@@ -46,7 +46,10 @@ export async function syncFlagCandidates(ctx: MutationCtx, page: Doc<"manPages">
     candidates.sort((a, b) => compareFlagCandidates(a, b, [flag]));
     const row = { releaseId: page.releaseId, generation, flag, candidates: candidates.slice(0, MAX_CANDIDATES) };
     if (!candidates.length) { if (existing) await ctx.db.delete(existing._id); }
-    else if (existing) await ctx.db.patch(existing._id, row);
-    else await ctx.db.insert("flagSearchCandidates", row);
+    else if (existing) {
+      // A new page below the cutoff leaves the same candidate objects in the same order.
+      if (row.candidates.length === existing.candidates.length && row.candidates.every((c, i) => c === existing.candidates[i])) continue;
+      await ctx.db.patch(existing._id, row);
+    } else await ctx.db.insert("flagSearchCandidates", row);
   }
 }

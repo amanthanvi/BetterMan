@@ -13,7 +13,7 @@ from collections import Counter, deque
 from collections.abc import Iterable, Iterator, MutableMapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -409,6 +409,9 @@ def ingest(
             )
 
 
+_SNIPPET_CHARS = 240  # MAX_SNIPPET_TEXT_CHARS in convex/lib.ts
+
+
 @dataclass(frozen=True)
 class _PageRow:
     page_id: str
@@ -460,7 +463,7 @@ class _PageSpool:
         ref = {key: getattr(page, key) for key in _PageRef.__dataclass_fields__}
         self.connection.execute(
             "INSERT INTO pages VALUES (?, ?, ?)",
-            (self.count, json_dumps(asdict(page)), json_dumps(ref)),
+            (self.count, json_dumps(vars(page)), json_dumps(ref)),
         )
         self.count += 1
         if self.count % 100 == 0:
@@ -832,7 +835,10 @@ def _parse_source(src: ManSource, raw: bytes, context: _ParseContext) -> _PageRo
         content_sha256=sha256_hex(raw),
         has_parse_warnings=html_result.warnings is not None,
         doc=parsed.doc.model_dump(),
-        plain_text=parsed.plain_text,
+        # Only the snippet uses this normalized text. Keep one extra character
+        # so normalizing again after adding the description preserves a space
+        # at the cut when the description is empty.
+        plain_text=parsed.plain_text[: _SNIPPET_CHARS + 1],
         synopsis=parsed.synopsis,
         options=_dump_models(parsed.options),
         see_also=_dump_models(parsed.see_also),
@@ -1559,10 +1565,9 @@ def _page_payload(
     links: list[dict[str, str | None]],
     policy: PopularityPolicy | None = None,
 ) -> dict[str, object]:
-    # The server ignores searchText and keeps 240 characters of snippetText
-    # (MAX_SNIPPET_TEXT_CHARS in convex/lib.ts); send only what it stores.
+    # The server ignores searchText and keeps only the start of snippetText.
     demand = (policy or default_policy()).evaluate(row.name, row.section, row.source_package)
-    snippet_text = normalize_ws(f"{row.description} {row.plain_text}")[:240]
+    snippet_text = normalize_ws(f"{row.description} {row.plain_text}")[:_SNIPPET_CHARS]
     return {
         "externalId": row.page_id,
         "name": row.name,

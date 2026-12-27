@@ -285,8 +285,9 @@ function runMix(cwd, base, head) {
   }
 }
 
-test('compares pytest sections against the merge base, not the base ref', () => {
+test('compares pytest sections against the merge base, not the base ref', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'bm-mix-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
   mkdirSync(join(cwd, 'ingestion'), { recursive: true })
   mkdirSync(join(cwd, 'convex'), { recursive: true })
   git(cwd, ['init', '-b', 'main'])

@@ -37,6 +37,7 @@ from ingestion.ingest_runner import (
     _upload_pages,
 )
 from ingestion.man_scan import ManSource
+from ingestion.mandoc import MandocResult
 from ingestion.mandoc_parser import parse_mandoc_html
 
 _ROFF = Path(__file__).parent / "fixtures" / "roff"
@@ -577,6 +578,29 @@ def test_page_payload_sends_only_what_the_server_stores() -> None:
     assert len(payload["snippetText"]) == 240
     assert payload["snippetText"].startswith("desc word word")
     assert payload["extractorVersion"] == OPTION_EXTRACTOR_VERSION
+
+
+@pytest.mark.parametrize("header", ["", "<section><h1>NAME</h1><p>tar - test</p></section>"])
+def test_spool_keeps_document_and_snippet(monkeypatch, tmp_path, header):
+    body = " 漢字\n é " * 100
+    html = f'<div class="manual-text">{header}<p>{body}end</p></div>'
+    monkeypatch.setattr(ingest_runner, "render_html", lambda _: MandocResult(html, None))
+    parsed = parse_mandoc_html(html)
+    row = ingest_runner._parse_source(
+        ManSource(path=Path("tar.1"), name="tar", section="1"),
+        b"source",
+        _ParseContext("debian", "amd64", {}, {}),
+    )
+    with ingest_runner._PageSpool(tmp_path / "pages.sqlite3") as spool:
+        spool.append(row)
+        (replayed,) = spool
+    assert len(replayed.plain_text) <= 241 < len(parsed.plain_text)
+    assert replayed.doc == parsed.doc.model_dump()
+    full = replace(row, plain_text=parsed.plain_text)
+    expected = _page_payload(full, sitemap_page=1, links=[])
+    if not header:
+        assert expected["snippetText"].endswith(" ")
+    assert _page_payload(replayed, sitemap_page=1, links=[]) == expected
 
 
 def test_page_payload_keeps_definition_opening_in_options_and_search_snippet() -> None:
