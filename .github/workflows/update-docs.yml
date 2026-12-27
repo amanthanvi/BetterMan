@@ -9,7 +9,7 @@ on:
         required: false
         default: true
       linux:
-        description: Run Linux distro ingests (full archives require separate per-distro opt-ins)
+        description: Run Linux distro ingests (without its full input, a distro imports only the small curated set)
         type: boolean
         required: false
         default: true

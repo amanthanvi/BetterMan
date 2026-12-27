@@ -273,13 +273,15 @@ The monthly workflow has two independent switches:
 | Invocation | Full import opt-in | Promotion |
 | --- | --- | --- |
 | Cron | Repository variable `BETTERMAN_DEBIAN_FULL=1` | Held unless `BETTERMAN_DEBIAN_FULL_PROMOTE=1` |
-| Manual dispatch | `debian_full: true` input; repository import variable is ignored | With the promotion variable off, requires a separate `ingest: false, promote: true, debian_full_promote: true` dispatch |
+| Manual dispatch | `debian_full: true` input; repository import variable is ignored | Held unless `debian_full_promote: true` or `BETTERMAN_DEBIAN_FULL_PROMOTE=1`; either one, with `promote: true`, promotes in the same run |
 
 Both import controls default off/unset. Default dispatches and cron use curated
-Debian, which retains its existing promotion behavior. Even `promote: true` on a
-full ingest dispatch cannot combine the first full ingest and promotion while
-the second variable is off. Flip the second variable only after the owner has
-reviewed the first full release and approved recurring full promotions. No
+Debian, which retains its existing promotion behavior. While the
+promotion variable is off, `promote: true` alone leaves a full import in staging,
+and adding `debian_full_promote: true` promotes it in the same run. With the
+variable set to `1`, `promote: true` alone promotes it. Set that variable only
+after the owner has reviewed the first full release and approved recurring full
+promotions. No
 switch or shared deployment was changed while implementing this pipeline.
 Promotion-only recovery skips an actual full-Debian staging pointer unless
 `debian_full_promote: true` (default false) or the promotion repository variable
@@ -346,8 +348,9 @@ and clang). Binary contents are never extracted or executed.
 The bundled `popcon-by-inst.tsv.gz` contains a fixed, checksum-verified public
 `https://popcon.debian.org/by_inst` snapshot. The lock records source and normalized
 hashes and acquisition date. Runtime never fetches mutable popularity data.
-`pnpm ingest:debian-pin-popcon` deliberately refreshes it: review and commit the
-lock/data together. Normalization keeps package/inst columns, sorts by package,
+`pnpm ingest:debian-pin-popcon` deliberately refreshes it and the hashes in
+every distro manifest that names it: review and commit the data and all changed
+manifests together. Normalization keeps package/inst columns, sorts by package,
 and writes gzip with empty filename, mtime zero, compression level 6. Refresh
 Release pins only after verifying Debian's signed archive metadata, not to bypass
 an integrity failure.
