@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import type { SearchResult, TopHit as TopHitData } from '../../lib/api'
@@ -6,7 +5,6 @@ import { manPageHref, type Distro } from '../../lib/distro'
 import type { Lang } from '../../lib/i18n/locales'
 import type { ClientT } from '../../lib/i18n/server'
 import { getRanges } from '../../lib/textRanges'
-import { LinkPendingHint } from '../ui/LinkPendingHint'
 import { resultKind } from './resultKind'
 import { TopHit } from './TopHit'
 
@@ -71,10 +69,9 @@ export function ResultRow({ r, pattern, urlDistro, urlLang, top, t }: { r: Searc
       <span className="small-caps text-[0.9375rem] leading-[1.6] text-ink-3">{resultKind(r, t)}</span>
       <div className="min-w-0">
         <p className="font-serif text-[1.125rem] leading-[1.45]">
-          <Link href={href} className="no-underline hover:text-accent" aria-label={`${r.name}(${r.section})`} title={`${r.name}(${r.section})`}>
+          <a href={href} className="no-underline hover:text-accent" aria-label={`${r.name}(${r.section})`} title={`${r.name}(${r.section})`}>
             <b className="font-semibold">{r.name}</b>({r.section})
-            <LinkPendingHint />
-          </Link>{' '}
+          </a>{' '}
           <span className="text-ink-2">{highlight(clean(r.description), pattern)}</span>
         </p>
         <Evidence r={r} pattern={pattern} t={t} />

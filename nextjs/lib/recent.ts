@@ -1,3 +1,5 @@
+import { readList, writeList } from './storedList'
+
 export type RecentItem =
   | {
       kind: 'page'
@@ -23,89 +25,33 @@ export const RECENT_EVENT = 'bm:recent-changed'
 
 const MAX_ITEMS = 120
 
-function defaultStore(): RecentStore {
-  return { version: 1, items: [] }
-}
-
-function readRaw(): unknown {
-  try {
-    const raw = localStorage.getItem(RECENT_STORAGE_KEY)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-function parseItems(raw: unknown): RecentItem[] {
-  if (!Array.isArray(raw)) return []
-
+function parseItems(raw: unknown[]): RecentItem[] {
   const parsed: RecentItem[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
-    const r = item as Record<string, unknown>
-    if (r.kind === 'page') {
-      if (typeof r.name !== 'string') continue
-      if (typeof r.section !== 'string') continue
-      if (typeof r.at !== 'number') continue
-      parsed.push({
-        kind: 'page',
-        name: r.name,
-        section: r.section,
-        description: typeof r.description === 'string' ? r.description : undefined,
-        at: r.at,
-      })
-    } else if (r.kind === 'search') {
-      if (typeof r.query !== 'string') continue
-      if (typeof r.at !== 'number') continue
-      parsed.push({ kind: 'search', query: r.query, at: r.at })
+    const { kind, at, name, section, description, query } = item as Record<string, unknown>
+    if (typeof at !== 'number') continue
+    if (kind === 'page' && typeof name === 'string' && typeof section === 'string') {
+      parsed.push({ kind, name, section, description: typeof description === 'string' ? description : undefined, at })
+    } else if (kind === 'search' && typeof query === 'string') {
+      parsed.push({ kind, query, at })
     }
   }
   return parsed
 }
 
-function parseStore(raw: unknown): RecentStore {
-  if (!raw) return defaultStore()
-
-  if (Array.isArray(raw)) {
-    return { version: 1, items: parseItems(raw) }
-  }
-
-  if (typeof raw !== 'object') return defaultStore()
-  const r = raw as Record<string, unknown>
-  if (r.version !== 1) return defaultStore()
-  const items = parseItems(r.items)
-  const lastCleared = typeof r.lastCleared === 'number' ? r.lastCleared : undefined
-  return { version: 1, items, lastCleared }
-}
-
-function emitChanged() {
-  try {
-    window.dispatchEvent(new CustomEvent(RECENT_EVENT))
-  } catch {
-    // ignore
-  }
-}
-
 function writeStore(store: RecentStore) {
-  try {
-    const normalized = normalizeStore(store)
-    localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(normalized))
-  } catch {
-    // ignore
-  }
-  emitChanged()
+  writeList(RECENT_STORAGE_KEY, RECENT_EVENT, normalizeStore(store))
 }
 
 function normalizeStore(store: RecentStore): RecentStore {
-  const items = store.items
-    .slice()
-    .sort((a, b) => b.at - a.at)
-    .slice(0, MAX_ITEMS)
-  return { version: 1, items, lastCleared: store.lastCleared }
+  store.items.sort((a, b) => b.at - a.at)
+  return { version: 1, items: store.items.slice(0, MAX_ITEMS), lastCleared: store.lastCleared }
 }
 
 export function getRecentStore(): RecentStore {
-  return normalizeStore(parseStore(readRaw()))
+  const { items, lastCleared } = readList(RECENT_STORAGE_KEY)
+  return normalizeStore({ version: 1, items: parseItems(items), lastCleared })
 }
 
 export function getRecent(): RecentItem[] {

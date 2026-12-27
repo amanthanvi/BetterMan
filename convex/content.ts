@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { pageIsIndexable } from "./_indexPolicy";
+import { relatedForPage } from "./_relatedLinks";
 import { decodeSummary, publicSummary } from "./_derivedEncoding";
 import { readProviderPackages } from "./_providers";
 import { variantGroups } from "./_derivedModel";
@@ -214,7 +215,12 @@ export const getManByNameAndSectionReadModel = internalQuery({
     if (args.locale !== undefined && !isContentLocale(args.locale)) throw new Error("ACTIVE_RELEASE_NOT_FOUND");
     const english = await requireActiveRelease(ctx, { stage: args.stage, distro: args.distro });
     if (!args.locale || args.locale === DEFAULT_LOCALE) return await readRoute(ctx, args, english);
-    return await readTranslatedRoute(ctx, { ...args, locale: args.locale }, english);
+    const result = await readTranslatedRoute(ctx, { ...args, locale: args.locale }, english);
+    // Only a resolved canonical page has its own link graph. Sharing this
+    // snapshot also avoids resolving the language and both releases twice.
+    if (result.kind !== "page" || args.pkg || "providerOnly" in result.data.page) return result;
+    const related = await relatedForPage(ctx, result.data.page).catch(() => undefined);
+    return { ...result, related };
   },
 });
 
@@ -393,6 +399,7 @@ export const getManByNameAndSection = action({
 
     return {
       ...translation,
+      ...("related" in result && result.related !== undefined ? { related: result.related } : {}),
       kind: "page" as const,
       data: pageResponse(result.data.release, result.data.page, content, result.data.variants, {
         derived: result.data.derived, brief: result.data.brief, providers: result.data.providers,

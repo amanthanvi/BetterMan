@@ -8,16 +8,13 @@ import { ExplainTokens, type TokenCellView } from '../../components/explain/Expl
 import { ExplainReading, SafetyNote } from '../../components/explain/ExplainVoice'
 import { ExplainUsed } from '../../components/explain/ExplainUsed'
 import { PortabilityLegend } from '../../components/man/Portability'
-import { fetchExplanation, fetchPortabilityCells, withDistroFallback, type PortabilityCells } from '../../lib/api'
+import { fetchExplanation, withDistroFallback } from '../../lib/api'
 import { withDistro } from '../../lib/distro'
-import { explainFacts, noteId, numberTokens, optionAnchorsByPage, readingLines, tokenCells, tokenLabel, type NumberedToken } from '../../lib/explain'
+import { explainFacts, noteId, numberTokens, readingLines, tokenCells, tokenLabel, type NumberedToken } from '../../lib/explain'
 import { getI18n, type ServerT } from '../../lib/i18n/server'
 import { localizedSeo } from '../../lib/i18n/seo'
 import { isRateLimited } from '../../lib/rateLimit'
 import { explicitDistro, explicitLang, getFirst, resolveRequestDistro, resolveRequestLang, type SearchParams } from '../../lib/requestContext'
-
-/** At most this many manuals per line get portability cells: one bounded read each. */
-const PORTABILITY_PAGES = 4
 
 const PICKS = ['tar -xzvf backup.tar.gz -C /srv/www', "find . -name '*.log' -mtime +7 -print0 | xargs -0 rm -f", 'sudo rm -rf build/']
 
@@ -46,17 +43,6 @@ function cellView(cell: ReturnType<typeof tokenCells>[number], t: ServerT): Toke
   }
 }
 
-async function portabilityFor(tokens: NumberedToken[], distro: Parameters<typeof fetchPortabilityCells>[0]['distro']) {
-  const pages = optionAnchorsByPage(tokens).slice(0, PORTABILITY_PAGES)
-  const results = await Promise.all(pages.map((page) => fetchPortabilityCells({ distro, ...page })))
-  const byPage = new Map<string, PortabilityCells>()
-  pages.forEach((page, index) => {
-    const result = results[index]
-    if (result) byPage.set(`${page.name}(${page.section})`, result)
-  })
-  return byPage
-}
-
 export default async function ExplainPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams
   const cmd = getFirst(sp.cmd) ?? ''
@@ -71,8 +57,7 @@ export default async function ExplainPage({ searchParams }: { searchParams: Prom
     if (await isRateLimited(await headers(), 'search')) {
       body = <p className="mt-8 font-serif text-lg italic text-ink-2">{t('Too many explanations at once. Try again in a minute.')}</p>
     } else {
-      const { distro, data: result } = await withDistroFallback(requestedDistro, (distro) => fetchExplanation({ distro, cmd: wanted })).catch(() => ({
-        distro: requestedDistro,
+      const { data: result } = await withDistroFallback(requestedDistro, (distro) => fetchExplanation({ distro, cmd: wanted })).catch(() => ({
         data: { kind: 'unavailable' as const },
       }))
       if (result.kind === 'limit') {
@@ -90,7 +75,7 @@ export default async function ExplainPage({ searchParams }: { searchParams: Prom
         body = <p className="mt-8 font-serif text-lg italic text-ink-2">{t('Explanations are unavailable right now. Try again shortly.')}</p>
       } else {
         const tokens = numberTokens(result.data, urlDistro, urlLang)
-        const portability = await portabilityFor(tokens, distro)
+        const portability = new Map(result.portability)
         const cellsFor = (token: NumberedToken) => (token.page ? portability.get(`${token.page.name}(${token.page.section})`) ?? null : null)
         const hasCells = tokens.some((token) => token.kind === 'option' && token.anchor && cellsFor(token)?.cells[token.anchor])
         body = (

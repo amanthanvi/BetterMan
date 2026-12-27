@@ -122,6 +122,31 @@ describe("translated pages (#395)", () => {
       .toEqual({ items: [], datasetReleaseId: "debian-en" });
   });
 
+  it("returns only the resolved page’s related links with a translation or English fallback", async () => {
+    const t = convexTest(schema, modules);
+    await corpus(t);
+    await t.run(async ctx => {
+      // corpus seeds three English, two German and two French pages.
+      const pages = await ctx.db.query("manPages").take(7);
+      for (const page of pages.filter(p => p.name === "tar" || p.name === "tail")) {
+        const from = { releaseId: page.releaseId, fromPageId: page._id, fromExternalId: page.externalId, toSection: "1" };
+        const toName = page.locale === "de" ? "nur-de" : "tarcat";
+        await ctx.db.insert("manPageLinks", { ...from, linkType: "xref", toName });
+        for (const linkType of ["see_also", "xref"] as const) {
+          await ctx.db.insert("manPageLinks", { ...from, linkType, toName: "tar" });
+        }
+      }
+    });
+    const read = (name: string, locale?: string) => t.action(api.content.getManByNameAndSection, {
+      name, section: "1", distro: "debian", reportRelease: true, ...(locale ? { locale } : {}),
+    });
+    expect(await read("tar", "de")).toMatchObject({ related: [{ name: "nur-de", description: "nur auf Deutsch" }] });
+    expect(await read("tail", "de")).toMatchObject({ related: [{ name: "tarcat" }] });
+    expect(await read("tar", "ja")).toMatchObject({ related: [{ name: "tarcat" }] });
+    expect(await read("tar")).not.toHaveProperty("related");
+    expect(await read("missing", "de")).not.toHaveProperty("related");
+  });
+
   it("searches the reader's language first and falls back to English for the rest", async () => {
     const t = convexTest(schema, modules);
     await corpus(t);

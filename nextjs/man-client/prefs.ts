@@ -1,5 +1,5 @@
 import { PREFERENCE_AXES, trackEvent } from '../lib/analytics'
-import { DISTRO_GROUPS, type Distro } from '../lib/distro'
+import { DISTROS, type Distro } from '../lib/distro'
 import { DEFAULT_PREFS, type ReadingPreferences } from '../lib/readingPrefs'
 import { BUTTON, h } from './dom'
 import { t } from './i18n'
@@ -67,7 +67,7 @@ function build(): Overlay {
   const close = h('button', { type: 'button', class: `${BUTTON.base} ${BUTTON.sm} ${BUTTON.outline}`, 'aria-label': t('Close reading preferences, Esc') }, 'Esc')
   close.addEventListener('click', () => created.close())
 
-  const distroOptions = DISTRO_GROUPS.flatMap((g) => g.items.map((id) => ({ id, label: `@${id}` })))
+  const distroOptions = DISTROS.map((id) => ({ id, label: `@${id}` }))
   const distro = radioGroup(t('Default distro'), distroOptions, preferredDistro, (id) => {
     if (id !== preferredDistro()) setDefaultDistro(id as Distro)
   }, true)

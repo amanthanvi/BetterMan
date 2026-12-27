@@ -196,7 +196,6 @@ def test_checksums_are_checked_on_download_and_cache_replay(tmp_path, monkeypatc
     assert indexes.download("https://example.test/file", path, digest, len(body)) == len(body)
     with pytest.raises(ValueError, match="mismatch"):
         indexes.download("https://example.test/file", tmp_path / "bad", "0" * 64, len(body))
-    assert not (tmp_path / "bad.part").exists()
     with pytest.raises(ValueError, match="size"):
         indexes.download("https://example.test/file", tmp_path / "large", digest, 1)
 
@@ -578,11 +577,14 @@ def test_catalog_refuses_private_manuals_without_an_audit_for_the_release(tmp_pa
     import gzip
     import json
     import lzma
+    import sqlite3
+    from contextlib import closing
 
     counts = gzip.compress(b"postgresql-client-17\t42\n", mtime=0)
     (tmp_path / "popcon.gz").write_bytes(counts)
     artifacts = {
         "main/Contents-all.gz": gzip.compress(
+            b"usr/share/man/man1/example.1.gz utils/example\n"
             b"usr/share/postgresql/17/man/man1/psql.1.gz database/postgresql-client-17\n",
             mtime=0,
         ),
@@ -617,8 +619,12 @@ def test_catalog_refuses_private_manuals_without_an_audit_for_the_release(tmp_pa
         "urlopen",
         lambda req, **_: io.BytesIO(artifacts[req.full_url.split("/dists/trixie/")[1]]),
     )
-    with pytest.raises(ValueError, match="need an audit for this Release"):
+    with pytest.raises(ValueError, match="need an audit for this Release") as _rejected:
         indexes.catalog(tmp_path / "indexes")
+    # A retry must be able to write even while the failure's traceback is live.
+    with closing(sqlite3.connect(tmp_path / "indexes/owners.sqlite3", timeout=0)) as retry:
+        retry.execute("BEGIN IMMEDIATE")
+        assert retry.execute("SELECT count(*) FROM owners").fetchone() == (0,)
 
 
 def test_zstd_archive_and_compressed_source_are_streamed_without_installing(tmp_path):

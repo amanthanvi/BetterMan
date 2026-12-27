@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
-import type { LicensesResponse } from '../../../lib/api'
+import type { LicensesResponse } from '../../lib/api'
 import { LicenseEntry, LicensesClient } from './LicensesClient'
 
-vi.mock('../../../components/state/lang', async () => {
-  const { testLang } = await import('../../../lib/i18n/testing')
+vi.mock('../../components/state/lang', async () => {
+  const { testLang } = await import('../../lib/i18n/testing')
   return { useLang: () => testLang, useT: () => testLang.t }
 })
 
@@ -16,16 +16,18 @@ function data(count: number): LicensesResponse {
 
 it('bounds initial large-corpus markup and exposes the full manifest separately', () => {
   const html = renderToStaticMarkup(<LicensesClient distro="debian" data={data(17_300)} />)
-  expect(html.match(/<li /g)).toHaveLength(200)
+  expect(html.match(/<li\b/g)).toHaveLength(200)
   expect(html).toContain('Load more packages (200 of 17300)')
   expect(html).toContain('View full package manifest (JSON)')
   expect(html).toContain('https://files.example/manifest.json')
 })
 
 it('keeps current small-corpus listing and inline provenance', () => {
-  const input = { ...data(300), packageManifest: { source: 'curated' } }
+  const input = { ...data(413), packageManifest: { source: 'curated' } }
   const html = renderToStaticMarkup(<LicensesClient distro="debian" data={input} />)
-  expect(html.match(/<li /g)).toHaveLength(300)
+  expect(html.match(/<li\b/g)).toHaveLength(413)
+  expect(html.match(/role="list"/g)).toHaveLength(1)
+  expect(html).toContain('<noscript>pkg412 1</noscript>')
   expect(html).toContain('curated')
   expect(html).toMatch(/<pre[^>]*tabindex="0"[^>]*role="group"[^>]*aria-label="Package manifest"/i)
   expect(html).not.toContain('Load more packages')
@@ -59,8 +61,9 @@ it('dims warning-only packages and marks no license text while retaining the det
   const input = data(1)
   input.packages[0] = { ...input.packages[0], licenseWarning: 'No license text is available for this package.' }
   const html = renderToStaticMarkup(<LicensesClient distro="fedora" data={input} />)
-  expect(html).toContain('opacity-50')
-  expect(html).toContain('No license text.')
+  expect(html).toContain('data-warning')
+  expect(html).toMatch(/<button[^>]*>.*pkg0.*No license text\..* 1<\/button>/)
+  expect(html).toContain('<noscript>pkg0 1 No license text.</noscript>')
   expect(html).not.toContain('disabled=""')
 })
 

@@ -1,0 +1,53 @@
+@reference "../globals.css";
+
+/* Keep styles out of the thousands of server-rendered package rows. */
+.packages {
+  @apply max-h-[70vh] overflow-y-auto;
+
+  button {
+    @apply flex w-full items-baseline justify-between gap-3 py-1.5 text-left whitespace-nowrap;
+  }
+
+  button > span {
+    @apply truncate text-sm font-bold text-ink transition-colors;
+  }
+
+  button:disabled { opacity: 0.5; }
+  button[data-warning] > span { @apply text-ink-2; }
+  button[aria-current] > span,
+  button:enabled:hover > span {
+    @apply text-accent;
+  }
+}
+
+@media (scripting: none), print {
+  .packages {
+    max-height: none;
+    overflow: visible;
+    overflow-wrap: anywhere;
+
+    li { @apply py-1.5 text-sm text-ink; }
+  }
+}
+
+@media (scripting: none) {
+  .packages button { display: none; }
+}
+
+/* The print reset hides controls. Keep the package text in the document. */
+@media print and (scripting: enabled) {
+  .packages button, .packages button > span {
+    display: contents !important;
+    white-space: normal;
+  }
+}
+
+/* Keep the first group and both end groups at their real height. The last
+   group can be short. Estimating it can leave End above the final row. */
+@media screen and (scripting: enabled) {
+  .packages ul:not(:first-child, :nth-last-child(-n+2)) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 205rem; /* roughly 100 single-line rows */
+    overflow-clip-margin: 4px;
+  }
+}

@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import type { QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { DISTRO_ORDER, DISTROS, type DatasetStage, type Distro } from "./lib";
@@ -36,7 +37,7 @@ export async function requireActiveRelease(
   args: { stage: DatasetStage; distro: Distro; locale?: string },
 ): Promise<Doc<"datasetReleases">> {
   const release = await activeRelease(ctx, args);
-  if (!release) throw new Error("ACTIVE_RELEASE_NOT_FOUND");
+  if (!release) throw new ConvexError("ACTIVE_RELEASE_NOT_FOUND");
   return release;
 }
 

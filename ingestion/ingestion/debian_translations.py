@@ -16,6 +16,7 @@ import sqlite3
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -85,27 +86,31 @@ def translation_catalog(root: Path, roots: frozenset[str]) -> tuple[dict, list[P
     download(f"{mirror}/{suite}/Release", release, pins["releaseSha256"])
     checksums = release_checksums(release.read_text())
     selected = set()
-    owners = sqlite3.connect(root / "owners.sqlite3")
-    owners.execute("CREATE TABLE IF NOT EXISTS owners(path TEXT,pkg TEXT,PRIMARY KEY(path,pkg))")
-    for name in ["main/Contents-all.gz", "main/Contents-amd64.gz"]:
-        digest, size = checksums[name]
-        path = root / name.replace("/", "-")
-        download(f"{mirror}/{suite}/{name}", path, digest, size)
-        with gzip.open(path, "rt", errors="strict") as lines:
-            for line in lines:
-                fields = line.rstrip().rsplit(None, 1)
-                if len(fields) != 2:
-                    continue
-                manual = localized_manual(fields[0], roots) is not None
-                if manual:
-                    selected.update(owner.rsplit("/", 1)[-1] for owner in fields[1].split(","))
-                if manual or _COPYRIGHT_PATH.fullmatch(fields[0]):
-                    owners.executemany(
-                        "INSERT OR IGNORE INTO owners VALUES (?,?)",
-                        [(fields[0], owner.rsplit("/", 1)[-1]) for owner in fields[1].split(",")],
-                    )
-        owners.commit()
-    owners.close()
+    with closing(sqlite3.connect(root / "owners.sqlite3")) as owners:
+        owners.execute(
+            "CREATE TABLE IF NOT EXISTS owners(path TEXT,pkg TEXT,PRIMARY KEY(path,pkg))"
+        )
+        for name in ["main/Contents-all.gz", "main/Contents-amd64.gz"]:
+            digest, size = checksums[name]
+            path = root / name.replace("/", "-")
+            download(f"{mirror}/{suite}/{name}", path, digest, size)
+            with gzip.open(path, "rt", errors="strict") as lines:
+                for line in lines:
+                    fields = line.rstrip().rsplit(None, 1)
+                    if len(fields) != 2:
+                        continue
+                    manual = localized_manual(fields[0], roots) is not None
+                    if manual:
+                        selected.update(owner.rsplit("/", 1)[-1] for owner in fields[1].split(","))
+                    if manual or _COPYRIGHT_PATH.fullmatch(fields[0]):
+                        owners.executemany(
+                            "INSERT OR IGNORE INTO owners VALUES (?,?)",
+                            [
+                                (fields[0], owner.rsplit("/", 1)[-1])
+                                for owner in fields[1].split(",")
+                            ],
+                        )
+            owners.commit()
     name = "main/binary-amd64/Packages.xz"
     digest, size = checksums[name]
     path = root / "Packages.xz"
@@ -192,11 +197,10 @@ class TranslationWorkspace(Workspace):
 
     def contents_paths(self, locale: str) -> int:
         root = TRANSLATION_ROOTS[locale]
-        with sqlite3.connect(self.root / "indexes" / "owners.sqlite3") as owners:
-            return owners.execute(
-                "SELECT COUNT(DISTINCT path) FROM owners WHERE path LIKE ?",
-                (f"usr/share/man/{root}/man%",),
-            ).fetchone()[0]
+        return self.owners.execute(
+            "SELECT COUNT(DISTINCT path) FROM owners WHERE path LIKE ?",
+            (f"usr/share/man/{root}/man%",),
+        ).fetchone()[0]
 
     def translated_sources(self, locale: str):
         """Yield (pkg, path, name, section, alias, target, raw) per translated route.
@@ -237,21 +241,14 @@ class TranslationWorkspace(Workspace):
                 alias = stub or (identity[2].lower(), identity[3].lower()) != (name, section)
                 target = None
                 if alias:
-                    target_owner, target_path, _raw = self.resolve(pkg, path, details=True)
+                    target_owner, target_path, raw = self.resolve(pkg, path, details=True)
                     match = localized_manual(target_path, {root})
                     if not match:
                         raise ValueError("Alias target has no translated manual identity")
                     target = (match[2].lower(), match[3].lower(), target_owner)
                     alias = target[:2] != (name, section)
-                yield (
-                    pkg,
-                    path,
-                    name,
-                    section,
-                    alias,
-                    target,
-                    b"" if alias else self.resolve(pkg, path),
-                )
+                # For a stub resolving back to this route, raw now holds the checked target body.
+                yield pkg, path, name, section, alias, target, b"" if alias else raw
             except (ValueError, FileNotFoundError) as exc:
                 self.missing.append({"package": pkg, "path": path, "error": str(exc)})
 

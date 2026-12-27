@@ -306,6 +306,10 @@ mono as its `h1`, the distro and version as an italic lede, and "Manual pages in
 this package" as a ruled list of citations with their NAME lines. It is linked
 from a man page's package line and from the search top hit ("Package <name>").
 
+`/licenses` sits outside the home loading boundary so the attribution, manifest
+and initial package list are readable without JavaScript. The filter applies
+any text the reader entered before the page became interactive.
+
 ## Explain
 
 `/explain?cmd=…` (`app/explain/page.tsx`) is server-rendered and complete

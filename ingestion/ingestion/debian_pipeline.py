@@ -381,9 +381,10 @@ class Workspace:
             if self.distro == "alpine" and error.code == 404:
                 error.close()
                 raise RuntimeError(
-                    f"Alpine pinned archive unavailable: {package.filename}; pins may be "
-                    "superseded on both mutable mirrors. Refresh the checked-in APKINDEX "
-                    "snapshots and reviewed package SHA256 pins; never substitute unverified bytes."
+                    f"Alpine pinned archive unavailable: {package.filename}; it is not in the "
+                    "restored copy and may be superseded on both mutable mirrors. Check the "
+                    "alpine-archives workflow, or refresh the checked-in APKINDEX snapshots and "
+                    "reviewed package SHA256 pins; never substitute unverified bytes."
                 ) from error
             raise
         finally:
@@ -396,19 +397,24 @@ class Workspace:
     def _evict_archives(self):
         # Called under the disk lock. In-flight archives are excluded; complete
         # extracted packages remain resumable independently of archive eviction.
-        used = sum(
-            p.stat().st_size for p in self.cache.glob("*" + self.pins.get("archiveSuffix", ".deb"))
-        )
-        for candidate in sorted(
-            self.cache.glob("*" + self.pins.get("archiveSuffix", ".deb")),
-            key=lambda p: p.stat().st_mtime,
-        ):
+        suffix = self.pins.get("archiveSuffix", ".deb")
+        used = 0
+        candidates = []
+        with os.scandir(self.cache) as entries:
+            for entry in entries:
+                if not entry.name.endswith(suffix):
+                    continue
+                stat = entry.stat()
+                used += stat.st_size
+                if entry.name not in self._inflight:
+                    candidates.append((stat.st_mtime, entry.name, stat.st_size))
+        if used <= self.cache_limit:
+            return
+        for _, name, size in sorted(candidates, key=lambda item: item[0]):
+            (self.cache / name).unlink()
+            used -= size
             if used <= self.cache_limit:
                 break
-            if candidate.name in self._inflight:
-                continue
-            used -= candidate.stat().st_size
-            candidate.unlink()
 
     def acquire(self, packages=None, *, workers=2):
         packages = self.packages + self.curated_packages if packages is None else list(packages)

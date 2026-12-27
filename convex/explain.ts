@@ -1,9 +1,10 @@
-import { EXPLAIN_OUTPUT_LIMITS, TRUNCATED_DIAGNOSTIC, explanationBytes } from './_explainBounds';
+import { EXPLAIN_OUTPUT_LIMITS, TRUNCATED_DIAGNOSTIC, explanationBytes, portabilityPages } from './_explainBounds';
 import { findExpressionDiagnostic } from './_shellGrammar';
-import { ConvexError, v, type Infer } from 'convex/values';
+import { ConvexError, convexToJson, v, type Infer } from 'convex/values';
 import { query, type QueryCtx } from './_generated/server';
 import { distroValidator } from './schema';
 import { requireActiveRelease } from './_releaseLookups';
+import { cellsForPage, MAX_CELL_ANCHORS } from './portability';
 import { PUBLIC_DATASET_STAGE } from './lib';
 import { flagTakesArgument, optionArgumentOptional, flagAllowsShortEquals } from './_optionFlags';
 import { parseShell, ShellParseError, type ShellToken } from './_shellParser';
@@ -29,15 +30,37 @@ export const explanationValidator = v.object({
 export type Explanation = Infer<typeof explanationValidator>;
 
 export const explain = query({
-  args: {
-    distro: distroValidator,
-    cmd: v.string(),
-  },
+  args: { distro: distroValidator, cmd: v.string() },
   returns: explanationValidator,
   handler: async (ctx, args) => resolveExplanation(ctx, args),
 });
 
-export async function resolveExplanation(ctx: QueryCtx, args: { distro: Doc<'datasetReleases'>['distro']; cmd: string }) {
+type Source = { release: Doc<'datasetReleases'>; page: Doc<'manPages'> };
+const citation = (page: { name: string; section: string }) => `${page.name}(${page.section})`;
+
+/** Only the HTML page needs portability. Use the same release snapshot as its tokens. */
+export const explainPage = query({
+  args: { distro: distroValidator, cmd: v.string() },
+  handler: async (ctx, args) => {
+    const sources = new Map<string, Source>();
+    const data = await resolveExplanation(ctx, args, sources);
+    const portability = await Promise.all([...portabilityPages(data)].map(async ([key, { anchors }]) => {
+      const source = sources.get(key);
+      if (!source || anchors.size > MAX_CELL_ANCHORS) return [key, null] as const;
+      try {
+        const cells = await cellsForPage(ctx, source.release, source.page, [...anchors]);
+        // An invalid summary or a non-serializable anchor must not lose the explanation.
+        convexToJson(cells);
+        return [key, cells] as const;
+      } catch {
+        return [key, null] as const;
+      }
+    }));
+    return { data, portability };
+  },
+});
+
+export async function resolveExplanation(ctx: QueryCtx, args: { distro: Doc<'datasetReleases'>['distro']; cmd: string }, sources?: Map<string, Source>) {
   let parsed: ReturnType<typeof parseShell>;
   try { parsed = parseShell(args.cmd); } catch (error) {
     if (error instanceof ShellParseError) throw new ConvexError({code: error.code});
@@ -76,6 +99,7 @@ export async function resolveExplanation(ctx: QueryCtx, args: { distro: Doc<'dat
     return target && (!alias?.targetPackage || alias.targetPackage === target.sourcePackage) ? target : null;
   }
   async function option(page: Doc<'manPages'>, flag: string) {
+    sources?.set(citation(page), { release, page });
     return await read(`flag:${page._id}:${flag}`, 1, () => ctx.db.query('manPageOptionFlags').withIndex('by_pageId_and_flag', q => q.eq('pageId', page._id).eq('flag', flag)).first());
   }
   async function shellReference(token: ShellToken, relation: string) {

@@ -78,10 +78,8 @@ export function initBookmark(): (() => void) | null {
     button.title = active ? t('Bookmarked: {citation} (m)', { citation }) : t('Bookmark: {citation} (m)', { citation })
     if (mark) mark.hidden = !active
   }
-  const toggle = () => {
-    toggleBookmark(page)
-    render(true)
-  }
+  // The synchronous change event re-reads the saved state, even on a failed write.
+  const toggle = () => toggleBookmark(page)
   button.addEventListener('click', toggle)
   window.addEventListener(BOOKMARKS_EVENT, () => render(true))
   window.addEventListener('storage', (e) => {

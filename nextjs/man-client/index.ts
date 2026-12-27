@@ -145,16 +145,40 @@ function initRelativeTimes() {
   }
 }
 
+// Let the first frame skip offscreen lists. Restore real heights gradually,
+// or together on a jump. Never use estimates to restore scroll positions.
+function stageLists() {
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  if (location.hash || navigation?.type !== 'navigate') return
+  const lists = document.querySelectorAll('.bm-long-list')
+  if (!lists.length) return
+  for (const list of lists) list.setAttribute('data-bm-defer-list', '')
+  let index = 0
+  const next = () => {
+    const end = window.scrollY !== 0 ? lists.length : index + 1
+    while (index < end) lists[index++]!.removeAttribute('data-bm-defer-list')
+    if (index < lists.length) requestAnimationFrame(next)
+  }
+  requestAnimationFrame(() => {
+    // A reader may already have scrolled while the script was downloading.
+    // Check before paint, after startup has laid out the visible content.
+    if (window.scrollY) next()
+    else requestAnimationFrame(next)
+  })
+}
+
 function init() {
   const isManPage = Boolean(document.querySelector('[data-bm-manual]'))
+  if (isManPage) stageLists()
   initTheme()
   initPrefs()
   // A stored legacy default is dropped, as the App Router provider does; anything else re-syncs its cookie.
-  restoreReadingPrefs()
-  syncPrefs()
+  syncPrefs(restoreReadingPrefs())
   bindHeader()
   initOffline()
-  initRelativeTimes()
+  // The footer already shows the date. Localize its relative time after startup.
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(initRelativeTimes, { timeout: 1000 })
+  else window.setTimeout(initRelativeTimes, 0)
   if (isManPage) {
     initActions()
     initToc()

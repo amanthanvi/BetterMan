@@ -4,10 +4,9 @@
 // failure as "Validator error: ...".
 const ARGUMENT_VALIDATION_PREFIXES = ["ArgumentValidationError", "Validator error"];
 
-// An Error thrown inside a mutation handler reaches the calling action as
-// "Uncaught Error: <message>\n    at handler (...)". convex-test passes the
-// message through unchanged.
-const UNCAUGHT_PREFIX = "Uncaught Error: ";
+// The runtime prefixes errors from queries and mutations with the class
+// name and appends a stack. convex-test passes the message through unchanged.
+const UNCAUGHT_PREFIX = /^Uncaught (?:Convex)?Error: /;
 
 // Errors thrown by the ingest mutations that describe the request rather than a
 // server fault. The client must not retry these; anything else stays a 500.
@@ -63,7 +62,7 @@ export function ingestClientError(error: unknown): IngestClientError | null {
   if (ARGUMENT_VALIDATION_PREFIXES.some((prefix) => firstLine.startsWith(prefix))) {
     return { status: 400, code: "INVALID_INGEST_PAYLOAD", message: error.message.slice(0, MAX_ERROR_MESSAGE_CHARS) };
   }
-  const message = firstLine.startsWith(UNCAUGHT_PREFIX) ? firstLine.slice(UNCAUGHT_PREFIX.length) : firstLine;
+  const message = firstLine.replace(UNCAUGHT_PREFIX, "");
   const [code] = message.split(": ", 1);
   if (!Object.hasOwn(DOMAIN_ERROR_STATUS, code)) return null;
   return { status: DOMAIN_ERROR_STATUS[code], code, message: code === "RELATED_METADATA_BACKFILL_FAILED"

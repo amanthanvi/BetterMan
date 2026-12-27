@@ -58,22 +58,24 @@ def test_peak_hours():
 
 def test_five_hour_window_pauses_and_resumes(tmp_path: Path):
     clock = Clock()
-    gov = governor(tmp_path, clock, fraction=0.5, max_wait_seconds=60)
-    # $8 is the 5h share. Spend $7.50 now and $0.40 an hour later.
-    gov.acquire(7.5)
-    gov.record(7.5, reserved=7.5)
+    gov = governor(tmp_path, clock, fraction=0.05, max_wait_seconds=60)
+    # $0.80 is the 5h share. Spend $0.75 now and $0.04 an hour later.
+    gov.acquire(0.75)
+    gov.record(0.75, reserved=0.75)
     clock.now += HOUR
-    gov.acquire(0.4)
-    gov.record(0.4, reserved=0.4)
+    gov.acquire(0.04)
+    gov.record(0.04, reserved=0.04)
     with pytest.raises(BudgetPaused) as paused:
-        gov.acquire(0.2)
+        gov.acquire(0.02)
     assert paused.value.reason == "5h budget"
     assert paused.value.resume_at == pytest.approx(SATURDAY + 5 * HOUR)
 
-    # A later run loads the ledger and resumes once the first spend ages out.
+    # A later run loads the ledger, stays paused, and resumes once the first spend ages out.
+    resumed = governor(tmp_path, clock, fraction=0.05)
+    with pytest.raises(BudgetPaused, match="5h budget"):
+        resumed.acquire(0.02)
     clock.now = SATURDAY + 5 * HOUR + 1
-    resumed = governor(tmp_path, clock, fraction=0.5)
-    resumed.acquire(0.2)
+    resumed.acquire(0.02)
 
 
 def test_weekly_and_monthly_windows_also_apply():

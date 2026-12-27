@@ -1,10 +1,10 @@
 import { readProviderPackages } from "./_providers";
 import { compareFlagCandidates } from "./_flagSearch";
 import { pageIsIndexable, sitemapPageCount } from "./_indexPolicy";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { MAX_MANIFEST_SECTIONS } from "./_releaseManifest";
-import { resolveRelatedItems } from "./_relatedLinks";
+import { relatedForPage } from "./_relatedLinks";
 import { flagTakesArgument, parseOptionQuery } from "./_optionFlags";
 import { symbolInput } from './_symbols';
 import { briefFromRecord } from "./_generatedLayer";
@@ -40,7 +40,6 @@ const MAX_SEARCH_OFFSET = 200;
 const MAX_SECTION_LIMIT = 500;
 const MAX_LEGACY_SECTION_SCAN = 5_000;
 const SITEMAP_CHUNK_ITEMS = 5_000;
-const MAX_RELATED = 50;
 const MAX_DESCRIPTION_HITS = 24;
 // Curated task vocabulary only: keep command names, flags and explain input literal.
 const TASK_SYNONYMS = new Map([["tarball", "tar archive"], ["tarballs", "tar archive"]]);
@@ -165,14 +164,14 @@ export const providersFor = query({
   handler: async (ctx, args) => {
     const active = await ctx.db.query("activeReleases")
       .withIndex("by_stage_and_locale_and_distro", q => q.eq("stage", PUBLIC_DATASET_STAGE).eq("locale", "en").eq("distro", args.distro)).unique();
-    if (!active) throw new Error("ACTIVE_RELEASE_NOT_FOUND");
+    if (!active) throw new ConvexError("ACTIVE_RELEASE_NOT_FOUND");
     const name = normalizeName(args.name);
     const section = normalizeSection(args.section);
     const page = await pageByNameAndSection(ctx, { releaseId: active.releaseId, name, section });
     if (page?.providerPackages) return { packages: page.providerPackages, datasetReleaseId: active.datasetReleaseId };
     // Legacy and alias-owned routes have no cached list; use their bounded indexed providers.
     const release = await ctx.db.get(active.releaseId);
-    if (!release) throw new Error("ACTIVE_RELEASE_NOT_FOUND");
+    if (!release) throw new ConvexError("ACTIVE_RELEASE_NOT_FOUND");
     const packages = await readProviderPackages(ctx, release, name, section, page);
     if (page?.sourcePackage && !packages.includes(page.sourcePackage)) packages.push(page.sourcePackage);
     return { packages, datasetReleaseId: active.datasetReleaseId };
@@ -448,34 +447,7 @@ export const getRelated = query({
     // Older callers, still live during a deploy, read a missing page as null.
     if (!page) return args.reportRelease ? { items: [], found: false, datasetReleaseId: release.datasetReleaseId } : null;
 
-    const [seeAlso, xrefs] = await Promise.all([
-      ctx.db
-        .query("manPageLinks")
-        .withIndex("by_fromPageId_and_linkType", (q) =>
-          q.eq("fromPageId", page._id).eq("linkType", "see_also"),
-        )
-        .take(MAX_RELATED),
-      ctx.db
-        .query("manPageLinks")
-        .withIndex("by_fromPageId_and_linkType", (q) =>
-          q.eq("fromPageId", page._id).eq("linkType", "xref"),
-        )
-        .take(MAX_RELATED),
-    ]);
-
-    // The page renders SEE ALSO itself, so RELATED is only what the body cites beyond it.
-    const listed = new Set(seeAlso.map((link) => JSON.stringify([link.toName, link.toSection])));
-    const items = await resolveRelatedItems(
-      xrefs.filter((link) => !listed.has(JSON.stringify([link.toName, link.toSection]))),
-      (targetName, targetSection) =>
-        pageByNameAndSection(ctx, {
-          releaseId: release._id,
-          name: targetName,
-          section: targetSection,
-        }),
-      MAX_RELATED,
-    );
-
+    const items = await relatedForPage(ctx, page);
     // The release these links come from, so a caller caching them under an expected release can check.
     return { items, datasetReleaseId: release.datasetReleaseId };
   },
@@ -741,9 +713,18 @@ async function textHits(
     releaseId, section, prefix: queryNorm, takeCount: Math.ceil(args.takeCount / 5) * 5,
   });
 
-  // Always merge the same description candidates so every offset slices one
-  // stable ranked set. The index read is bounded by MAX_DESCRIPTION_HITS.
-  const descriptionDocs = await searchDocsByDescription(ctx, { releaseId, section, queryNorm });
+  const ranked = new Map<Id<"manPages">, RankedHit>();
+  prefixDocs.forEach((doc, index) => {
+    const current = ranked.get(doc.pageId);
+    const rank = rankSearchDocument(doc, queryNorm, index);
+    if (!current || rank > current.rank) ranked.set(doc.pageId, searchDocumentHit(doc, queryText, rank));
+  });
+
+  // Distinct prefixes fill the window and its lookahead before any description
+  // can rank. Still read symbols: they can add an anchor to a visible prefix.
+  const descriptionDocs = ranked.size >= args.takeCount
+    ? []
+    : await searchDocsByDescription(ctx, { releaseId, section, queryNorm });
   // Exact symbols only: never scan definitions or fetch document bodies at query time.
   const symbols = section === null
     ? await ctx.db.query('manPageSymbols').withIndex('by_releaseId_and_termNorm', q => q.eq('releaseId', releaseId).eq('termNorm', queryNorm.replace(/=$/, ''))).take(8)
@@ -751,12 +732,6 @@ async function textHits(
   const prefixWord = queryNorm.match(/[a-z0-9_]+$/)?.[0];
   const contentWords = queryNorm.split(/[^a-z0-9_]+/).filter((word) => word && !SEARCH_STOP_WORDS.has(word));
 
-  const ranked = new Map<Id<"manPages">, RankedHit>();
-  prefixDocs.forEach((doc, index) => {
-    const current = ranked.get(doc.pageId);
-    const rank = rankSearchDocument(doc, queryNorm, index);
-    if (!current || rank > current.rank) ranked.set(doc.pageId, searchDocumentHit(doc, queryText, rank));
-  });
   descriptionDocs.forEach((doc, index) => {
     if (ranked.has(doc.pageId)) return;
     // Convex returns ranked any-term matches. Keep content-word overlap, not
@@ -1184,7 +1159,7 @@ export const listLicenses = query({
       stage: PUBLIC_DATASET_STAGE,
       distro: args.distro,
     });
-    if (args.datasetReleaseId && args.datasetReleaseId !== release.datasetReleaseId) throw new Error("RELEASE_CHANGED");
+    if (args.datasetReleaseId && args.datasetReleaseId !== release.datasetReleaseId) throw new ConvexError("RELEASE_CHANGED");
     const manifest = await ctx.db.query("releaseManifests")
       .withIndex("by_releaseId", (q) => q.eq("releaseId", release._id)).unique();
     const manifestMetadata = manifest?.storageId ? await ctx.db.system.get(manifest.storageId) : null;

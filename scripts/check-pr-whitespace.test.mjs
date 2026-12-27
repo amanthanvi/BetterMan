@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const script = fileURLToPath(new URL('./check-pr-whitespace.sh', import.meta.url))
@@ -21,6 +21,7 @@ function git(cwd, args) {
 
 function repo() {
   const cwd = mkdtempSync(join(tmpdir(), 'bm-whitespace-'))
+  after(() => rmSync(cwd, { recursive: true, force: true }))
   git(cwd, ['init', '-b', 'main'])
   writeFileSync(join(cwd, 'clean.txt'), 'clean\n')
   git(cwd, ['add', 'clean.txt'])

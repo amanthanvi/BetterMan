@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ConvexError } from 'convex/values'
 
 const mocks = vi.hoisted(() => ({ query: vi.fn() }))
 vi.mock('next/cache', () => ({ unstable_cache: <T,>(fn: T) => fn }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => mocks }))
 import { fetchLicenses } from './api'
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => { mocks.query.mockReset() })
 afterEach(() => vi.unstubAllGlobals())
 const pkg = (name: string) => ({ name, version: '1', hasLicenseText: true })
 const first = { datasetReleaseId: 'release', packageManifest: null, packageManifestUrl: null, packages: [pkg('a')], nextCursor: null }
@@ -65,10 +66,18 @@ it('projects warning-only coverage from detached B2 manifests without embedding 
   ])
 })
 
+function redactedError(code: string) {
+  return Object.assign(new ConvexError(code), { message: 'Server Error' })
+}
+
+it('recognizes a missing release even when the backend redacts the message', async () => {
+  mocks.query.mockRejectedValueOnce(redactedError('ACTIVE_RELEASE_NOT_FOUND'))
+  await expect(fetchLicenses({ distro: 'arch' })).rejects.toMatchObject({ status: 404, code: 'RELEASE_NOT_FOUND' })
+})
 
 it('restarts at the new release after promotion without mixing package generations', async () => {
   mocks.query.mockResolvedValueOnce({ ...first, nextCursor: 'a' })
-    .mockRejectedValueOnce(new Error('RELEASE_CHANGED'))
+    .mockRejectedValueOnce(redactedError('RELEASE_CHANGED'))
     .mockResolvedValueOnce({ ...first, datasetReleaseId: 'new', packages: [pkg('new-a')], nextCursor: 'new-a' })
     .mockResolvedValueOnce({ ...first, datasetReleaseId: 'new', packages: [pkg('new-b')] })
   const result = await fetchLicenses({ distro: 'debian' })

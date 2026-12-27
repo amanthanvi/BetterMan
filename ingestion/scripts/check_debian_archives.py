@@ -92,6 +92,7 @@ def audit_command_pages(workspace, *, workers=2):
                 licenses=licenses,
                 distro="debian",
                 dataset_release_id=f"audit-{workspace.pins['releaseSha256']}",
+                stored=True,
             ):
                 pass
             present = {(p.name, p.section[:1]) for p in canonical} | {
