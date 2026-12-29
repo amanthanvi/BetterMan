@@ -286,7 +286,7 @@ eight concurrent agents have already hit "Go usage limit exceeded" (#398).
   it also has a wall-clock limit: `--max-minutes`, which the workflow sets
   from `BETTERMAN_GEN_MAX_MINUTES` (default 285, inside the 330-minute job
   timeout). It counts from the start of the run and is checked in three
-  places. Candidate listing checks it every 500 candidates. The budget
+  places. Candidate listing checks it before every request. The budget
   governor checks it before every model attempt, retries included, and stops
   instead of waiting past it. No new 50-page batch starts after it. Past the
   limit, at most the attempts already in flight finish (a 60 s timeout each,
@@ -295,12 +295,13 @@ eight concurrent agents have already hit "Go usage limit exceeded" (#398).
   parts only. No further page-input read starts: Convex may defer pages when
   a response fills, so a batch can need several reads. Pages left unread
   count as `inputsDeferred` and `remaining`. Convex requests are no longer
-  retried: one attempt each, with a 120 s timeout. Stale flag usage is handed over during the run, 250 hashes at
+  retried: one attempt each, with a 120 s timeout. A retry that was already
+  waiting, for at most two seconds, still goes out. Stale flag usage is handed over during the run, 250 hashes at
   a time, and the hand-over stops ten minutes past the limit. The next run
   finds whatever it did not send (`flagUsageDeferred` in the summary). The run
   then saves the ledger and logs `generation_stopped` and `generation_summary`
-  with `stoppedAtTimeLimit`, `remaining` and, if the limit came during listing,
-  `listingComplete: false`. That happens also when the limit arrives inside
+  with `stoppedAtTimeLimit`, `remaining` and, if the limit kept the listing from
+  its next request, `listingComplete: false`. That happens also when the limit arrives inside
   the last batch. The run exits successfully, and the next run skips the rows
   already written. A response body, from Convex or the model, must arrive
   within its request timeout (120 s or 60 s), and an HTTP error body within
@@ -310,7 +311,9 @@ eight concurrent agents have already hit "Go usage limit exceeded" (#398).
   shut down at the limit and the request fails as a timeout. Each git step of the tldr-pages fetch times out after ten
   minutes. Before this limit, the scheduled runs on 2026-11-02 and 2026-11-09
   were cancelled by the job timeout with no output after start.
-- `generation_started` reports the selection and the limit.
+- `generation_started` reports the selection and the limit. It and the summary
+  have `listingVerified`: whether the listing finished and had as many pages
+  as the release says.
   `generation_progress`, at most every five minutes, reports pages
   processed, records written, requests and spend so far.
 
@@ -330,18 +333,6 @@ span several windows and runs. `restore-ledger` (`ledger.py`) recovers it:
   log says which.
 - Runs off the default branch are dry runs, because only default-branch runs
   keep the ledger.
-
-The checkpoint also holds the completion marker (`completion.py`): how many
-complete scheduled passes in a row covered the same inputs. At five, the next
-scheduled run exits before listing candidates. The inputs are the distro, stage
-and active release ID (which pages exist), the prompt version, provider, model
-and endpoint (what a retry would ask), the tldr-pages commit, the Convex
-contract with its limits (which pages are too large to read), and a hash of
-`ingestion/ingestion/generated/` and `popularity.py` (selection, generation and
-validation). Budget, rate, time and retry limits are not inputs, because a pass
-that one of them stopped is never complete. A missing, malformed or different
-marker means a full run and never affects the ledger. Only scheduled runs use
-or write it.
 
 Generated text is never restored from an artifact; the Convex rows record
 what is done, so a finished page is not paid for twice. `--cache-dir` keeps
@@ -429,8 +420,8 @@ Separate from the release ingest contract, behind the same ingest secret:
 
 | Route | Use |
 | --- | --- |
-| `GET /ingest/generated/contract` | Version 2, routes and limits (separate from the release ingest contract) |
-| `POST /ingest/generated/candidates` | One section of a stage's active release, 200 per page, each with its row's prompt version, tldr commit and suppressed parts |
+| `GET /ingest/generated/contract` | Version 3, routes, limits and optional features (separate from the release ingest contract) |
+| `POST /ingest/generated/candidates` | One section of a stage's active release, 200 per page, each with its row's prompt version, tldr commit and suppressed parts. Each answer has the id of the release, and the first says how many pages the listing has, or null when activation did not check that |
 | `POST /ingest/generated/inputs` | Stored synopsis, options, and the DESCRIPTION and EXAMPLES sections for up to 10 pages. Each page's UTF-8 size is measured before it is added, so a response never exceeds 8 MiB: pages that would push past it are deferred to the next request, and a page too large on its own is skipped with a reason |
 | `POST /ingest/generated` | Upsert up to 25 records; schedules B7 flag usage for their pages |
 | `POST /ingest/generated/flag-usage` | Hand stored flag counts to B7 for up to 25 content hashes whose pages lack them |

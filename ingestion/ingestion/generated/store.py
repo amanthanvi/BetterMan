@@ -19,6 +19,12 @@ from ingestion.generated.selector import Candidate
 # Batch sizes come from that payload's `limits`, not from copied constants here.
 GENERATED_CONTRACT_VERSION = 3
 
+# Convex may send a page with nothing on it before the end of a listing, but not several in a row.
+# The largest release so far takes about 540 requests; the limit is for a listing whose number of
+# pages is not known.
+MAX_EMPTY_PAGES = 3
+MAX_LISTING_REQUESTS = 5_000
+
 _LIMIT_KEYS = (
     "candidatesPerPage",
     "inputsPerRequest",
@@ -40,6 +46,14 @@ class RemoteCandidate:
 class GeneratedStore:
     def __init__(self, client: ConvexIngestClient) -> None:
         self.client = client
+        # Whether listings name the release and count its pages: by the contract, or by the
+        # first answer when Convex was deployed in between. No later answer may differ.
+        self._evidence = False
+        self._answered = False
+        self._release: str | None = None
+        # Listings begun, and those that ended with the release's own number of pages.
+        self._listings = 0
+        self._counted = 0
         # Pages Convex would not send because one alone exceeds a response.
         self.skipped: list[dict] = []
         self.flag_usage_deferred = 0
@@ -79,6 +93,8 @@ class GeneratedStore:
                 )
             parsed[key] = value
         self._limits = parsed
+        features = payload.get("features")
+        self._evidence = isinstance(features, list) and "listingEvidence" in features
         return payload
 
     def limits(self) -> dict[str, int]:
@@ -87,20 +103,53 @@ class GeneratedStore:
         assert self._limits is not None
         return self._limits
 
-    def active_release_id(self, *, distro: str) -> str:
-        """The active staging release, which staging candidates are listed from."""
-        result = self.client.post("/ingest/promotion-source", {"distro": distro})
-        release_id = result.get("datasetReleaseId")
-        if result.get("distro") != distro or not isinstance(release_id, str) or not release_id:
-            raise RuntimeError("unexpected promotion-source response")
-        return release_id
+    @property
+    def listing_verified(self) -> bool:
+        return 0 < self._listings == self._counted
+
+    def _check_release(self, answer: dict) -> None:
+        """Another release can become active between any two requests of a listing.
+
+        After it, inputs are matched by the hash of their text, so a run may finish.
+        """
+        release = answer.get("release")
+        if not self._answered:
+            self._evidence = self._evidence or release is not None
+            if self._evidence and not (isinstance(release, str) and release.strip()):
+                raise RuntimeError("Convex did not name the release it answered from")
+            self._answered, self._release = True, release
+        elif (release is None) != (self._release is None):
+            raise RuntimeError("another version of Convex was deployed during the listing")
+        elif release != self._release:
+            raise RuntimeError(f"the active release changed from {self._release!r} to {release!r}")
 
     def candidates(
-        self, *, stage: str, distro: str, section: str | None
+        self,
+        *,
+        stage: str,
+        distro: str,
+        section: str | None,
+        stop: Callable[[], bool] | None = None,
     ) -> Iterator[RemoteCandidate]:
+        """Every page of a section, or of the release.
+
+        `stop` is asked before every request; once it is true the listing ends early.
+        A finished listing must have as many pages as the release says. An older
+        deployment does not say, nor does one for a release that activation did not
+        check; then only Convex's word ends the listing, and it is not verified.
+        """
         page_size = self.limits()["candidatesPerPage"]
         cursor: str | None = None
-        while True:
+        used = {""}
+        listed: set[tuple[str, str]] = set()
+        empty = 0
+        total: int | None = None
+        self._listings += 1
+        requests, most = 0, MAX_LISTING_REQUESTS
+        while requests < most:
+            requests += 1
+            if stop is not None and stop():
+                return
             result = self.client.post(
                 "/ingest/generated/candidates",
                 {
@@ -111,7 +160,33 @@ class GeneratedStore:
                     "limit": page_size,
                 },
             )
-            for item in result.get("items", []):
+            items, done = result.get("items"), result.get("isDone")
+            if not isinstance(items, list) or not isinstance(done, bool):
+                raise RuntimeError("unexpected candidates response")
+            self._check_release(result)
+            if section is not None and any(item["section"] != section for item in items):
+                raise RuntimeError(f"Convex listed pages of another section than {section}")
+            if self._evidence and cursor is None:
+                total = result.get("total", -1)
+                if total is not None and (type(total) is not int or total < 0):
+                    raise RuntimeError("Convex did not say how many pages it lists")
+                if total is not None:
+                    most = (total + 1) * (MAX_EMPTY_PAGES + 1)
+            following = result.get("continueCursor")
+            for item in items:
+                page = (item["name"], item["section"])
+                if page in listed:  # And perhaps with an older state, which must not count.
+                    raise RuntimeError(f"Convex listed {page} twice")
+                listed.add(page)
+            if total is not None and (len(listed) > total or (done and len(listed) < total)):
+                raise RuntimeError(f"Convex listed {len(listed)} of {total} pages")
+            if not done:
+                # An answer that leads nowhere new must not go on for ever.
+                empty = 0 if items else empty + 1
+                if not isinstance(following, str) or following in used or empty > MAX_EMPTY_PAGES:
+                    raise RuntimeError("the candidates listing does not advance")
+                used.add(following)
+            for item in items:
                 yield RemoteCandidate(
                     candidate=Candidate(
                         name=item["name"],
@@ -127,9 +202,11 @@ class GeneratedStore:
                     suppressed=frozenset(item.get("suppressed") or ()),
                     flag_usage_current=item.get("flagUsageCurrent", True) is not False,
                 )
-            if result.get("isDone", True):
+            if done:
+                self._counted += total is not None
                 return
-            cursor = result.get("continueCursor")
+            cursor = following
+        raise RuntimeError("the candidates listing does not end")
 
     def inputs(
         self,

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   flagUsageFor,
   GENERATED_LIMITS,
@@ -138,6 +138,18 @@ export const propagateFlagUsage = internalMutation({
   },
 });
 
+/**
+ * How many pages a listing has: the counts that activation checked against the stored pages
+ * before it sealed the release. Null for a release where that did not happen.
+ */
+async function listingTotal(ctx: QueryCtx, release: Doc<"datasetReleases">, section: string | null): Promise<number | null> {
+  if (!release.manifestVerified || !release.sealed || release.manifestBasis !== "declared") return null;
+  if (section === null) return release.pageCount;
+  const stat = await ctx.db.query("releaseSectionStats")
+    .withIndex("by_releaseId_and_section", (q) => q.eq("releaseId", release._id).eq("section", section)).unique();
+  return stat?.total ?? 0;
+}
+
 /** One section of a stage's active release, with each page's generated-layer state. */
 export const listCandidates = internalQuery({
   args: {
@@ -156,6 +168,7 @@ export const listCandidates = internalQuery({
       flagUsageCurrent: v.boolean(),
     })),
     continueCursor: v.string(), isDone: v.boolean(),
+    release: v.id("datasetReleases"), total: v.optional(v.union(v.number(), v.null())),
   }),
   handler: async (ctx, args) => {
     const release = await requireActiveRelease(ctx, args);
@@ -187,7 +200,10 @@ export const listCandidates = internalQuery({
         flagUsageCurrent: sameFlagUsage(page.verifiedFlagUsage, flagUsageFor(row)),
       };
     }));
-    return { items, continueCursor: result.continueCursor, isDone: result.isDone };
+    return {
+      items, continueCursor: result.continueCursor, isDone: result.isDone, release: release._id,
+      ...(args.cursor === null ? { total: await listingTotal(ctx, release, args.section) } : {}),
+    };
   },
 });
 

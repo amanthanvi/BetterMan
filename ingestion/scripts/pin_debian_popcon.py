@@ -38,12 +38,18 @@ def main():
         stream.write("".join(f"{name}\t{counts[name]}\n" for name in sorted(counts)).encode())
     data = buffer.getvalue()
     (PINS.parent / pins["popcon"]["file"]).write_bytes(data)
-    pins["popcon"].update(
-        acquiredAt=datetime.now(UTC).date().isoformat(),
-        sourceSha256=hashlib.sha256(raw).hexdigest(),
-        sha256=hashlib.sha256(data).hexdigest(),
-    )
-    PINS.write_text(json.dumps(pins, indent=2) + "\n")
+    lock = {
+        "acquiredAt": datetime.now(UTC).date().isoformat(),
+        "sourceSha256": hashlib.sha256(raw).hexdigest(),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    # The other archive distros check the same file, so their manifests move with it.
+    for path in sorted(PINS.parent.glob("*.json")):
+        manifest = json.loads(path.read_text())
+        popcon = manifest.get("popcon") if isinstance(manifest, dict) else None
+        if popcon and popcon["file"] == pins["popcon"]["file"]:
+            popcon.update(lock)
+            path.write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"Pinned {len(counts)} package counts; review both hashes and snapshot changes")
 
 

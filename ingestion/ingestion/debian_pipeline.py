@@ -381,9 +381,10 @@ class Workspace:
             if self.distro == "alpine" and error.code == 404:
                 error.close()
                 raise RuntimeError(
-                    f"Alpine pinned archive unavailable: {package.filename}; pins may be "
-                    "superseded on both mutable mirrors. Refresh the checked-in APKINDEX "
-                    "snapshots and reviewed package SHA256 pins; never substitute unverified bytes."
+                    f"Alpine pinned archive unavailable: {package.filename}; it is not in the "
+                    "restored copy and may be superseded on both mutable mirrors. Check the "
+                    "alpine-archives workflow, or refresh the checked-in APKINDEX snapshots and "
+                    "reviewed package SHA256 pins; never substitute unverified bytes."
                 ) from error
             raise
         finally:

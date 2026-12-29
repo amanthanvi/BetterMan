@@ -104,7 +104,7 @@ it("combines package batches, symbols, signatures, optional arguments and provid
     expect(await t.mutation(internal.ingest.insertLicensePackages, {
       datasetReleaseId: "combined-contract", batchIndex: 0, packages,
     })).toEqual({ inserted: 1, skipped: 0 });
-    const response = await t.fetch("/ingest/pages/storage", {
+    const upload = () => t.fetch("/ingest/pages/storage", {
       method: "POST", headers: { authorization: "Bearer test-secret", "content-type": "application/json", "x-betterman-ingest-contract": String(INGEST_CONTRACT.schemaVersion) },
       body: JSON.stringify({ datasetReleaseId: "combined-contract", pages: [{
         externalId: "tar", name: "tar", section: "1", sitemapPage: 1, indexable: true, popularityScore: 5000, title: "tar", description: "archive",
@@ -115,7 +115,9 @@ it("combines package batches, symbols, signatures, optional arguments and provid
         searchText: "", snippetText: "archive", links: [],
       }] }),
     });
-    expect(response.status).toBe(200);
+    expect((await upload()).status).toBe(200);
+    // A batch that is sent again counts once.
+    expect(await (await upload()).json()).toMatchObject({ inserted: 0, skipped: 1 });
     const alternate = await t.fetch("/ingest/pages/storage", {
       method: "POST", headers: { authorization: "Bearer test-secret", "content-type": "application/json", "x-betterman-ingest-contract": String(INGEST_CONTRACT.schemaVersion) },
       body: JSON.stringify({ datasetReleaseId: "combined-contract", pages: [{
@@ -159,6 +161,15 @@ it("combines package batches, symbols, signatures, optional arguments and provid
     expect(state.packages.map((pkg) => pkg.packageName)).toEqual(["tar"]);
     // Search ranks ties by the page's popularity prior (#397).
     expect(state.search.map((doc) => [doc.name, doc.popularityScore])).toEqual([["tar", 5000]]);
+    // The generated layer counts its listing against this release. The alternate and the alias are no pages of it.
+    const listing = async (section: string | null) => await (await t.fetch("/ingest/generated/candidates", {
+      method: "POST", headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+      body: JSON.stringify({ stage: "staging", distro: "debian", section, cursor: null, limit: 10 }),
+    })).json();
+    for (const section of [null, "1"]) {
+      expect(await listing(section)).toMatchObject({ isDone: true, release: releaseId, total: 1, items: [{ name: "tar" }] });
+    }
+    expect(await listing("5")).toMatchObject({ isDone: true, total: 0, items: [] });
   } finally {
     vi.useRealTimers();
   }

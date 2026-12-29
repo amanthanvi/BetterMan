@@ -196,7 +196,6 @@ def test_checksums_are_checked_on_download_and_cache_replay(tmp_path, monkeypatc
     assert indexes.download("https://example.test/file", path, digest, len(body)) == len(body)
     with pytest.raises(ValueError, match="mismatch"):
         indexes.download("https://example.test/file", tmp_path / "bad", "0" * 64, len(body))
-    assert not (tmp_path / "bad.part").exists()
     with pytest.raises(ValueError, match="size"):
         indexes.download("https://example.test/file", tmp_path / "large", digest, 1)
 

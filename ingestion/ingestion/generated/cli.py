@@ -24,7 +24,6 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from ingestion.db import iso_utc_now, json_dumps
 from ingestion.generated.budget import (
@@ -34,7 +33,6 @@ from ingestion.generated.budget import (
     Checkpoint,
     token_cost,
 )
-from ingestion.generated.completion import COMPLETE_PASSES, Completion, completion_key
 from ingestion.generated.page import PageInput
 from ingestion.generated.pipeline import (
     Deterministic,
@@ -52,9 +50,6 @@ from ingestion.generated.selector import INDEXED_SECTIONS, Candidate, Priority, 
 from ingestion.generated.tldr import TLDR_COMMIT, TldrIndex, fetch_pinned
 from ingestion.popularity import PopularityPolicy
 
-if TYPE_CHECKING:
-    from ingestion.generated.store import GeneratedStore
-
 logger = logging.getLogger("betterman.generated")
 DISTROS = ["debian", "ubuntu", "fedora", "arch", "alpine", "freebsd", "macos"]
 # Output tokens assumed per request for estimates; responses are about 300-450.
@@ -68,8 +63,6 @@ DRY_RUN_INPUT_SAMPLE = 50
 BATCH_PAGES = 50
 # A long run logs `generation_progress` at most this often.
 PROGRESS_SECONDS = 300.0
-# Candidate listing checks the run time limit this often.
-LISTING_CHECK_EVERY = 500
 # Stale flag usage is handed to Convex once this many hashes have gathered,
 # so the hand-over left after the loop stays small (at most 10 requests).
 FLAG_USAGE_HANDOFF = 250
@@ -247,32 +240,6 @@ def _candidates_from_cache(
     return candidates, inputs
 
 
-def _uses_completion_marker(args: argparse.Namespace, provider: ProviderConfig) -> bool:
-    """Only an ordinary scheduled pass reads or writes the completion marker.
-
-    Any flag that changes what a pass covers rules it out. Convex returns the
-    active release ID for staging only.
-    """
-    return (
-        args.skip_when_complete
-        and args.source == "convex"
-        and args.stage == "staging"
-        and provider.has_key
-        and args.limit is None
-        and not (args.dry_run or args.no_write or args.no_llm)
-        and not (args.sections or args.priority or args.tldr or args.no_tldr)
-        and not (args.refresh_page or args.refresh_prompt)
-    )
-
-
-def _active_release_id(store: GeneratedStore, distro: str) -> str | None:
-    try:
-        return store.active_release_id(distro=distro)
-    except Exception as exc:  # noqa: BLE001 - whatever went wrong, the run goes on in full
-        _log("active_release_unread", error=str(exc)[:300])
-        return None
-
-
 def run(args: argparse.Namespace) -> int:
     # The scheduled job has a hard timeout. The limit counts from here and is
     # checked while listing candidates, by every model attempt (through the
@@ -289,11 +256,12 @@ def run(args: argparse.Namespace) -> int:
     if llm and not provider_config.has_key and not dry_run:
         # Page and tldr examples cost nothing; model text is only estimated.
         _log("generation_estimate_only", reason="no generation API key configured")
-    checkpoint = Checkpoint.load(Path(args.checkpoint) if args.checkpoint else None)
+    tldr = _load_tldr(args)
+    priority = Priority.load(Path(args.priority) if args.priority else None)
+    sections = tuple(args.sections.split(",")) if args.sections else INDEXED_SECTIONS
 
     store = None
-    marker_key: dict[str, str] | None = None
-    earlier_passes = 0
+    remote: dict[str, object] = {}
     if args.source == "convex":
         from ingestion.convex_client import ConvexIngestClient
         from ingestion.generated.store import GeneratedStore
@@ -305,49 +273,21 @@ def run(args: argparse.Namespace) -> int:
             retry_until=started_monotonic + args.max_minutes * 60 if args.max_minutes else None,
         )
         store = GeneratedStore(client)
-        contract = store.require_contract()
-        if _uses_completion_marker(args, provider_config):
-            release_id = _active_release_id(store, args.distro)
-            marker = checkpoint.completion
-            if release_id is not None:
-                marker_key = completion_key(
-                    distro=args.distro,
-                    stage=args.stage,
-                    release_id=release_id,
-                    provider=provider_config,
-                    contract=contract,
-                )
-                if marker is not None and marker.key == marker_key:
-                    earlier_passes = marker.passes
-            if earlier_passes >= COMPLETE_PASSES:
-                checkpoint.save()
-                _log(
-                    "generation_skipped",
-                    reason="nothing left to do",
-                    completePasses=earlier_passes,
-                    **marker_key,
-                )
-                return 0
-            if marker is not None:
-                # The streak holds only if this pass completes too, so drop the
-                # marker now: a run that fails or is cancelled leaves none.
-                checkpoint.completion = None
-                checkpoint.save()
-
-    tldr = _load_tldr(args)
-    priority = Priority.load(Path(args.priority) if args.priority else None)
-    sections = tuple(args.sections.split(",")) if args.sections else INDEXED_SECTIONS
-    remote: dict[str, object] = {}
-    if store is not None:
+        store.require_contract()
         candidates = []
+
+        def stop() -> bool:
+            nonlocal listing_complete
+            if deadline is not None and _clock() >= deadline:
+                listing_complete = False
+            return not listing_complete
+
         for section in sections if args.sections else (None,):
-            for item in store.candidates(stage=args.stage, distro=args.distro, section=section):
+            for item in store.candidates(
+                stage=args.stage, distro=args.distro, section=section, stop=stop
+            ):
                 candidates.append(item.candidate)
                 remote[item.candidate.content_sha256] = item
-                if len(candidates) % LISTING_CHECK_EVERY == 0:
-                    if deadline is not None and _clock() >= deadline:
-                        listing_complete = False
-                        break
             if not listing_complete:
                 break
         inputs: dict[str, PageInput] = {}
@@ -360,6 +300,7 @@ def run(args: argparse.Namespace) -> int:
         candidates = [candidate for candidate in candidates if candidate.section in sections]
     chosen = select(candidates, priority=priority, sections=sections, limit=args.limit)
     cache = ResultCache(Path(args.cache_dir) if args.cache_dir else None)
+    checkpoint = Checkpoint.load(Path(args.checkpoint) if args.checkpoint else None)
     governor = BudgetGovernor(
         BudgetConfig.from_env(),
         checkpoint,
@@ -385,6 +326,7 @@ def run(args: argparse.Namespace) -> int:
         llm=llm and generator is not None,
         maxMinutes=args.max_minutes,
         listingComplete=listing_complete,
+        listingVerified=store is not None and store.listing_verified,
         elapsedMinutes=round((_clock() - started) / 60, 1),
     )
 
@@ -556,6 +498,7 @@ def run(args: argparse.Namespace) -> int:
     # A time-limit pause in the last batch ends the loop without a batch check.
     time_limited = (
         stopped_at is not None
+        or not listing_complete  # Even when nothing it had listed was indexed.
         or totals["inputsDeferred"] > 0
         or (paused is not None and paused.reason == "run time limit")
     )
@@ -593,28 +536,7 @@ def run(args: argparse.Namespace) -> int:
         ) + totals["inputsDeferred"]
     if not listing_complete:
         summary["listingComplete"] = False
-    if marker_key is not None:
-        incomplete = None
-        if not listing_complete:
-            incomplete = "candidate listing stopped"
-        elif time_limited:
-            incomplete = "run time limit"
-        elif paused is not None:
-            incomplete = paused.reason
-        elif store.flag_usage_deferred:
-            incomplete = "flag usage deferred"
-        elif totals["missingInput"] > len(store.skipped):
-            incomplete = "page inputs missing"
-        elif generator.stats.provider_failed_pages:
-            incomplete = "provider errors"
-        elif _active_release_id(store, args.distro) != marker_key["releaseId"]:
-            incomplete = "active release changed or unread"
-        if incomplete is None:
-            checkpoint.completion = Completion(marker_key, earlier_passes + 1)
-            checkpoint.save()
-            summary["completePasses"] = earlier_passes + 1
-        else:
-            summary["incompletePass"] = incomplete
+    summary["listingVerified"] = store is not None and store.listing_verified
     summary["elapsedMinutes"] = round((_clock() - started) / 60, 1)
     _log("generation_summary", **summary)
     return 0
@@ -667,12 +589,6 @@ def main(argv: list[str] | None = None) -> int:
         "--max-minutes",
         type=_minutes,
         help="stop starting new batches after this many minutes; the next run resumes",
-    )
-    run_p.add_argument(
-        "--skip-when-complete",
-        action="store_true",
-        help=f"for scheduled runs: exit before listing once {COMPLETE_PASSES} complete passes "
-        "in a row covered the same inputs",
     )
 
     restore = sub.add_parser(

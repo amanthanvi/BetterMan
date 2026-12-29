@@ -18,7 +18,7 @@ include = ["ingestion", "ingestion.*"]
 dev = [
   "pytest>=9.1.1",
   "pytest-cov>=6.0.0",
-  "pytest-xdist==3.8.0",
+  "pytest-xdist==3.9.0",
   "ruff>=0.16.3",
 ]
 
