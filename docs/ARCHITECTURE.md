@@ -34,7 +34,7 @@ App Router HTML is rendered per request: the proxy issues a fresh CSP nonce, Nex
 
 - **Languages (#395).** `?lang=<code>` serves that language's translated release for the same route, or English with a note and `noindex` when the language lacks it. The proxy adds the language's release to the key (`__bm_release=<english>~<lang>:<release|none>`) and forwards it in `x-bm-translation-release`, trusted only beside the release token. Search takes the language and falls back to English. Translated URLs remain noindex and add no sitemap entries or reads. See [B3](roadmap/b3-translations.md#serving).
 
-Caching one layer down still applies everywhere: `nextjs/lib/api.ts` wraps each Convex read, including sitemap pages, in `unstable_cache`, and the man page reads include the release in their keys.
+Caching one layer down still applies everywhere: `nextjs/lib/api.ts` wraps each Convex read, including sitemap pages, in `unstable_cache`, and the man page reads include the release in their keys. Sitemap files are keyed by release too and are kept for 7 days: a sealed release cannot change, so the expiry only bounds how long a list made by older indexing rules (`convex/_indexPolicy.ts`) lasts.
 
 ## Data
 
