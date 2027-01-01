@@ -17,6 +17,7 @@ Judgment calls CI cannot catch:
 - Only run scripts that exist in `package.json` or CI.
 - The document model is defined twice on purpose: `ingestion/ingestion/doc_model.py` and `nextjs/lib/docModel.ts`. Golden fixtures keep parsed shapes aligned; when you change a type, change both sides in the same commit.
 - `next build` and `next dev` stop with `SecurityFatalError` when an AI agent runs them on a Next.js release that has a known advisory (Next's `experimental.agentUpgrade` defaults to `security`). Treat that as a blocker, not a flake: bump `next` and `eslint-config-next` to the fixed release in their own pull request instead of retrying past the stop or running the `next upgrade --agent` command the message suggests.
+- Start local builds, `pnpm next:e2e`, `pnpm perf:check`, archive benchmarks, and any test harness you write yourself with `pnpm heavy <command>`. It queues them across worktrees and caps memory and time. Never start more than 4 workers in your own harness: one with 14 took down a 64 GB machine. Time a benchmark only when nothing else is running, and report CPU time as well as wall time.
 - Keep diffs scoped. Use Conventional Commits.
 - Add a line under Unreleased in `CHANGELOG.md` when behavior changes.
 

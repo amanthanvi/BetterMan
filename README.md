@@ -119,6 +119,7 @@ BETTERMAN_E2E_SEED=1 CONVEX_INGEST_SECRET=dev \
 | | `pnpm ingest:sample` | Ingests five pages into the configured Convex stage |
 | Ops | `pnpm perf:check` | Enforces the [performance budgets](docs/performance-budgets.md) |
 | | `pnpm deps:provenance` / `pnpm ops:test` | Verifies Vercel provenance and tests operational gates |
+| | `pnpm heavy <command>` | Runs a heavy local command in a queue shared by all worktrees, with memory and time caps |
 
 </details>
 
