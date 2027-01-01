@@ -4,7 +4,7 @@ All notable changes to BetterMan are documented here.
 
 ## Unreleased
 
-- Firewall: reviewed the scraper rules on 2027-01-01. Since a new rule went live on 2026-12-23, betterman's mean daily cost fell from $1.26 to $0.26; a crawler burst and a change that opens manuals in one request also affect that comparison. Rule details now live in private ops notes, and `docs/runbooks/abuse-scraping.md` keeps a summary.
+- Firewall: reviewed the scraper rules on 2027-01-01. Rule details now live in private ops notes, and `docs/runbooks/abuse-scraping.md` keeps a summary.
 - Operations: the monthly Alpine import no longer depends on Alpine keeping old builds. The new `alpine-archives` workflow keeps a verified copy of all 4,532 pinned packages, checks it twice a month and after each pin change, and rehearses the full import from it with networking off. The import restores that copy first and falls back to the mirrors. The 2026-12-01 run failed because a pinned package was gone from both mirrors.
 - Dependencies: `http-cache-semantics` 4.3.0 through `pnpm.overrides`, for GHSA-f27v-pv5m-c5g6 (a `Vary` header listing `*` among other names could match a cached response). It is development only, reached through `make-fetch-happen` in the `sigstore` tooling that checks the Vercel CLI's provenance. Dependabot's automatic update for it had failed.
 - Manuals, including those requested by package, fall back to Debian when the requested distribution has no release, even when Convex hides error messages. The API and generated-layer ingestion endpoints keep their missing-release 404 responses. License pagination still retries when a release changes.

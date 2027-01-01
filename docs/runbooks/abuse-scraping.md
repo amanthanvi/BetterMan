@@ -88,7 +88,7 @@ proves the HTTP contract, not production exemptions or browser registration.
 
 Custom Vercel Firewall rules protect the site from scrapers that run a real browser engine. This repository is public, so rule conditions, traffic evidence and review records live in the owner's private ops notes. Do not add them to this repository, its issues or its pull requests.
 
-- Order: the API rate limit, the four #388 bypass rules above, then the scraper rules (deny, challenge and log). Text and OpenSearch reads never reach the scraper rules.
+- Order: the API rate limit, the four #388 bypass rules above, then the scraper rules. Text and OpenSearch reads never reach the scraper rules. Some scraper rules deny, one challenges and one only logs; their exact order matters and is in the private notes, so do not rebuild them from this summary.
 - Each scraper rule carries a review date in its name. Every rule is either kept with a new date or switched off at its review.
 - Never deny a whole TLS fingerprint, and never add a persistent action. Mainstream browsers share fingerprints, and residential visitors share IPs.
 - To roll back, set the one rule inactive or to log under **Firewall → Configure**. Do not re-activate an older configuration version, because that undoes every later change.
