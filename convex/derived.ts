@@ -295,7 +295,8 @@ async function saveRow(ctx: MutationCtx, page: Doc<"manPages">, key: string, fin
 }
 
 type ComparisonPlan = { pages: (Doc<"manPages"> | null)[]; aliases: { name: string; section: string }[]; reads: number };
-async function processName(ctx: MutationCtx, build: Doc<"derivedBuilds">, name: string, section: string) {
+type GetHistoryRelease = (id: Id<"datasetReleases">) => Promise<Doc<"datasetReleases"> | null>;
+async function processName(ctx: MutationCtx, build: Doc<"derivedBuilds">, name: string, section: string, getHistoryRelease: GetHistoryRelease) {
   const pages = await Promise.all(build.pointers.map((p) => pageByName(ctx, p.releaseId, name, section)));
   const comparisons: ComparisonPlan[] = [];
   const allInputs = new Map(pages.filter((p): p is Doc<"manPages"> => p !== null).map((p) => [p._id, p]));
@@ -320,8 +321,8 @@ async function processName(ctx: MutationCtx, build: Doc<"derivedBuilds">, name: 
   // Resolve predecessor metadata before any option payload is loaded.
   const histories = new Map<Id<"manPages">, { oldRelease: Doc<"datasetReleases"> | null; oldPage: Doc<"manPages"> | null; compareOptions: boolean }>();
   for (const page of pages) if (page?.name === name && page.section === section) {
-    const release = await ctx.db.get(page.releaseId);
-    const oldRelease = release?.previousProdReleaseId ? await ctx.db.get(release.previousProdReleaseId) : null;
+    const release = await getHistoryRelease(page.releaseId);
+    const oldRelease = release?.previousProdReleaseId ? await getHistoryRelease(release.previousProdReleaseId) : null;
     const oldPage = oldRelease?.sealed && oldRelease.manifestVerified && !oldRelease.pruning
       ? await physicalPageByName(ctx, oldRelease._id, name, section) : null;
     // Unknown/different extraction or unchanged source cannot produce marks.
@@ -584,6 +585,15 @@ export const runBatch = internalMutation({
     if (!build || build.key !== args.key || build.phase === "complete" || build.phase === "blocked") return { processed: 0, stale: true };
     const limit = build.batchPageLimit ?? DERIVED_BATCH_PAGES;
     const job = await ctx.db.query("derivedScanJobs").withIndex("by_locale", (q) => q.eq("locale", args.locale)).first();
+    // Neither name loop writes datasetReleases. Keep hits and misses only for this mutation.
+    const releases = new Map<Id<"datasetReleases">, Doc<"datasetReleases"> | null>();
+    const getHistoryRelease: GetHistoryRelease = async (id) => {
+      const cached = releases.get(id);
+      if (cached !== undefined) return cached;
+      const release = await ctx.db.get(id);
+      releases.set(id, release);
+      return release;
+    };
     if (!job) {
       if (!build.retrying) { await finishBuild(ctx, build); return { processed: 0, stale: false }; }
       const retries = build.retryCursor ? await ctx.db.query("derivedRetryPages")
@@ -592,7 +602,7 @@ export const runBatch = internalMutation({
       let processed = 0, recomputed = 0, cacheHits = 0, skipped = 0, retryDelta = 0, reads = 0;
       const errors = [...(build.errorSamples ?? [])];
       for (const retry of retries.slice(0, limit)) {
-        const group = await processName(ctx, build, retry.name, retry.section);
+        const group = await processName(ctx, build, retry.name, retry.section, getHistoryRelease);
         if (group.deferred) break;
         if (processed && reads >= MAX_BATCH_RELATION_READS) break;
         const admission = await admitGroup(ctx, group, processed, build.isolateNext === true);
@@ -614,11 +624,12 @@ export const runBatch = internalMutation({
       return { processed, stale: false };
     }
     const release = await ctx.db.get(job.releaseId);
+    releases.set(job.releaseId, release);
     const pages = release && !release.pruning ? await scanPages(ctx, job.releaseId, job.cursor, job.kind, limit) : [];
     let processed = 0, relationReads = 0, recomputed = 0, cacheHits = 0, skipped = 0, retryDelta = 0;
     const errorSamples = [...(build.errorSamples ?? [])];
     for (const page of pages.slice(0, limit)) {
-      const group = await processName(ctx, build, page.name, page.section);
+      const group = await processName(ctx, build, page.name, page.section, getHistoryRelease);
       if (group.deferred) break;
       if (processed && relationReads >= MAX_BATCH_RELATION_READS) break;
       const admission = await admitGroup(ctx, group, processed, build.isolateNext === true);

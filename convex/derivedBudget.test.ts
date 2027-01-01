@@ -96,6 +96,59 @@ function expectBounded(samples: Sample[]) {
 }
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
+it("reads shared history once per scan or retry batch, including a missing predecessor", async () => {
+  vi.useFakeTimers();
+  const { t } = measuredHarness();
+  const names = ["alpha", "bravo", "charlie", "delta"];
+  const old = await makeRelease(t, "debian", "08");
+  const current = await makeRelease(t, "debian", "09", old);
+  for (const name of names) {
+    await addPage(t, old, name, false);
+    const id = await addPage(t, current, name, false);
+    await t.run((ctx) => persistOptionSignature(ctx, id, [...smallOptions, { anchorId: name, flags: "--new" }], 1));
+  }
+  await point(t, current);
+  await t.mutation(internal.derived.rebuildActive, {});
+  const build = (await t.run((ctx) => ctx.db.query("derivedBuilds").unique()))!;
+  async function measure() {
+    const counts = await t.mutation(async (ctx) => {
+      const result = await ctx.runMutation(internal.derived.runBatch, { locale: "en", key: build.key });
+      const metrics = await ctx.meta.getTransactionMetrics();
+      return { ...result, queries: metrics.databaseQueries.used, documents: metrics.documentsRead.used, bytes: metrics.bytesRead.used };
+    });
+    expect(counts).toMatchObject({ processed: names.length, stale: false });
+    const rows = await t.run((ctx) => ctx.db.query("manPageDerived").take(names.length + 1));
+    expect(rows.map(row => row.name)).toEqual(names);
+    for (const row of rows) {
+      expect(decodeSummary(row.summaryJson)).toMatchObject({
+        previousDatasetReleaseId: "debian-08",
+        newIn: [{ anchorId: row.name, flags: ["--new"], datasetReleaseId: "debian-09", packageVersion: "debian-09" }],
+      });
+    }
+    return counts;
+  }
+  const scan = await measure();
+  await finish(t);
+  // Simulate previously pruned history. Retries must keep the saved marks without reading old pages.
+  await t.run(async (ctx) => {
+    await ctx.db.delete(old);
+    await ctx.db.patch(build._id, { phase: "summaries", retrying: true, failedPages: names.length });
+    for (const name of names) await ctx.db.insert("derivedRetryPages", {
+      locale: "en", key: JSON.stringify(["debian", name, "1"]), releaseId: current, distro: "debian", name, section: "1", error: "test",
+    });
+  });
+  const retry = await measure();
+  expect(await t.query(internal.derived.status, {})).toMatchObject({ healthy: true, cacheHits: names.length, failedPages: 0 });
+  // The scan already has the active release. Only one of four predecessor reads remains.
+  // The retry still reads the active release separately in finishBuild. A miss costs a query only.
+  expect.soft(scan.queries).toBeLessThanOrEqual(98);
+  expect.soft(scan.documents).toBeLessThanOrEqual(45);
+  expect.soft(scan.bytes).toBeLessThan(17_000);
+  expect.soft(retry.queries).toBeLessThanOrEqual(83);
+  expect.soft(retry.documents).toBeLessThanOrEqual(35);
+  expect.soft(retry.bytes).toBeLessThan(17_000);
+});
+
 it("charges large predecessor inputs and old detail chunks across promotions before admitting each transaction", async () => {
   vi.useFakeTimers();
   const { t, samples } = measuredHarness();
