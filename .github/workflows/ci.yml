@@ -13,16 +13,24 @@ permissions:
   contents: read
 
 jobs:
-  # Skips jobs a pull request cannot affect. GitHub counts a job skipped by `if:` as passed, so
-  # each job below runs unless this one says "false", also when this job fails. Not always(): a new push
-  # could not cancel those jobs then. Cancelling a run by hand during this job skips them, so
-  # re-run it before merging.
+  # Skips jobs a pull request cannot affect and, on main, jobs that already passed on the same
+  # files in the merged pull request (scripts/ci-tested.mjs). GitHub counts a job skipped by `if:` as
+  # passed, so each job below runs unless this one says to skip it, also when this job fails. Not
+  # always(): a new push could not cancel those jobs then. Cancelling a run by hand during this job
+  # skips them, so re-run it before merging.
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # On main: find the merged pull request, its events and its ci run.
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
     outputs:
       web: ${{ steps.scope.outputs.web }}
       ingestion: ${{ steps.scope.outputs.ingestion }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +45,14 @@ jobs:
           if git show HEAD^1:scripts/ci-scope.mjs > "$RUNNER_TEMP/ci-scope.mjs"; then
             node "$RUNNER_TEMP/ci-scope.mjs"
           fi
+
+      # A squash merge usually puts the files its pull request tested on main, unchanged. A re-run
+      # runs everything, so it cannot turn a failure on main into a skipped job.
+      - id: tested
+        if: ${{ github.event_name == 'push' && github.run_attempt == 1 }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci-tested.mjs
 
   ci_contracts:
     name: ci_contracts
@@ -129,7 +145,7 @@ jobs:
 
   nextjs:
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.web != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.web != 'false' && !contains(fromJSON(needs.scope.outputs.tested || '[]'), 'nextjs') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -159,7 +175,7 @@ jobs:
 
   ingestion:
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.ingestion != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.ingestion != 'false' && !contains(fromJSON(needs.scope.outputs.tested || '[]'), 'ingestion') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -185,7 +201,7 @@ jobs:
 
   performance_budgets:
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.web != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.web != 'false' && !contains(fromJSON(needs.scope.outputs.tested || '[]'), 'performance_budgets') }}
     runs-on: ubuntu-latest
     # Same bounded mirror prefetch/install allowance as E2E; measurements take about a minute.
     timeout-minutes: 30
@@ -221,7 +237,7 @@ jobs:
 
   e2e:
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.web != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.web != 'false' && !contains(fromJSON(needs.scope.outputs.tested || '[]'), 'e2e') }}
     runs-on: ubuntu-latest
     # Covers a 15-minute prefetch plus the installer's retries (about 12 minutes).
     timeout-minutes: 30

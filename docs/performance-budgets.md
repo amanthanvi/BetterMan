@@ -1,7 +1,9 @@
 # Performance and cost budgets
 
 `perf-budgets.json` records BetterMan 2 A7's baseline. The
-`performance_budgets` CI job runs `pnpm perf:check` on every PR and main push.
+`performance_budgets` CI job runs `pnpm perf:check` on pull requests that can affect
+it. On `main` it runs only when it did not already pass on the same files, so the
+measurements for a merged commit are usually in its pull request's run.
 It needs no deployment credentials, local Convex deployment, or production
 access. The harness reuses locked Playwright, Vite and convex-test dependencies;
 no instrumentation is shipped in the application.
