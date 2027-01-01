@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import { getFunctionName } from "convex/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import schema from "./schema";
 import { resolveRelatedItems } from "./_relatedLinks";
@@ -136,6 +136,86 @@ describe("related metadata backfill", () => {
     expect(links).toHaveLength(1005);
     expect(links.every((link) => link.toTitle === "target(1)" && link.toDescription === "target description")).toBe(true);
   });
+
+  it("resolves every link of a batch while reading each distinct target once", async () => {
+    vi.useFakeTimers();
+    const t = convexTest(schema, modules);
+    const { releaseId } = await t.mutation(internal.ingest.createRelease, releaseInput("mixed"));
+    // [link fields, expected cached fields], repeated until the batch holds 400 links.
+    const cases: Array<[Partial<Doc<"manPageLinks">>, Partial<Doc<"manPageLinks">>]> = [
+      [{ toName: "target" }, { toTitle: "target(1)", toDescription: "target description" }],
+      [{ toName: "target", toSection: "3" }, { toMissing: true }],
+      [{ toName: "absent" }, { toMissing: true }],
+      // Same characters, split differently between name and section.
+      [{ toName: 'a","1', toSection: "x" }, { toMissing: true }],
+      [{ toName: "a", toSection: '1","x' }, { toMissing: true }],
+      // Half-filled rows are looked up; finished rows are left alone, even beside open links to the same target.
+      [{ toName: "target", toTitle: "partial" }, { toTitle: "target(1)", toDescription: "target description" }],
+      [{ toName: "target", toTitle: "kept", toDescription: "kept" }, { toTitle: "kept", toDescription: "kept" }],
+      [{ toName: "target", toMissing: true }, { toMissing: true }],
+    ];
+    await t.run(async (ctx) => {
+      await ctx.db.patch(releaseId, { sealed: true });
+      const sourceId = await seedPage(ctx, releaseId, "source");
+      await seedPage(ctx, releaseId, "target");
+      for (let index = 0; index < 400; index += 1) {
+        await ctx.db.insert("manPageLinks", {
+          releaseId, fromPageId: sourceId, fromExternalId: "source", toName: "", toSection: "1", linkType: "xref",
+          ...cases[index % cases.length][0],
+        });
+      }
+    });
+    const { result, lookups } = await t.run(async (ctx) => {
+      const before = (await ctx.meta.getTransactionMetrics()).databaseQueries.used;
+      const result = await ctx.runMutation(internal.related.backfillRelease, { datasetReleaseId: "mixed" });
+      return { result, lookups: (await ctx.meta.getTransactionMetrics()).databaseQueries.used - before };
+    });
+    expect(result).toEqual({ processed: 400, updated: 300, isDone: true, continueCursor: null });
+    // The release, the page of links, and five distinct targets.
+    expect(lookups).toBe(7);
+    const links = await t.run((ctx) => ctx.db.query("manPageLinks").withIndex("by_releaseId", (q) => q.eq("releaseId", releaseId)).take(500));
+    expect(links.map(({ toTitle, toDescription, toMissing }) => ({ toTitle, toDescription, toMissing })))
+      .toEqual(links.map((_, index) => cases[index % cases.length][1]));
+  });
+
+  it("waits for the target lookups of a full batch together", async () => {
+    vi.useFakeTimers();
+    const t = convexTest(schema, modules);
+    const { releaseId } = await t.mutation(internal.ingest.createRelease, releaseInput("parallel"));
+    await t.run(async (ctx) => {
+      await ctx.db.patch(releaseId, { sealed: true });
+      const sourceId = await seedPage(ctx, releaseId, "source");
+      for (let index = 0; index < 500; index += 1) {
+        await seedPage(ctx, releaseId, `target-${index}`);
+        await ctx.db.insert("manPageLinks", {
+          releaseId, fromPageId: sourceId, fromExternalId: "source",
+          toName: `target-${index}`, toSection: "1", linkType: "xref",
+        });
+      }
+    });
+    // Count database calls in flight. The property is a getter, typed as a plain value so it can be spied on.
+    const runtime = (globalThis as unknown as { Convex: { asyncSyscall: unknown } }).Convex;
+    const original = Object.getOwnPropertyDescriptor(runtime, "asyncSyscall")!.get!;
+    let waiting = 0;
+    let peak = 0;
+    const spy = vi.spyOn(runtime, "asyncSyscall", "get").mockImplementation(() => async (op: string, args: string): Promise<string> => {
+      waiting += 1;
+      peak = Math.max(peak, waiting);
+      try {
+        return await original.call(runtime)(op, args);
+      } finally {
+        waiting -= 1;
+      }
+    });
+    try {
+      expect(await t.mutation(internal.related.backfillRelease, { datasetReleaseId: "parallel" })).toMatchObject({ processed: 500, updated: 500 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(peak).toBe(500);
+    const links = await t.run((ctx) => ctx.db.query("manPageLinks").withIndex("by_releaseId", (q) => q.eq("releaseId", releaseId)).take(501));
+    expect(links.map((link) => link.toTitle)).toEqual(Array.from({ length: 500 }, (_, index) => `target-${index}(1)`));
+  }, 15_000);
 
   it("runs queued pre-upgrade jobs while ignoring their old cursor and version", async () => {
     vi.useFakeTimers();
