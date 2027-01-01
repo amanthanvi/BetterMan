@@ -249,10 +249,24 @@ it.each(['foo%253A%253Abar', 'foo%ZZ'])('rejects malformed or doubly encoded OG 
   expect(apiMocks.fetchManMetaByNameAndSection).not.toHaveBeenCalled()
 })
 
-it('loads metadata from the explicit package provider', async () => {
-  const response = await get('foo::bar', '3pm', '?pkg=alternate')
+it('prefers the explicit provider’s NAME line over a generated summary', async () => {
+  apiMocks.fetchManByNameAndSectionOrAlias.mockResolvedValue(fullPage({
+    brief: { summary: 'Runs shell commands.', generated: { model: 'm-1', generatedAt: '2026-10-28' } },
+  }))
+  const response = await get('bash', '1', '?pkg=alternate')
   expect(response.status).toBe(200)
-  expect(apiMocks.fetchManMetaByNameAndSection).toHaveBeenCalledWith({ distro: 'debian', name: 'foo::bar', section: '3pm', pkg: 'alternate' })
+  expect(apiMocks.fetchManMetaByNameAndSection).not.toHaveBeenCalled()
+  expect(apiMocks.fetchManByNameAndSectionOrAlias).toHaveBeenCalledExactlyOnceWith({ distro: 'debian', name: 'bash', section: '1', pkg: 'alternate' })
+  expect(ogCard).toHaveBeenCalledWith(expect.objectContaining({ description: 'command language interpreter' }))
+  expect(ogCard.mock.calls[0]).not.toHaveProperty('0.generated')
+})
+
+it('answers a package alias with a private 404', async () => {
+  apiMocks.fetchManByNameAndSectionOrAlias.mockResolvedValue({ kind: 'alias', name: 'bash', section: '1' })
+  const response = await get('sh', '1', '?pkg=bash')
+  expect(response.status).toBe(404)
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(ogCard).not.toHaveBeenCalled()
 })
 
 it.each(['?zz=1', '?distro=junk', '?flag=-c&flag=--command', '?_rsc=abc'])('answers an image query the proxy would have redirected (%s) privately', async (search) => {

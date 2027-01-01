@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import archive from './__fixtures__/explain-archive.json'
+import { GET as shareImage } from '../app/man/[name]/[section]/og/route'
 const mocks = vi.hoisted(() => ({ action: vi.fn(), query: vi.fn(), writes: vi.fn(), cache: new Map<string, unknown>() }))
 vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Promise<unknown>, key: string[], options: unknown) => async (...args: unknown[]) => {
   const id = JSON.stringify([key, args])
@@ -11,6 +12,8 @@ vi.mock('next/cache', () => ({ unstable_cache: (fn: (...args: unknown[]) => Prom
   mocks.writes(key, options)
   return result
 } }))
+vi.mock('./rateLimit', () => ({ isRateLimited: async () => false }))
+vi.mock('./og/card', () => ({ ogCard: (input: unknown) => Response.json(input) }))
 vi.mock('./convexClient', () => ({ getConvexClient: () => ({ action: mocks.action, query: mocks.query }) }))
 import { fetchExplanation, fetchLicenses, fetchManByName, fetchManByNameAndSectionOrAlias, fetchManResolve } from './api'
 import { lookupManPage, resolveManName } from './manLookup'
@@ -70,6 +73,27 @@ it('returns an oversized manual without a cache write or a second Convex call', 
   expect(await fetchManByName({ distro: 'debian', name: 'gcc' })).toEqual({ kind: 'page', data })
   expect(mocks.action).toHaveBeenCalledTimes(1)
   expect(mocks.writes).not.toHaveBeenCalled()
+})
+it.each([
+  { name: 'gcc', pkg: 'alternate' },
+  { name: 'Gcc', pkg: null },
+])('reads an oversized manual once for the $name share card (package $pkg)', async ({ name, pkg }) => {
+  const page = { name, section: '1', title: 'Compiler', description: '', datasetReleaseId: '2026-10-28T05:14:24Z+debian' }
+  const content = { blocks: [{ type: 'paragraph', inlines: [{ type: 'text', text: 'a'.repeat(2_100_000) }] }] }
+  const brief = { summary: 'Compiles source files.', generated: { model: 'm-1', generatedAt: '2026-10-28' } }
+  mocks.query.mockResolvedValue({ packages: ['alternate'] })
+  mocks.action.mockResolvedValue({ kind: 'page', data: { page, content, variants: [], brief } })
+
+  const request = new Request(`https://betterman.sh/man/${name}/1/og${pkg ? `?pkg=${pkg}` : ''}`)
+  const response = await shareImage(request, { params: Promise.resolve({ name, section: '1' }) })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ name, generated: { text: brief.summary, label: 'generated · m-1, 2026-10-28' } })
+  expect(mocks.query.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(pkg ? ['queries:providersFor'] : [])
+  expect(mocks.writes.mock.calls.map(([key]) => key[2])).toEqual(pkg ? ['providers-for'] : [])
+  expect(mocks.action.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(['content:getManByNameAndSection'])
+  expect(mocks.action.mock.calls[0][1]).toEqual({
+    distro: 'debian', name, section: '1', ...(pkg ? { pkg } : {}), reportRelease: true,
+  })
 })
 it('retains the shared cache for ordinary small manual responses', async () => {
   const data = { page: { name: 'tar' }, content: { blocks: [] }, variants: [] }
