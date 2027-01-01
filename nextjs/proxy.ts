@@ -343,8 +343,9 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      // /sw.js and /favicon.svg get static security headers from next.config.ts instead.
-      source: '/((?!api(?:/|$)|assets(?:/|$)|_bm(?:/|$)|_next/static|_next/image|favicon.ico|favicon\\.svg$|sw\\.js$).*)',
+      // The static files a page view fetches (web fonts, manifest and its icon, /sw.js, /favicon.svg) get their
+      // security headers from next.config.ts instead. Exact names: `/fonts` and unknown files under it are still pages (404s).
+      source: '/((?!api(?:/|$)|assets(?:/|$)|_bm(?:/|$)|_next/static|_next/image|favicon.ico|favicon\\.svg$|sw\\.js$|site\\.webmanifest$|icon-192\\.png$|fonts/bm-text/bm-text-(?:roman|italic)-(?:latin|latin-ext|greek|cyrillic)\\.woff2$).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

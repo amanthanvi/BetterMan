@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
 
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
 import { NextRequest } from 'next/server'
@@ -161,6 +163,29 @@ it('keys text exports without applying the HTML distro cookie', async () => {
 
 it.each(['/api', '/api/v1/info', '/api/v1/man/tar/1', '/assets', '/_bm/man.0123456789abcdef.js', '/sw.js', '/favicon.svg'])('skips API and asset routes: %s', (url) => {
   expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false)
+})
+
+// A page view that fetches a proxied file pays for a function invocation. A new file in public/ fails here until it
+// either skips the proxy (with its headers in next.config.ts) or joins this list of files that page views do not fetch.
+it('runs for no public file that a page view fetches', () => {
+  const root = path.join(import.meta.dirname, 'public')
+  const files = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
+    .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/'))
+  expect(files).toContain('fonts/bm-text/bm-text-roman-latin.woff2')
+  const proxied = files.filter((file) => unstable_doesMiddlewareMatch({ config, url: `/${file}` }))
+  // License texts, share image fonts (read from disk), and icons for installing, bookmarking or other sites.
+  expect(proxied.filter((file) => !/^fonts\/(?:og\/|bm-text\/[A-Z]+\.txt$)/.test(file)).sort()).toEqual([
+    'apple-touch-icon.png', 'betterman-mark.svg', 'favicon-16.png', 'favicon-32.png', 'icon-512.png',
+  ])
+})
+
+it.each([
+  '/fonts', '/fonts.txt', '/fonts.7', '/7/fonts', '/fontsize', '/fonts/-x', '/fonts/missing', '/man/fonts/1',
+  '/fonts/bm-text/missing.woff2', '/fonts/bm-text/bm-text-roman-latin.woff', '/fonts/bm-text/bm-text-roman-latin.woff2x', '/fonts/bm-text/bm-text-roman-latin.woff2/x',
+  '/site', '/site.webmanifest.5', '/site.webmanifest/x', '/icon-192', '/icon-192.png.1', '/icon-192xpng',
+])('still runs for a path that only looks like a static file: %s', (url) => {
+  expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true)
 })
 
 it.each(['/man/tar/1', '/man/tar'])('runs for man page prefetches as well: %s', (url) => {
