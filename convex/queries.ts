@@ -995,16 +995,15 @@ async function searchRelease(ctx: QueryCtx, args: SearchArgs, release: Doc<"data
     if (isOptionQuery) {
       const [flag] = optionQuery.flags;
       const name = optionQuery.words.length ? normalizeName(optionQuery.words[0]) : null;
-      const isNamedCluster = name !== null && /^-[a-zA-Z0-9]{2,8}$/.test(flag);
+      const couldBeCluster = /^-[a-zA-Z0-9]{2,8}$/.test(flag);
+      const isNamedCluster = name !== null && couldBeCluster;
       const lookup = {
         releaseId: release._id, section, namePrefix: name,
         exactName: isNamedCluster, take: offset + limit + 1,
       };
-      let rows = await optionFlagRowsFor(ctx, { ...lookup, flag });
-      if (!rows.length && flag.startsWith("--") && flag !== flag.toLowerCase()) {
-        rows = await optionFlagRowsFor(ctx, { ...lookup, flag: flag.toLowerCase() });
-      }
-      if (!rows.length && name === null && /^-[a-zA-Z0-9]{2,8}$/.test(flag)) {
+      // An exact spelling takes precedence over splitting a possible cluster.
+      let rows = couldBeCluster ? await optionFlagRowsFor(ctx, { ...lookup, flag }) : [];
+      if (!rows.length && name === null && couldBeCluster) {
         const hits = await bareClusterHits(ctx, release, flag, section);
         visible = hits.slice(offset, offset + limit);
         hasMore = hits.length > offset + limit;
@@ -1025,6 +1024,13 @@ async function searchRelease(ctx: QueryCtx, args: SearchArgs, release: Doc<"data
       const hints = visible === null && name === null && release.flagSearchReady ? await ctx.db.query("flagSearchCandidates")
         .withIndex("by_releaseId_and_generation_and_flag", q => q.eq("releaseId", release._id).eq("generation", release.flagSearchGeneration).eq("flag", flag.startsWith("--") ? flag.toLowerCase() : flag)).unique() : null;
       const preferred = (hints?.candidates ?? []).filter(c => section === null || c.section === section);
+      // Verified hits come first. Only read fallback rows if we still need a hit or the lookahead.
+      if (!couldBeCluster && preferred.length < lookup.take) {
+        rows = await optionFlagRowsFor(ctx, { ...lookup, flag });
+        if (!rows.length && flag.startsWith("--") && flag !== flag.toLowerCase()) {
+          rows = await optionFlagRowsFor(ctx, { ...lookup, flag: flag.toLowerCase() });
+        }
+      }
       if (rows.length || preferred.length) {
         const candidates: Array<RankedHit | Doc<"manPageOptionFlags">> = [
           ...preferred.map(c => ({ ...c, highlights: [c.flags], match: "option" as const, rank: 0 })),
