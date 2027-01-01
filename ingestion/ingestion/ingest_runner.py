@@ -1459,14 +1459,20 @@ def _positive_int_env(name: str, default: int) -> int:
 
 
 def _page_batches(
-    pages: Iterable[dict[str, object]], *, dataset_release_id: str, max_items: int, max_bytes: int
+    pages: Iterable[dict[str, object]],
+    *,
+    dataset_release_id: str,
+    max_items: int,
+    max_bytes: int,
+    field: str = "pages",
 ) -> Iterator[list[dict[str, object]]]:
     """Group page payloads so each request stays within max_items and max_bytes.
 
     Sizes are the UTF-8 bytes post() sends. A single page above max_bytes is
-    posted alone; the server decides whether it fits.
+    posted alone; the server decides whether it fits. License notices use the
+    same rules with field="licenses".
     """
-    envelope = len(encode_json({"datasetReleaseId": dataset_release_id, "pages": []}))
+    envelope = len(encode_json({"datasetReleaseId": dataset_release_id, field: []}))
     batch: list[dict[str, object]] = []
     size = envelope
     for page in pages:

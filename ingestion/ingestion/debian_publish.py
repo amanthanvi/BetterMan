@@ -4,7 +4,7 @@ from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ingestion.convex_client import ConvexIngestClient, encode_json
+from ingestion.convex_client import ConvexIngestClient
 from ingestion.db import iso_utc_now
 from ingestion.debian_licenses import copyright_text
 from ingestion.debian_pipeline import Workspace, parse_workspace, require_job_budget
@@ -19,6 +19,7 @@ from ingestion.ingest_runner import (
     _log,
     _package_batch_digest,
     _page_batch_limits,
+    _page_batches,
     _PageSpool,
     _require_command_pages,
     _resolved_page_payloads,
@@ -27,6 +28,11 @@ from ingestion.ingest_runner import (
 )
 from ingestion.package_set import FULL_PACKAGE_SET_BY_DISTRO
 from ingestion.popularity import PopularityPolicy
+
+# Convex stops a mutation after 1 second of JavaScript. 100 notices, the limit in
+# convex/http.ts, reached that on an overloaded machine and uploaded no faster than 50.
+# scripts/check-keep-aligned.mjs keeps this at or below that limit.
+LICENSE_BATCH_ITEMS = 50
 
 
 def ingest_debian(
@@ -312,24 +318,21 @@ def publish_workspace(
         workspace.timings["aliasUploadSeconds"] = time.monotonic() - alias_started
         _log("deb_aliases_uploaded", seconds=workspace.timings["aliasUploadSeconds"])
         license_started = time.monotonic()
-        pending = []
-        for notice in _iter_license_items(
+        notices = _iter_license_items(
             licenses=licenses,
             distro=distro,
             dataset_release_id=release_id,
             stored=True,
+        )
+        for batch in _page_batches(
+            notices,
+            dataset_release_id=release_id,
+            max_items=LICENSE_BATCH_ITEMS,
+            max_bytes=4 * 1024 * 1024,
+            field="licenses",
         ):
             require_job_budget("license upload")
-            if pending and (
-                len(pending) >= 10 or len(encode_json([*pending, notice])) > 4 * 1024 * 1024
-            ):
-                client.post(
-                    "/ingest/licenses", {"datasetReleaseId": release_id, "licenses": pending}
-                )
-                pending = []
-            pending.append(notice)
-        if pending:
-            client.post("/ingest/licenses", {"datasetReleaseId": release_id, "licenses": pending})
+            client.post("/ingest/licenses", {"datasetReleaseId": release_id, "licenses": batch})
         workspace.timings["licenseUploadSeconds"] = time.monotonic() - license_started
         _log("deb_licenses_uploaded", seconds=workspace.timings["licenseUploadSeconds"])
         activation_started = time.monotonic()
