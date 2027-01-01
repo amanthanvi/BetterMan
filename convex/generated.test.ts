@@ -451,6 +451,40 @@ describe("briefFromRecord", () => {
   });
 });
 
+it.each(["single", "pruning", "missing"])("checks each release once per task-phrase sync (%s)", async (state) => {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  const count = GENERATED_LIMITS.recordsPerRequest;
+  const contentSha256s = Array.from({ length: count }, (_, i) => i.toString(16).padStart(64, "0"));
+  const eligible = await t.run(async (ctx) => {
+    const releaseId = await release(ctx, "debian");
+    const other = state === "single" ? null : await release(ctx, "ubuntu");
+    for (const [i, sha] of contentSha256s.entries()) {
+      await storedPage(ctx, releaseId, "debian", `p${i}`, sha);
+      if (other) await storedPage(ctx, other, "ubuntu", `p${i}`, sha);
+      const generated = { ...record(sha).generated, taskPhrases: [`find p${i}`] };
+      await ctx.db.insert("manPageGenerated", { contentSha256: sha, generated, updatedAt: "now" });
+    }
+    if (other && state === "pruning") await ctx.db.patch(other, { pruning: true });
+    if (other && state === "missing") await ctx.db.delete(other);
+    return releaseId;
+  });
+  const metrics = await t.mutation(async (ctx) => {
+    expect(await ctx.runMutation(internal.taskPhrases.syncHashes, { contentSha256s })).toEqual({ continued: false });
+    return ctx.meta.getTransactionMetrics();
+  });
+  const rows = await t.run((ctx) => ctx.db.query("manPageTaskPhrases").take(count + 1));
+  expect(rows.map((row) => [row.releaseId, row.contentSha256, row.taskText]))
+    .toEqual(contentSha256s.map((sha, i) => [eligible, sha, `find p${i}`]));
+  // Each hash queries its generated row, page range and one eligible page's task row.
+  const releases = state === "single" ? 1 : 2;
+  expect(metrics).toMatchObject({
+    functionsScheduled: { used: 0 },
+    documentsWritten: { used: count },
+    databaseQueries: { used: 3 * count + releases },
+    documentsRead: { used: count + count * releases + (state === "missing" ? 1 : releases) },
+  });
+});
+
 describe("B7 flag usage", () => {
   afterEach(() => vi.useRealTimers());
 

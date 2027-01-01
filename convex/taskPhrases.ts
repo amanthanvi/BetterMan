@@ -83,6 +83,8 @@ export const syncHashes = internalMutation({
   },
   handler: async (ctx, args) => {
     const hashes = [...new Set(args.contentSha256s)];
+    // Only task rows change here, so missing and pruning releases stay ineligible for this run.
+    const releaseEligibility = new Map<Id<"datasetReleases">, boolean>();
     let budget = SYNC_PAGES;
     for (let index = 0; index < hashes.length; index++) {
       const contentSha256 = hashes[index];
@@ -100,8 +102,13 @@ export const syncHashes = internalMutation({
           return { continued: true };
         }
         budget -= 1;
-        const release = await ctx.db.get(page.releaseId);
-        if (!release || release.pruning) continue;
+        let eligible = releaseEligibility.get(page.releaseId);
+        if (eligible === undefined) {
+          const release = await ctx.db.get(page.releaseId);
+          eligible = release !== null && !release.pruning;
+          releaseEligibility.set(page.releaseId, eligible);
+        }
+        if (!eligible) continue;
         await syncTaskRow(ctx, page, generated);
       }
     }
