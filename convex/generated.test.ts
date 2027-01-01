@@ -454,6 +454,69 @@ describe("briefFromRecord", () => {
 describe("B7 flag usage", () => {
   afterEach(() => vi.useRealTimers());
 
+  const emptyPage = { examples: [], flagUsage: [] };
+  const emptyTldr = { ...record().tldr, examples: [], flagUsage: [] };
+
+  it("schedules no propagation for a full batch of first writes without flag counts", async () => {
+    vi.useFakeTimers();
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const records = Array.from({ length: GENERATED_LIMITS.recordsPerRequest }, (_, i) => ({
+      contentSha256: i.toString(16).padStart(64, "0"), page: emptyPage, tldr: emptyTldr,
+    }));
+    await t.mutation(async (ctx) => {
+      const result = await ctx.runMutation(internal.generated.upsertRecords, { records, updatedAt: "now" });
+      expect(result).toEqual({ inserted: records.length, updated: 0 });
+      expect((await ctx.meta.getTransactionMetrics()).functionsScheduled.used).toBe(0);
+    });
+  });
+
+  it("keeps task sync and flag propagation in input order across inserts and updates", async () => {
+    vi.useFakeTimers();
+    const t = convexTest(schema, modules);
+    const { page, tldr, generated } = record();
+    const generatedOnly = "c".repeat(64);
+    const empty = "d".repeat(64);
+    const refresh = "e".repeat(64);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("manPageGenerated", { contentSha256: refresh, tldr: emptyTldr, updatedAt: "then" });
+      await ctx.db.insert("manPageGenerated", { contentSha256: generatedOnly, page, updatedAt: "then" });
+    });
+    const records = [
+      { contentSha256: BSDTAR, tldr },
+      { contentSha256: empty, page: emptyPage, generated },
+      { contentSha256: refresh, tldr: emptyTldr },
+      { contentSha256: generatedOnly, generated },
+      { contentSha256: "f".repeat(64), tldr: emptyTldr },
+      { contentSha256: TAR, page, tldr: emptyTldr, generated },
+    ];
+    expect(await t.mutation(internal.generated.upsertRecords, { records, updatedAt: "now" }))
+      .toEqual({ inserted: 4, updated: 2 });
+    const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").take(3));
+    expect(jobs.map((job) => [job.name, job.args[0].contentSha256s])).toEqual([
+      ["taskPhrases:syncHashes", [empty, generatedOnly, TAR]],
+      ["generated:propagateFlagUsage", [BSDTAR, refresh, TAR]],
+    ]);
+  });
+
+  it.each(["nonempty", "suppressed"])("clears stale page counts on an empty update (%s record)", async (state) => {
+    vi.useFakeTimers();
+    const t = convexTest(schema, modules);
+    const id = await t.run(async (ctx) => {
+      const pageId = await storedPage(ctx, await release(ctx, "debian"), "debian", "tar", TAR);
+      await ctx.db.insert("manPageGenerated", {
+        contentSha256: TAR, updatedAt: "then",
+        ...(state === "nonempty" ? { page: record().page } : { suppressed: ["page" as const] }),
+      });
+      await ctx.db.patch(pageId, { verifiedFlagUsage: [{ flag: "-c", count: 1, source: "examples" }] });
+      return pageId;
+    });
+    await t.mutation(internal.generated.upsertRecords, {
+      records: [{ contentSha256: TAR, page: emptyPage }], updatedAt: "now",
+    });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect((await t.run((ctx) => ctx.db.get(id)))?.verifiedFlagUsage).toEqual([]);
+  });
+
   async function usageOf(t: Harness, distro: Distro) {
     return await t.run(async (ctx) => {
       const pages = await ctx.db.query("manPages").withIndex("by_contentSha256", (q) => q.eq("contentSha256", TAR)).take(10);

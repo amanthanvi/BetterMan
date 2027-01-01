@@ -35,6 +35,7 @@ export const upsertRecords = internalMutation({
     }
     let inserted = 0;
     let updated = 0;
+    const usageHashes: string[] = [];
     for (const record of args.records) {
       const existing = await ctx.db
         .query("manPageGenerated")
@@ -55,12 +56,15 @@ export const upsertRecords = internalMutation({
         await ctx.db.insert("manPageGenerated", { contentSha256: record.contentSha256, ...parts });
         inserted += 1;
       }
+      // Only a prior generated row could have supplied verified counts.
+      // Keep empty updates so they can clear stale counts after a failed sync.
+      if ((record.page || record.tldr) && (existing || record.page?.flagUsage.length || record.tldr?.flagUsage.length)) {
+        usageHashes.push(record.contentSha256);
+      }
     }
     // Task-phrase search rows follow the generated part, release by release.
     const taskHashes = args.records.filter((record) => record.generated).map((record) => record.contentSha256);
     if (taskHashes.length) await ctx.scheduler.runAfter(0, internal.taskPhrases.syncHashes, { contentSha256s: taskHashes });
-    // B7 ranks most-used flags from these counts; hand them over by hash.
-    const usageHashes = args.records.filter((record) => record.page || record.tldr).map((record) => record.contentSha256);
     if (usageHashes.length) {
       await ctx.scheduler.runAfter(0, internal.generated.propagateFlagUsage, { contentSha256s: usageHashes });
     }
