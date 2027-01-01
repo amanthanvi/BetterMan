@@ -298,6 +298,7 @@ type ComparisonPlan = { pages: (Doc<"manPages"> | null)[]; aliases: { name: stri
 async function processName(ctx: MutationCtx, build: Doc<"derivedBuilds">, name: string, section: string) {
   const pages = await Promise.all(build.pointers.map((p) => pageByName(ctx, p.releaseId, name, section)));
   const comparisons: ComparisonPlan[] = [];
+  const fallbacks = new Map<string, Doc<"manPages"> | null>();
   const allInputs = new Map(pages.filter((p): p is Doc<"manPages"> => p !== null).map((p) => [p._id, p]));
   for (const source of pages) {
     const comparison: ComparisonPlan = { pages: [...pages], aliases: [], reads: 0 };
@@ -309,8 +310,14 @@ async function processName(ctx: MutationCtx, build: Doc<"derivedBuilds">, name: 
       comparison.reads += aliases.length;
       for (const [i, pointer] of build.pointers.entries()) if (!pages[i]) {
         for (const alias of comparison.aliases) {
-          comparison.reads += 8; // At most four page/alias hops, counted conservatively.
-          const fallback = await pageByName(ctx, pointer.releaseId, alias.name, alias.section);
+          // Charge each source for up to four page/alias hops even if another source is skipped.
+          comparison.reads += 8;
+          const key = JSON.stringify([pointer.releaseId, alias.name, alias.section]);
+          let fallback = fallbacks.get(key);
+          if (fallback === undefined) {
+            fallback = await pageByName(ctx, pointer.releaseId, alias.name, alias.section);
+            fallbacks.set(key, fallback);
+          }
           if (fallback) { comparison.pages[i] = fallback; allInputs.set(fallback._id, fallback); break; }
         }
       }

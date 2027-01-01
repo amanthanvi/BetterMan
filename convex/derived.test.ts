@@ -327,6 +327,50 @@ describe("incremental derived snapshots", () => {
     expect((await fullCells("debian", "fetch"))[1]).toBe("a");
   });
 
+  it("reuses peer alias hits and misses across sources that pass the package filter", async () => {
+    async function measure(shared: boolean) {
+      const t = convexTest(schema, modules);
+      const args = { locale: "en", key: "alias-test" };
+      const options = [option("-f", "f")];
+      await t.run(async (ctx) => {
+        const pointers = [];
+        for (const distro of ["debian", "ubuntu", "freebsd", "macos"] as const) {
+          const releaseId = await release(ctx, distro, "09");
+          const datasetReleaseId = `${distro}-09`;
+          pointers.push({ distro, releaseId, datasetReleaseId });
+          if (distro === "debian" || distro === "ubuntu") {
+            await page(ctx, releaseId, "canonical", options);
+            const targetPackage = distro === "debian" || shared ? "tar" : "other";
+            // The first and last tuples collide if joined with "::". Only the last resolves on FreeBSD.
+            for (const [name, section] of [["tool", "run::1"], ["tool::run", "2"], ["tool::run", "1"]]) {
+              await ctx.db.insert("manPageAliases", { releaseId, datasetReleaseId, name, section,
+                targetName: "canonical", targetSection: "1", targetPackage });
+            }
+          } else if (distro === "freebsd") await page(ctx, releaseId, "tool::run", options);
+        }
+        // A single retry isolates one processName call from the rest of the scan.
+        await ctx.db.insert("derivedBuilds", { ...args, fingerprint: "test", revision: 1, pointers,
+          inputReleaseIds: pointers.map(p => p.releaseId), phase: "summaries", releaseIndex: 0,
+          cursor: null, retrying: true, failedPages: 1 });
+        await ctx.db.insert("derivedRetryPages", { locale: "en", key: JSON.stringify(["debian", "canonical", "1"]),
+          releaseId: pointers[0].releaseId, distro: "debian", name: "canonical", section: "1", error: "test" });
+      });
+      const counts = await t.mutation(async (ctx) => {
+        await ctx.runMutation(internal.derived.runBatch, args);
+        const metrics = await ctx.meta.getTransactionMetrics();
+        return { queries: metrics.databaseQueries.used, documents: metrics.documentsRead.used };
+      });
+      for (const distro of ["debian", "ubuntu"] as const) {
+        const result = (await summary(t, distro, "canonical"))!.value;
+        expect(result.portability.rows).toEqual([["f", distro === "debian" || shared ? "aap" : "app"]]);
+        expect(result.variants.map(v => v.distro)).toEqual(["debian", "ubuntu"]);
+      }
+      return counts;
+    }
+    // Empty lookups count as queries even when no document is returned.
+    expect(await measure(true)).toEqual(await measure(false));
+  });
+
   it("does not infer flag absence from an unversioned predecessor parser's empty options", async () => {
     vi.useFakeTimers(); const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
