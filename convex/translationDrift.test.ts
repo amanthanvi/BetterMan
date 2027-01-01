@@ -40,7 +40,7 @@ describe("drift rules (#395)", () => {
 });
 
 async function release(t: Harness, datasetReleaseId: string, locale: string, pages: Page[]) {
-  await t.mutation(internal.ingest.createRelease, {
+  const { releaseId } = await t.mutation(internal.ingest.createRelease, {
     datasetReleaseId, distro: "debian", locale, imageRef: "test", imageDigest: "test",
     ingestedAt: "2026-10-30T00:00:00Z", packageManifest: null, pageCount: pages.length, aliasCount: 0, licenseCount: 0,
     sectionTotals: [{ section: "1", total: pages.length }], licensePackages: [],
@@ -57,6 +57,7 @@ async function release(t: Harness, datasetReleaseId: string, locale: string, pag
       optionFlags: (page.flags ?? []).map((flag) => ({ flag, anchorId: flag, flags: flag })),
     })),
   });
+  return releaseId;
 }
 
 async function activate(t: Harness, datasetReleaseId: string, stage: "staging" | "prod", allowTranslations = false) {
@@ -71,6 +72,45 @@ async function activate(t: Harness, datasetReleaseId: string, stage: "staging" |
 const germanTar = (t: Harness) => t.action(api.content.getManByNameAndSection, { distro: "debian", name: "tar", section: "1", locale: "de", reportRelease: true }) as Promise<{ data: { translationDrift?: unknown; translationDriftPending?: boolean } }>;
 
 describe("drift builds", () => {
+  it.each([
+    {
+      scenario: "reports only the older version without translated flags",
+      page: { name: "tar", documented: "GNU tar 1.34" }, queries: 7, documents: 6,
+      rows: [{ documented: "1.34", english: "1.35", older: true, missingFlags: [], missingCount: 0 }],
+    },
+    {
+      scenario: "reports no drift for matching versions without translated flags",
+      page: { name: "tar", documented: "GNU tar 1.35" }, queries: 7, documents: 6, rows: [],
+    },
+    {
+      scenario: "reads neither flag list without an English page",
+      page: { name: "only-de", documented: "GNU tar 1.34", flags: ["-x"] }, queries: 6, documents: 5, rows: [],
+    },
+    {
+      scenario: "reads both flag lists and reports missing flags even for matching versions",
+      page: { name: "tar", documented: "GNU tar 1.35", flags: ["-x"] }, queries: 8, documents: 10,
+      rows: [{ documented: "1.35", english: "1.35", older: false, missingFlags: ["--zstd", "-c"], missingCount: 2 }],
+    },
+  ])("$scenario", async ({ page, queries, documents, rows }) => {
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const englishReleaseId = await release(t, "en-1", "en", [{ name: "tar", version: "1.35-1", flags: ["-x", "-c", "--zstd"] }]);
+    const releaseId = await release(t, "de-1", "de", [page]);
+    await t.run((ctx) => ctx.db.insert("translationDriftBuilds", {
+      releaseId, englishReleaseId, cursor: null, scanned: 0, drifted: 0, done: false, updatedAt: 0,
+    }));
+
+    // Measure only the batch. The build, two releases, page scan, existing drift
+    // and English page lookup account for six queries before either flag list.
+    // convex-test also counts a document read for the final build patch.
+    const reads = await t.mutation(async (ctx) => {
+      await ctx.runMutation(internal.translationDrift.runBatch, { releaseId, englishReleaseId });
+      const metrics = await ctx.meta.getTransactionMetrics();
+      return { queries: metrics.databaseQueries.used, documents: metrics.documentsRead.used };
+    });
+    expect(await t.run((ctx) => ctx.db.query("manPageTranslationDrift").take(2))).toMatchObject(rows);
+    expect(reads).toEqual({ queries, documents });
+  });
+
   it("compares a translation with English after activation and serves it only against the active English release", async () => {
     vi.useFakeTimers();
     const t = convexTest(schema, modules);
