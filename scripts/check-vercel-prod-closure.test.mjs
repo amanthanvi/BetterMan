@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { after, test } from 'node:test'
+import { after, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { check, describeFailure, runPnpm, vercelPaths, whyArgs } from './check-vercel-prod-closure.mjs'
 
@@ -106,77 +106,81 @@ const rootPackage = (extra) => ({ name: 'root', version: '1.0.0', private: true,
 const V = 'file:./fake/vercel', VA = 'file:../../fake/vercel'
 const verdict = (dir) => check(runPnpm, dir)
 
-test('real pnpm: dev dependency only passes', async () => {
-  assert.deepEqual(await verdict(await scratch({ root: { devDependencies: { vercel: V } } })), [])
-})
-test('real pnpm: direct production dependency of the root fails', async () => {
-  const errors = await verdict(await scratch({ root: { dependencies: { vercel: V } } }))
-  assert.deepEqual(errors, ['vercel is in the production closure: root (dependencies) > vercel'])
-})
-test('real pnpm: production dependency of a second workspace package fails', async () => {
-  const errors = await verdict(await scratch({ root: { devDependencies: { vercel: V } }, a: { dependencies: { vercel: VA } } }))
-  assert.deepEqual(errors, ['vercel is in the production closure: a (dependencies) > vercel'])
-})
-test('real pnpm: transitive production dependency fails', async () => {
-  const errors = await verdict(await scratch({ root: { devDependencies: { vercel: V } }, a: { dependencies: { mid: 'file:../../fake/mid' } } }))
-  assert.deepEqual(errors, ['vercel is in the production closure: a (dependencies) > mid > vercel'])
-})
-test('real pnpm: optional dependency fails', async () => {
-  const errors = await verdict(await scratch({ root: { devDependencies: { vercel: V } }, a: { optionalDependencies: { vercel: VA } } }))
-  assert.deepEqual(errors, ['vercel is in the production closure: a (optionalDependencies) > vercel'])
-})
-test('real pnpm: names that only contain vercel pass', async () => {
-  const extraFake = { 'vercel-helper': { name: 'vercel-helper', version: '1.0.0' }, analytics: { name: '@vercel/analytics', version: '1.0.0' }, edge: { name: '@sentry/vercel-edge', version: '1.0.0' } }
-  const dependencies = { 'vercel-helper': 'file:./fake/vercel-helper', '@vercel/analytics': 'file:./fake/analytics', '@sentry/vercel-edge': 'file:./fake/edge' }
-  assert.deepEqual(await verdict(await scratch({ root: { dependencies, devDependencies: { vercel: V } }, extraFake })), [])
-})
-test('real pnpm: a lockfile older than the manifests fails', async () => {
-  const dir = await scratch({ root: { devDependencies: { vercel: V } } })
-  json(join(dir, 'package.json'), rootPackage({ dependencies: { vercel: V } }))
-  assert.match((await verdict(dir))[0], /not up to date.*ERR_PNPM_OUTDATED_LOCKFILE/)
-})
-test('real pnpm: a missing lockfile fails', async () => {
-  assert.match((await verdict(await scratch({ root: { devDependencies: { vercel: V } }, lockfile: false })))[0], /not up to date|could not read/)
-})
-test('real pnpm: a workspace without vercel fails the positive control', async () => {
-  assert.match((await verdict(await scratch({ root: {} })))[0], /positive control failed/)
-})
+// Each test waits on several pnpm processes and owns its workspace, so they overlap.
+// Four at a time: the CI runner has 4 vCPUs.
+describe('real pnpm', { concurrency: 4 }, () => {
+  test('real pnpm: dev dependency only passes', async () => {
+    assert.deepEqual(await verdict(await scratch({ root: { devDependencies: { vercel: V } } })), [])
+  })
+  test('real pnpm: direct production dependency of the root fails', async () => {
+    const errors = await verdict(await scratch({ root: { dependencies: { vercel: V } } }))
+    assert.deepEqual(errors, ['vercel is in the production closure: root (dependencies) > vercel'])
+  })
+  test('real pnpm: production dependency of a second workspace package fails', async () => {
+    const errors = await verdict(await scratch({ root: { devDependencies: { vercel: V } }, a: { dependencies: { vercel: VA } } }))
+    assert.deepEqual(errors, ['vercel is in the production closure: a (dependencies) > vercel'])
+  })
+  test('real pnpm: transitive production dependency fails', async () => {
+    const errors = await verdict(await scratch({ root: { devDependencies: { vercel: V } }, a: { dependencies: { mid: 'file:../../fake/mid' } } }))
+    assert.deepEqual(errors, ['vercel is in the production closure: a (dependencies) > mid > vercel'])
+  })
+  test('real pnpm: optional dependency fails', async () => {
+    const errors = await verdict(await scratch({ root: { devDependencies: { vercel: V } }, a: { optionalDependencies: { vercel: VA } } }))
+    assert.deepEqual(errors, ['vercel is in the production closure: a (optionalDependencies) > vercel'])
+  })
+  test('real pnpm: names that only contain vercel pass', async () => {
+    const extraFake = { 'vercel-helper': { name: 'vercel-helper', version: '1.0.0' }, analytics: { name: '@vercel/analytics', version: '1.0.0' }, edge: { name: '@sentry/vercel-edge', version: '1.0.0' } }
+    const dependencies = { 'vercel-helper': 'file:./fake/vercel-helper', '@vercel/analytics': 'file:./fake/analytics', '@sentry/vercel-edge': 'file:./fake/edge' }
+    assert.deepEqual(await verdict(await scratch({ root: { dependencies, devDependencies: { vercel: V } }, extraFake })), [])
+  })
+  test('real pnpm: a lockfile older than the manifests fails', async () => {
+    const dir = await scratch({ root: { devDependencies: { vercel: V } } })
+    json(join(dir, 'package.json'), rootPackage({ dependencies: { vercel: V } }))
+    assert.match((await verdict(dir))[0], /not up to date.*ERR_PNPM_OUTDATED_LOCKFILE/)
+  })
+  test('real pnpm: a missing lockfile fails', async () => {
+    assert.match((await verdict(await scratch({ root: { devDependencies: { vercel: V } }, lockfile: false })))[0], /not up to date|could not read/)
+  })
+  test('real pnpm: a workspace without vercel fails the positive control', async () => {
+    assert.match((await verdict(await scratch({ root: {} })))[0], /positive control failed/)
+  })
 
-// A stale node_modules must not decide the answer: `pnpm why` prefers node_modules/.pnpm/lock.yaml.
-test('real pnpm: vercel moved to dependencies after an install is still found', async () => {
-  const dir = await scratch({ root: { devDependencies: { vercel: V } } })
-  await pnpm(dir, 'install', '--offline', '--ignore-scripts')
-  json(join(dir, 'package.json'), rootPackage({ dependencies: { vercel: V } }))
-  await pnpm(dir, 'install', '--lockfile-only', '--offline', '--ignore-scripts')
-  assert.deepEqual(await verdict(dir), ['vercel is in the production closure: root (dependencies) > vercel'])
-  // The guard on its own: against the stale installed tree the query must still read pnpm-lock.yaml.
-  assert.deepEqual(vercelPaths(await runPnpm(whyArgs(true), dir)), ['root (dependencies) > vercel'])
-})
-test('real pnpm: a --prod install of a dev-only tree still passes', async () => {
-  const dir = await scratch({ root: { devDependencies: { vercel: V } } })
-  await pnpm(dir, 'install', '--prod', '--offline', '--ignore-scripts')
-  assert.deepEqual(await verdict(dir), [])
-  assert.deepEqual(vercelPaths(await runPnpm(whyArgs(false), dir)), ['root (devDependencies) > vercel'])
-})
+  // A stale node_modules must not decide the answer: `pnpm why` prefers node_modules/.pnpm/lock.yaml.
+  test('real pnpm: vercel moved to dependencies after an install is still found', async () => {
+    const dir = await scratch({ root: { devDependencies: { vercel: V } } })
+    await pnpm(dir, 'install', '--offline', '--ignore-scripts')
+    json(join(dir, 'package.json'), rootPackage({ dependencies: { vercel: V } }))
+    await pnpm(dir, 'install', '--lockfile-only', '--offline', '--ignore-scripts')
+    assert.deepEqual(await verdict(dir), ['vercel is in the production closure: root (dependencies) > vercel'])
+    // The guard on its own: against the stale installed tree the query must still read pnpm-lock.yaml.
+    assert.deepEqual(vercelPaths(await runPnpm(whyArgs(true), dir)), ['root (dependencies) > vercel'])
+  })
+  test('real pnpm: a --prod install of a dev-only tree still passes', async () => {
+    const dir = await scratch({ root: { devDependencies: { vercel: V } } })
+    await pnpm(dir, 'install', '--prod', '--offline', '--ignore-scripts')
+    assert.deepEqual(await verdict(dir), [])
+    assert.deepEqual(vercelPaths(await runPnpm(whyArgs(false), dir)), ['root (devDependencies) > vercel'])
+  })
 
-// The check must not write to the repository it inspects.
-const fingerprint = (file) => `${readFileSync(file).toString('base64')}@${statSync(file).mtimeMs}`
-test('real pnpm: pnpm-lock.yaml bytes and mtime are unchanged, even with a trailing comment', async () => {
-  const dir = await scratch({ root: { devDependencies: { vercel: V } } })
-  const lock = join(dir, 'pnpm-lock.yaml')
-  appendFileSync(lock, '# harmless trailing comment\n')
-  const past = new Date(Date.now() - 3_600_000)
-  utimesSync(lock, past, past)
-  const before = fingerprint(lock)
-  assert.deepEqual(await verdict(dir), [])
-  assert.equal(fingerprint(lock), before)
-  assert.equal(existsSync(join(dir, 'node_modules')), false)
-})
-test('real repo: passes without touching pnpm-lock.yaml, and the control still finds vercel as a dev dependency', async () => {
-  const lock = fileURLToPath(new URL('../pnpm-lock.yaml', import.meta.url))
-  const before = fingerprint(lock)
-  assert.deepEqual(await check(), [])
-  assert.equal(fingerprint(lock), before)
-  const control = vercelPaths(await runPnpm(whyArgs(false)))
-  assert.ok(control.some((p) => p.endsWith('(devDependencies) > vercel')), control.join('\n'))
+  // The check must not write to the repository it inspects.
+  const fingerprint = (file) => `${readFileSync(file).toString('base64')}@${statSync(file).mtimeMs}`
+  test('real pnpm: pnpm-lock.yaml bytes and mtime are unchanged, even with a trailing comment', async () => {
+    const dir = await scratch({ root: { devDependencies: { vercel: V } } })
+    const lock = join(dir, 'pnpm-lock.yaml')
+    appendFileSync(lock, '# harmless trailing comment\n')
+    const past = new Date(Date.now() - 3_600_000)
+    utimesSync(lock, past, past)
+    const before = fingerprint(lock)
+    assert.deepEqual(await verdict(dir), [])
+    assert.equal(fingerprint(lock), before)
+    assert.equal(existsSync(join(dir, 'node_modules')), false)
+  })
+  test('real repo: passes without touching pnpm-lock.yaml, and the control still finds vercel as a dev dependency', async () => {
+    const lock = fileURLToPath(new URL('../pnpm-lock.yaml', import.meta.url))
+    const before = fingerprint(lock)
+    assert.deepEqual(await check(), [])
+    assert.equal(fingerprint(lock), before)
+    const control = vercelPaths(await runPnpm(whyArgs(false)))
+    assert.ok(control.some((p) => p.endsWith('(devDependencies) > vercel')), control.join('\n'))
+  })
 })
