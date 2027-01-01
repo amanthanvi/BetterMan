@@ -142,13 +142,15 @@ read-only token is enough. The token is never put in an error message.
 
 The workflow reader is a narrow line parser, not YAML (2-space indentation, no
 parser dependency). Documented limits. `ci.yml` has one of these today, a
-job-level `if:` on `dependency_review` that skips pushes and not pull requests,
-and none of the others:
+job-level `if:`, and none of the others. On `dependency_review` it skips pushes
+and not pull requests. On `nextjs`, `performance_budgets`, `e2e` and `ingestion`
+it skips a pull request that cannot affect the job (see below):
 
 - Filters are not evaluated: `paths:`, `branches:`, `branches-ignore:` and
   `types:` under `pull_request:`, and a job-level `if:`. A required job behind
-  one of them still counts, although a pull request that skips it would wait
-  for the check forever.
+  one of them still counts, although a pull request that a filter under
+  `pull_request:` skips would wait for the check forever. GitHub reports a job
+  skipped by a job-level `if:` as passed, so that one does not block.
 - A job with `strategy:` (GitHub names its checks `<name> (<matrix values>)`,
   even when `name:` is set), a job with `uses:` (a reusable workflow), and a
   name built from `${{ }}` or written as a quoted key, block scalar or alias are
@@ -168,3 +170,27 @@ and none of the others:
 
 Run it locally with
 `GITHUB_REPOSITORY=amanthanvi/BetterMan node scripts/check-required-checks.mjs`.
+
+## Jobs a pull request skips
+
+The `scope` job in `ci.yml` runs the base branch's copy of `scripts/ci-scope.mjs`, so
+a pull request cannot loosen its own rules. The script reads the files the pull
+request changes and sets two outputs:
+
+| Output | "false" when | Skips |
+| --- | --- | --- |
+| `web` | Only documentation, `ingestion/` files no web test reads, workflows other than `ci.yml`, or `.github/dependabot.yml` changed | `nextjs`, `performance_budgets`, `e2e` |
+| `ingestion` | Only documentation changed | `ingestion` |
+
+Only an explicit "false" skips. A path the script does not know, a git error, a
+failed `scope` job, or a base branch other than `main` runs everything: retargeting
+a pull request to `main` does not start a new run. The script reads the base from the
+event, because `GITHUB_BASE_REF` says `main` for every pull request in a GitHub stack. If you cancel a run by hand while
+`scope` is running, GitHub reports the skipped jobs as passed, so re-run it before
+merging. Pushes to `main`
+always run every job, and `ci_contracts` and `dependency_review` run on every pull
+request.
+
+Web tests read `ingestion/tests/fixtures/` and `ingestion/data/`, so changes there run
+the web jobs too. `scripts/ci-scope.test.mjs` fails when web code starts
+reading another path on these lists.
