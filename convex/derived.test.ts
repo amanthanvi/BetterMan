@@ -38,6 +38,51 @@ async function finish(t: Harness) { await t.finishAllScheduledFunctions(() => vi
 afterEach(() => vi.useRealTimers());
 
 describe("incremental derived snapshots", () => {
+  it("only reads reverse aliases for missing peers or bsdtar(1) semantics", async () => {
+    async function measure(name: string, fallback = false) {
+      const t = convexTest(schema, modules);
+      const args = { locale: "en", key: "reverse-alias" };
+      await t.run(async (ctx) => {
+        const debian = await release(ctx, "debian", "09");
+        const freebsd = await release(ctx, "freebsd", "09");
+        const macos = await release(ctx, "macos", "09");
+        await page(ctx, debian, fallback ? "tar" : name, gnu, "gnu");
+        await page(ctx, freebsd, name, bsd, "bsd");
+        await page(ctx, macos, "local", bsd, "bsd");
+        const alias = { name: "tar", section: "1", targetName: name, targetSection: "1" };
+        if (!fallback) await ctx.db.insert("manPageAliases", { ...alias, releaseId: debian, datasetReleaseId: "debian-09", targetPackage: "other" });
+        await ctx.db.insert("manPageAliases", { ...alias, releaseId: freebsd, datasetReleaseId: "freebsd-09", targetPackage: "tar" });
+        // A forward alias already resolves the macOS peer.
+        await ctx.db.insert("manPageAliases", { ...alias, releaseId: macos, datasetReleaseId: "macos-09", name, targetName: "local" });
+
+        // One retry measures a single name without scanning the aliases themselves.
+        const pointers = (await ctx.db.query("activeReleases").take(3))
+          .map(({ distro, releaseId, datasetReleaseId }) => ({ distro, releaseId, datasetReleaseId }));
+        await ctx.db.insert("derivedBuilds", { ...args, fingerprint: "test", revision: 1, pointers,
+          inputReleaseIds: pointers.map(p => p.releaseId), phase: "summaries", releaseIndex: 0,
+          cursor: null, retrying: true, failedPages: 1 });
+        await ctx.db.insert("derivedRetryPages", { locale: "en", key: JSON.stringify(["freebsd", name, "1"]),
+          releaseId: freebsd, distro: "freebsd", name, section: "1", error: "test" });
+      });
+      const counts = await t.mutation(async (ctx) => {
+        expect(await ctx.runMutation(internal.derived.runBatch, args)).toEqual({ processed: 1, stale: false });
+        const metrics = await ctx.meta.getTransactionMetrics();
+        return { queries: metrics.databaseQueries.used, documents: metrics.documentsRead.used };
+      });
+      const result = (await summary(t, "freebsd", name))!.value;
+      expect(result.portability.rows).toContainEqual(["n", name === "bsdtar" ? "naa" : "aaa"]);
+      expect(result.variants.map(v => v.distro)).toEqual(fallback ? ["freebsd", "macos"] : ["debian", "freebsd", "macos"]);
+      // Debian's tar alias targets a different package, so its -n is compared normally.
+      if (!fallback) expect((await summary(t, "debian", name))!.value.portability.rows).toContainEqual(["n", "aaa"]);
+      return counts;
+    }
+    const complete = await measure("archive");
+    const bsdtar = await measure("bsdtar");
+    await measure("archive", true);
+    // Only bsdtar needs both canonical pages' reverse lookups, one alias each.
+    expect(bsdtar).toEqual({ queries: complete.queries + 2, documents: complete.documents + 2 });
+  });
+
   it("builds multi-page signature inputs without content downloads and preserves tar aliases", async () => {
     vi.useFakeTimers();
     const t = convexTest(schema, modules);
