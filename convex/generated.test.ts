@@ -514,6 +514,34 @@ describe("B7 propagation at scale and after suppression", () => {
   afterEach(() => vi.useRealTimers());
   const finish = (t: Harness) => t.finishAllScheduledFunctions(() => vi.runAllTimers(), 10_000);
 
+  it.each(["eligible", "current", "pruning", "missing"])("checks a shared release at most once per batch (%s)", async (state) => {
+    vi.useFakeTimers();
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const contentSha256s = Array.from({ length: GENERATED_LIMITS.recordsPerRequest }, (_, i) => i.toString(16).padStart(64, "0"));
+    await t.run(async (ctx) => {
+      const releaseId = await release(ctx, "debian");
+      for (const [i, sha] of contentSha256s.entries()) {
+        await storedPage(ctx, releaseId, "debian", `p${i}`, sha);
+        await ctx.db.insert("manPageGenerated", { ...record(sha), updatedAt: "now" });
+      }
+      if (state === "pruning") await ctx.db.patch(releaseId, { pruning: true });
+      if (state === "missing") await ctx.db.delete(releaseId);
+    });
+    if (state === "current") {
+      await t.mutation(internal.generated.propagateFlagUsage, { contentSha256s });
+      await finish(t);
+    }
+    await t.mutation(async (ctx) => {
+      const result = await ctx.runMutation(internal.generated.propagateFlagUsage, { contentSha256s });
+      const metrics = await ctx.meta.getTransactionMetrics();
+      const scheduled = state === "eligible" ? contentSha256s.length : 0;
+      expect(result).toEqual({ scheduled, continued: false });
+      expect(metrics.functionsScheduled.used).toBe(scheduled ? scheduled + 1 : 0);
+      // One generated row and one page per hash. Current pages need no release lookup.
+      expect(metrics.databaseQueries.used).toBe(2 * contentSha256s.length + (state === "current" ? 0 : 1));
+    });
+  });
+
   it("schedules the largest supported batch within Convex's per-mutation limit", async () => {
     vi.useFakeTimers();
     // Round-2 re-check of #434: 25 hashes x 64 pages is 1,600 updates.

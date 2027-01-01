@@ -90,6 +90,8 @@ export const propagateFlagUsage = internalMutation({
     }
     const hashes = [...new Set(args.contentSha256s)];
     let scheduled = 0;
+    // This mutation never changes releases, so even a missing or pruning release needs only one lookup.
+    const releaseEligibility = new Map<Id<"datasetReleases">, boolean>();
     // Each release's request follows the page updates scheduled for it, by job id.
     const updates = new Map<Id<"datasetReleases">, Id<"_scheduled_functions">[]>();
     const requestRefreshes = async () => {
@@ -126,8 +128,13 @@ export const propagateFlagUsage = internalMutation({
         seen += 1;
         last = { creationTime: page._creationTime, id: page._id };
         if (sameFlagUsage(page.verifiedFlagUsage, usage)) continue;
-        const release = await ctx.db.get(page.releaseId);
-        if (!release || release.pruning) continue;
+        let eligible = releaseEligibility.get(page.releaseId);
+        if (eligible === undefined) {
+          const release = await ctx.db.get(page.releaseId);
+          eligible = release !== null && !release.pruning;
+          releaseEligibility.set(page.releaseId, eligible);
+        }
+        if (!eligible) continue;
         const jobId = await ctx.scheduler.runAfter(0, internal.derived.setVerifiedFlagUsage, { pageId: page._id, usage, refresh: false });
         updates.set(page.releaseId, [...(updates.get(page.releaseId) ?? []), jobId]);
         scheduled += 1;
