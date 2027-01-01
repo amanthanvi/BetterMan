@@ -460,6 +460,28 @@ def _notice_texts(
                 )
 
 
+def _sibling_notices(db, siblings):
+    """Yield the siblings' notices in the order their packages were stored.
+
+    Reading a notice can store more rows (an acquired package, a pinned link), so look
+    again after the last row until nothing was added.
+    """
+    position = 0
+    while rows := sorted(
+        row
+        for name in siblings
+        for row in db.execute(
+            "SELECT rowid,pkg,path FROM entries WHERE pkg=? AND rowid>? "
+            "AND kind IN ('file','link','blocked','notice-file')",
+            (name, position),
+        )
+    ):
+        position = rows[-1][0]
+        for _, owner, path in rows:
+            if notice_path(path):
+                yield owner, path
+
+
 def copyright_text(workspace, package, *, directory_fallback=None):
     remaining = [MAX_NOTICE_VISITS]
     metadata = workspace.available[package]
@@ -501,20 +523,17 @@ def copyright_text(workspace, package, *, directory_fallback=None):
         owners = workspace.notice_owners & siblings
         for owner in sorted(owners - workspace.acquired):
             workspace.acquire([workspace.available[owner]], workers=1)
-        for owner, path in workspace.store.db.execute(
-            "SELECT pkg,path FROM entries WHERE kind IN ('file','link','blocked','notice-file')"
-        ):
-            if owner in siblings and notice_path(path):
-                for text in _notice_texts(
-                    workspace,
-                    owner,
-                    path,
-                    directory_fallback=directory_fallback,
-                    remaining=remaining,
-                    gap_package=package,
-                ):
-                    if text.strip() and text not in texts:
-                        texts.append(text)
+        for owner, path in _sibling_notices(workspace.store.db, siblings):
+            for text in _notice_texts(
+                workspace,
+                owner,
+                path,
+                directory_fallback=directory_fallback,
+                remaining=remaining,
+                gap_package=package,
+            ):
+                if text.strip() and text not in texts:
+                    texts.append(text)
     # A license expression is provenance, not the license text.
     return "\n\n".join(texts)
 
