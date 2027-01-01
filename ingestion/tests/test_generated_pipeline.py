@@ -1157,6 +1157,8 @@ class StaleRows(FakeClient):
     def post(self, path, payload):
         self.posts.append((path, payload))
         if path == "/ingest/generated/candidates":
+            start = int(payload["cursor"] or 0)
+            end = min(start + payload["limit"], self.count)
             return {
                 "items": [
                     {
@@ -1168,9 +1170,10 @@ class StaleRows(FakeClient):
                         "tldrCommit": None,
                         "flagUsageCurrent": False,
                     }
-                    for i in range(self.count)
+                    for i in range(start, end)
                 ],
-                "isDone": True,
+                "isDone": end == self.count,
+                "continueCursor": str(end),
             }
         if path == "/ingest/generated/flag-usage":
             return {"scheduled": len(payload["contentSha256s"]), "continued": False}
@@ -1196,7 +1199,7 @@ def _handed_over(client: StaleRows) -> list[str]:
 
 def test_a_time_limited_convex_run_still_hands_over_flag_usage(monkeypatch, caplog):
     client = StaleRows(120)
-    ticks = iter(range(0, 10_000, 25))
+    ticks = iter(range(0, 10_000, 15))  # Moves on at every look.
     monkeypatch.setattr(cli, "_clock", lambda: float(next(ticks)))
     caplog.set_level("INFO")
     _stale_run(monkeypatch, client, "--max-minutes", "1")
@@ -1231,12 +1234,12 @@ def test_candidate_listing_stops_at_the_run_time_limit(monkeypatch, caplog):
     caplog.set_level("INFO")
     _stale_run(monkeypatch, client, "--max-minutes", "5")
 
-    # Checked every 500 candidates: 200 s at 500, past 300 s at 1,000.
+    # Checked before every request: 200 s before the first, past 300 s before the second.
     [started] = _events(caplog, "generation_started")
-    assert started["listingComplete"] is False and started["selected"] == 1000
+    assert started["listingComplete"] is False and started["selected"] == 200
     [summary] = _events(caplog, "generation_summary")
     assert summary["listingComplete"] is False
-    assert summary["stoppedAtTimeLimit"] is True and summary["remaining"] == 1000
+    assert summary["stoppedAtTimeLimit"] is True and summary["remaining"] == 200
     assert _handed_over(client) == []
 
 

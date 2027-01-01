@@ -41,9 +41,28 @@ Actions → generated-layer → Run workflow:
 The schedule runs at 12:00 UTC every day from the 2nd to the 15th of each
 month, after the monthly ingest, and writes when the secret exists. Each run
 resumes where the last stopped, so a full-Debian pass finishes in about a week
-of runs; once nothing is left, a run only lists candidates and exits. It reads the `staging`
+of runs. Every run lists all pages to find what is left. Once every page is done, runs
+still hand over flag counts that pages of a new release lack, and retry the few pages whose
+model text failed validation, some of which recover. A run reads the `staging`
 release; rows are keyed by content hash, so they serve the same pages once
 promoted.
+
+A run fails before any other work when its listing cannot be right:
+
+- an answer has no content, a page comes twice or is from another section than the one
+  asked for, or the list does not advance;
+- four answers in a row have no pages and do not end the list either;
+- the number of pages is not the one that activation counted;
+- answers name different releases, or only some of them name one: another release or
+  another version of Convex went live meanwhile;
+- the contract promises `listingEvidence`, but an answer lacks the release or the number;
+- it takes more than 5,000 requests, retries not counted, and Convex does not say how many
+  pages there are.
+
+An older version of Convex, or a release that activation did not count, gives no number.
+A listing that ends too early then goes unnoticed, and the run logs
+`listingVerified: false`. When the release changes after the listing, the run goes on and
+uses what it reads only if it has selected that very text.
 
 Locally, with a local Convex deployment only:
 
@@ -103,8 +122,8 @@ manual run resumes from the ledger. To stop entirely, disable the workflow.
 Reaching the time limit is also normal for a large pass. If it comes mid-batch,
 `generation_paused` with reason `run time limit` appears first. It is followed
 by `generation_stopped`, and then by a summary with `stoppedAtTimeLimit: true`
-and the `remaining` page count (`listingComplete: false` if listing never
-finished). The run still succeeds and the next run continues. While a run is
+and the `remaining` page count (of the pages listed so far, with
+`listingComplete: false`, if listing never finished). The run still succeeds and the next run continues. While a run is
 going, `generation_progress` lines (at most every five minutes) show pages
 processed, records written, requests and spend. A run that ends cancelled by
 the job timeout anyway means something outside these checks took more than

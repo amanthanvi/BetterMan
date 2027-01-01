@@ -118,6 +118,7 @@ describe("generated layer ingest routes", () => {
     expect(await response.json()).toMatchObject({
       schemaVersion: GENERATED_CONTRACT_VERSION,
       routes: ["/ingest/generated/candidates", "/ingest/generated/inputs", "/ingest/generated", "/ingest/generated/flag-usage"],
+      features: ["listingEvidence"],
     });
   });
 
@@ -222,6 +223,54 @@ describe("generated layer ingest routes", () => {
       stage: "prod", distro: "debian", section: "1", cursor: null, limit: 10,
     });
     expect(missing.status).toBe(404);
+  });
+
+  it("names the release it answers from and says how many pages a listing has", async () => {
+    const t = convexTest(schema, modules);
+    const releaseId = await t.run(async (ctx) => {
+      const id = await release(ctx, "debian", "staging");
+      for (const [name, section, hash] of [["cpio", "1", "a"], ["tar", "1", "b"], ["tar", "5", "c"]]) {
+        await storedPage(ctx, id, "debian", name, hash.repeat(64), section);
+      }
+      for (const [section, total] of [["1", 2], ["5", 1]] as const) {
+        await ctx.db.insert("releaseSectionStats", { releaseId: id, datasetReleaseId: "debian-staging", section, label: section, total });
+      }
+      await ctx.db.patch(id, { pageCount: 3, indexablePageCount: 1, manifestVerified: true, manifestBasis: "declared" });
+      return id;
+    });
+    const list = async (section: string | null, cursor: string | null = null) =>
+      await (await call(t, "/ingest/generated/candidates", { stage: "staging", distro: "debian", section, cursor, limit: 2 })).json();
+    const first = await list(null);
+    expect(first).toMatchObject({ isDone: false, release: releaseId, total: 3 });
+    // Said once, with the first pages.
+    const second = await list(null, first.continueCursor);
+    expect(second).toMatchObject({ release: releaseId });
+    expect(second).not.toHaveProperty("total");
+    expect(first.items.length + second.items.length).toBe(3);
+    expect((await Promise.all(["1", "5", "8"].map((section) => list(section)))).map(({ total, items }) => [total, items.length]))
+      .toEqual([[2, 2], [1, 1], [0, 0]]);
+    // Only counts that activation checked against the stored pages, and then froze, are a total.
+    for (const change of [{ manifestVerified: undefined }, { sealed: undefined }, { manifestBasis: "legacy_unverified_aliases" as const }]) {
+      await t.run((ctx) => ctx.db.patch(releaseId, { manifestVerified: true, sealed: true, manifestBasis: "declared", ...change }));
+      expect(await list(null)).toMatchObject({ release: releaseId, total: null });
+      expect(await list("1")).toMatchObject({ total: null });
+    }
+
+    // Another release becomes active between two requests.
+    const nextId = await t.run(async (ctx) => {
+      const next = await ctx.db.insert("datasetReleases", {
+        datasetReleaseId: "debian-next", locale: "en", distro: "debian", imageRef: "test", imageDigest: "test",
+        ingestedAt: "2026-11-26T00:00:00Z", pageCount: 1, sealed: true,
+      });
+      await storedPage(ctx, next, "debian", "tar", "d".repeat(64), "5");
+      const active = (await ctx.db.query("activeReleases").take(1))[0];
+      await ctx.db.patch(active._id, { releaseId: next, datasetReleaseId: "debian-next" });
+      return next;
+    });
+    expect(await list(null)).toMatchObject({ release: nextId });
+    // convex-test goes on with the old cursor, and then the answer has to name the other release.
+    // Convex may refuse it instead (test_a_refused_cursor_fails_the_run_and_the_next_one_starts_again).
+    expect(await list(null, first.continueCursor)).toMatchObject({ release: nextId });
   });
 
   it("returns bounded generation inputs from stored content", async () => {

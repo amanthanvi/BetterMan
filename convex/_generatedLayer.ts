@@ -47,6 +47,9 @@ export const GENERATED_CONTRACT = {
   schemaVersion: GENERATED_CONTRACT_VERSION,
   routes: GENERATED_ROUTES,
   limits: GENERATED_LIMITS,
+  // What a client may rely on beyond version 3. listingEvidence: every candidates answer has
+  // `release`, the id of the active release, and the first of a listing has `total`.
+  features: ["listingEvidence"],
 };
 
 export const generatedExampleValidator = v.object({

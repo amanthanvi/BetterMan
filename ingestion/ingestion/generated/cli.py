@@ -63,8 +63,6 @@ DRY_RUN_INPUT_SAMPLE = 50
 BATCH_PAGES = 50
 # A long run logs `generation_progress` at most this often.
 PROGRESS_SECONDS = 300.0
-# Candidate listing checks the run time limit this often.
-LISTING_CHECK_EVERY = 500
 # Stale flag usage is handed to Convex once this many hashes have gathered,
 # so the hand-over left after the loop stays small (at most 10 requests).
 FLAG_USAGE_HANDOFF = 250
@@ -277,14 +275,19 @@ def run(args: argparse.Namespace) -> int:
         store = GeneratedStore(client)
         store.require_contract()
         candidates = []
+
+        def stop() -> bool:
+            nonlocal listing_complete
+            if deadline is not None and _clock() >= deadline:
+                listing_complete = False
+            return not listing_complete
+
         for section in sections if args.sections else (None,):
-            for item in store.candidates(stage=args.stage, distro=args.distro, section=section):
+            for item in store.candidates(
+                stage=args.stage, distro=args.distro, section=section, stop=stop
+            ):
                 candidates.append(item.candidate)
                 remote[item.candidate.content_sha256] = item
-                if len(candidates) % LISTING_CHECK_EVERY == 0:
-                    if deadline is not None and _clock() >= deadline:
-                        listing_complete = False
-                        break
             if not listing_complete:
                 break
         inputs: dict[str, PageInput] = {}
@@ -323,6 +326,7 @@ def run(args: argparse.Namespace) -> int:
         llm=llm and generator is not None,
         maxMinutes=args.max_minutes,
         listingComplete=listing_complete,
+        listingVerified=store is not None and store.listing_verified,
         elapsedMinutes=round((_clock() - started) / 60, 1),
     )
 
@@ -494,6 +498,7 @@ def run(args: argparse.Namespace) -> int:
     # A time-limit pause in the last batch ends the loop without a batch check.
     time_limited = (
         stopped_at is not None
+        or not listing_complete  # Even when nothing it had listed was indexed.
         or totals["inputsDeferred"] > 0
         or (paused is not None and paused.reason == "run time limit")
     )
@@ -531,6 +536,7 @@ def run(args: argparse.Namespace) -> int:
         ) + totals["inputsDeferred"]
     if not listing_complete:
         summary["listingComplete"] = False
+    summary["listingVerified"] = store is not None and store.listing_verified
     summary["elapsedMinutes"] = round((_clock() - started) / 60, 1)
     _log("generation_summary", **summary)
     return 0
