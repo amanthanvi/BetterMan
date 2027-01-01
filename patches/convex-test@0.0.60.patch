@@ -1,0 +1,89 @@
+diff --git a/dist/index.js b/dist/index.js
+index a47e615f487430160d2539b7d5605e913ccefc9e..83fab743c6325dad679d4d95b5d75d663c32d229 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -30,6 +30,9 @@ const convexGlobalStorage = new AsyncLocalStorage();
+ class DatabaseFake {
+     _componentPath;
+     _documents = {};
++    // Ids of committed documents by table, in insertion order, kept in sync with
++    // `_documents` in `commit`, so a query visits only its own table.
++    _tableIds = new Map();
+     _storage = {};
+     _nextQueryId = 1;
+     _nextDocId = 10000;
+@@ -201,12 +204,20 @@ class DatabaseFake {
+         for (const [id, write] of Object.entries(lastWrites)) {
+             const _id = id;
+             if (this._writes.length === 0) {
++                const tableName = tableNameFromId(_id);
+                 if (write === null) {
+                     delete this._documents[_id];
++                    this._tableIds.get(tableName)?.delete(_id);
+                 }
+                 else {
+                     this._documents[_id] =
+                         commitTs === null ? write : resolveCommittedValues(write, commitTs);
++                    let tableIds = this._tableIds.get(tableName);
++                    if (tableIds === undefined) {
++                        tableIds = new Set();
++                        this._tableIds.set(tableName, tableIds);
++                    }
++                    tableIds.add(_id);
+                 }
+             }
+             else {
+@@ -394,7 +405,7 @@ class DatabaseFake {
+     }
+     _iterateDocs(tableName, callback) {
+         const isInTable = (id) => tableNameFromId(id) === tableName;
+-        const ids = new Set(Object.keys(this._documents).filter(isInTable));
++        const ids = new Set(this._tableIds.get(tableName));
+         for (let i = 0; i < this._writes.length; i++) {
+             for (const id of Object.keys(this._writes[i]).filter(isInTable)) {
+                 ids.add(id);
+@@ -450,8 +461,10 @@ class DatabaseFake {
+                 }
+                 fieldPathsToSortBy = fields;
+                 validateIndexRangeExpression(source, fields);
++                // The bounds are the same for every document, so evaluate them once.
++                const range = source.range.map((filter) => ({ ...filter, bound: evaluateQueryValue(filter.value) }));
+                 this._iterateDocs(tableName, (doc) => {
+-                    if (source.range.every((filter) => evaluateRangeFilter(doc, filter))) {
++                    if (range.every((filter) => evaluateRangeFilter(doc, filter))) {
+                         results.push(doc);
+                     }
+                 });
+@@ -616,7 +629,7 @@ function substituteCommitTs(value, commitTs) {
+     ]));
+ }
+ function evaluateFieldPath(fieldPath, document) {
+-    const pathParts = fieldPath.split(".");
++    const pathParts = fieldPath.includes(".") ? fieldPath.split(".") : [fieldPath];
+     let result = document;
+     for (const p of pathParts) {
+         result =
+@@ -624,7 +637,7 @@ function evaluateFieldPath(fieldPath, document) {
+                 ? result[p]
+                 : undefined;
+     }
+-    return result === undefined ? undefined : resolvePendingValues(result);
++    return typeof result !== "object" || result === null ? result : resolvePendingValues(result);
+ }
+ function evaluateFilter(document, filter) {
+     if (filter.$eq !== undefined) {
+@@ -688,10 +701,12 @@ function evaluateFilter(document, filter) {
+ }
+ function evaluateRangeFilter(document, expr) {
+     const result = evaluateFieldPath(expr.fieldPath, document);
+-    const value = evaluateQueryValue(expr.value);
++    const value = expr.bound;
+     switch (expr.type) {
+         case "Eq":
+-            return compareValues(result, value) === 0;
++            return typeof result === "string" && typeof value === "string"
++                ? result === value
++                : compareValues(result, value) === 0;
+         case "Gt":
+             return compareValues(result, value) > 0;
+         case "Gte":

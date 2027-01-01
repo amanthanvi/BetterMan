@@ -45,6 +45,11 @@ overrides:
 onlyBuiltDependencies:
   - esbuild
 
+# Queries in convex-test 0.0.60 scan every document of every table. The patch keeps document ids by table,
+# as later releases do. Those releases (tried: 0.0.76) fail two of our tests, so drop the patch with that upgrade.
+patchedDependencies:
+  convex-test@0.0.60: patches/convex-test@0.0.60.patch
+
 peerDependencyRules:
   allowedVersions:
     "eslint-plugin-import>eslint": "^10.0.0"
