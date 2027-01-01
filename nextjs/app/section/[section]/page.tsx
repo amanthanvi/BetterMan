@@ -74,7 +74,7 @@ function PaginationControl({
   }
 
   return (
-    <Link href={href} className={className}>
+    <Link href={href} prefetch={false} className={className}>
       {children}
       <LinkPendingHint />
     </Link>
@@ -169,11 +169,13 @@ export default async function SectionPage({
               )
             : t('{count, plural, one {# page} other {# pages}} in {distro}.', { count: data.total, distro: DISTRO_LABEL[distro] })}
         </p>
+        {/* No prefetch here or on the page links: this route has no loading boundary, so a prefetch holds nothing to show sooner. */}
         <nav aria-label={t('Sections')} className="mt-4 text-sm leading-[1.9] text-ink-3">
           {SECTIONS.map((n, index) => (
             <span key={n}>
               {index ? ' · ' : null}
               <Link
+                prefetch={false}
                 href={withDistro(`/section/${n}`, urlDistro, urlLang)}
                 aria-current={n === data.section ? 'page' : undefined}
                 className={`whitespace-nowrap no-underline ${n === data.section ? 'font-semibold text-ink' : 'text-ink-2 hover:text-accent'}`}
@@ -221,7 +223,7 @@ export default async function SectionPage({
           {data.prevCursor ? (
             <>
               {' '}
-              <Link href={buildSectionHref({ section: data.section, urlDistro, urlLang, offset: 0, before: data.prevCursor })} className="not-italic underline decoration-rule-2 underline-offset-[3px] hover:text-accent">
+              <Link href={buildSectionHref({ section: data.section, urlDistro, urlLang, offset: 0, before: data.prevCursor })} prefetch={false} className="not-italic underline decoration-rule-2 underline-offset-[3px] hover:text-accent">
                 {t('Last page')}
               </Link>
             </>

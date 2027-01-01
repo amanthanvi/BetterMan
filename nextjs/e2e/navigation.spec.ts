@@ -216,6 +216,67 @@ for (const path of ['/section/1', '/search?q=tar']) {
   })
 }
 
+// The home list and the section switcher put nine section links on screen. A
+// prefetch of one carries no list, so none is requested until a link is chosen.
+for (const [path, name, target] of [
+  ['/', /Library Functions$/, '/section/3'],
+  ['/section/1?from=t', 'Previous', '/section/1'],
+] as const) {
+  test(`navigation: ${path} requests only the chosen section and dims its link while loading`, async ({ page }) => {
+    const sections: string[] = []
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url())
+      if (request.headers()['rsc'] === '1' && pathname.startsWith('/section/')) sections.push(pathname)
+    })
+    await page.goto(path)
+    await waitForInteractiveShell(page)
+    const link = page.getByRole('main').getByRole('link', { name })
+    await link.scrollIntoViewIfNeeded()
+    await page.waitForLoadState('networkidle')
+    expect(sections).toEqual([])
+
+    const navigation = await holdNavigation(page, target)
+    try {
+      await link.click()
+      await navigation.requested
+      await expect(link).toHaveCSS('opacity', '0.55')
+    } finally {
+      navigation.release()
+    }
+    await expect(page).toHaveURL((url) => url.pathname === target && url.search !== '?from=t')
+    await expect(page.locator('[data-bm-section-list]').getByRole('link').first()).toBeVisible()
+    expect(sections).toEqual([target])
+  })
+}
+
+// /search has no loading boundary either. Home does, so a link to it may still
+// prefetch its skeleton (the last test in this file).
+for (const [path, name] of [
+  ['/search', 'tar'],
+  ['/search?q=tarr', 'tar'],
+  ['/definitely/not/a-route', 'Search'],
+] as const) {
+  test(`navigation: ${path} requests no search until its link is followed`, async ({ page }) => {
+    const searches: string[] = []
+    page.on('request', (request) => {
+      const { pathname, searchParams } = new URL(request.url())
+      if (request.headers()['rsc'] === '1' && pathname === '/search') searches.push(searchParams.get('q') ?? '')
+    })
+    await page.goto(path)
+    await waitForInteractiveShell(page)
+    const link = page.getByRole('main').getByRole('link', { name, exact: true })
+    await expect(link).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    expect(searches).toEqual([])
+
+    await link.click()
+    const q = name === 'tar' ? 'tar' : ''
+    await expect(page).toHaveURL((url) => url.pathname === '/search' && (url.searchParams.get('q') ?? '') === q)
+    await expect(page.getByRole('searchbox', { name: 'Search man pages' })).toHaveValue(q)
+    expect(searches).toEqual([q])
+  })
+}
+
 test('navigation: retrying a pending manual keeps feedback until the page is restored', async ({ page }) => {
   await page.goto('/section/1')
   await waitForInteractiveShell(page)
