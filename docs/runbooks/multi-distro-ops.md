@@ -89,7 +89,7 @@ Selection rules, applied on top of `maintenance:deleteInactiveReleaseBatch` (whi
 - Sealed legacy releases without an alias declaration, and sealed releases whose manifest verification failed, cannot be activated again and are pruned regardless of age.
 - Sealed declared releases created less than `min_age_hours` ago (default 24, minimum 1) are skipped in case activation is still hydrating. Beyond that floor, the newest `keep_per_distro` (default 1, minimum 1) verified releases per distro are retained as rollback targets and the rest are pruned.
 
-Deletion starts at 1,000 documents per transaction (server maximum 2,000), including manifest rows and stored provenance. Up to ten attempts let large batches shrink to the five-document minimum. Deletion runs in bounded batches per release with retries; batch sizes halve after a failed attempt and stay at the size that succeeded, so an oversized transaction shrinks instead of stalling. After ten batches in a row succeed on their first attempt, the size doubles again, up to 1,000, so one streak of transient failures cannot leave a release at five documents a batch for the rest of the run ([#528](https://github.com/amanthanvi/BetterMan/issues/528)). If the first batch at a grown size fails, the run waits twice as long before trying to grow again (up to 320 batches), so a size that always fails costs little. All orphan sweeps grow back the same way (starting at server maxima: 100 content blobs, 100 storage files, 8 derived rows), and `prune_progress` logs the current `maxDocs`; sweep events log their page size as `limit`. A release whose retries run out is logged as `prune_release_failed` and the run carries on with the others, then exits non-zero naming it; re-running resumes because marked releases are always finished first. When applying, the run then sweeps `manPageContentBlobs` that no page references, deleting their chunks and stored files. Blobs still shared with an active release are never orphans and are left in place. The sweep walks the whole blob table, so previews skip it unless `sweep_orphans=true`; its count on a preview is pre-existing orphans, not what pruning would produce.
+Deletion starts at 1,000 documents per transaction (server maximum 2,000), including manifest rows and stored provenance. Up to ten attempts let large batches shrink to the five-document minimum. Deletion runs in bounded batches per release with retries; batch sizes halve after a failed attempt and stay at the size that succeeded, so an oversized transaction shrinks instead of stalling. After ten batches in a row succeed on their first attempt, the size doubles again, up to 1,000, so one streak of transient failures cannot leave a release at five documents a batch for the rest of the run ([#528](https://github.com/amanthanvi/BetterMan/issues/528)). If the first batch at a grown size fails, the run waits twice as long before trying to grow again (up to 320 batches), so a size that always fails costs little. All orphan sweeps grow back the same way (starting at server maxima: 250 content blobs, 100 storage files, 8 legacy signatures, 500 signature-cache or symbol rows), and `prune_progress` logs the current `maxDocs`; sweep events log their page size as `limit`. A release whose retries run out is logged as `prune_release_failed` and the run carries on with the others, then exits non-zero naming it; re-running resumes because marked releases are always finished first. When applying, the run then sweeps `manPageContentBlobs` that no page references, deleting their chunks and stored files. Blobs still shared with an active release are never orphans and are left in place. The sweep walks the whole blob table, so previews skip it unless `sweep_orphans=true`; its count on a preview is pre-existing orphans, not what pruning would produce.
 
 Run the preview again after applying; it should list only the retained rollback candidates and any unsealed drafts.
 
@@ -265,8 +265,14 @@ deletions remains even with the persistent client. For a roughly 430k-row blob
 table, budget an estimated 20–50 minutes after a large prune or 10–40 minutes
 for scan-only work, subject to latency, retries and orphan density. These are
 measurement-based planning ranges, not verified runtimes for this client.
-Derived-cache tables still have the unchanged server maximum of 8 rows per
-call and unknown cardinalities; `sweep=all` can still require resumes.
+
+A content-blob, signature-cache or symbol page also ends at the row that brings
+it to 2 MiB, so pages of large signatures hold only a few rows. The run then asks
+for about twice what fitted, and grows back on full pages.
+`derivedLegacySignatures` keeps its maximum of 8 rows per call. The other derived
+tables had that maximum too until December 2026: on 2026-12-06 the run hit the
+5-hour job limit after 3h06m in `derivedSignatureCache`, with that table
+unfinished and two never started. `sweep=all` can still require resumes.
 
 The orphan sweep also scans manifest files tagged
 `application/vnd.betterman.release-manifest+json`. It preserves files younger

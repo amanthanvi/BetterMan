@@ -16,7 +16,12 @@ const MAX_CHILD_SAMPLE_LIMIT = 10;
 const DEFAULT_DELETE_LIMIT = 1000;
 const MAX_DELETE_LIMIT = 2000;
 const DEFAULT_ORPHAN_BLOB_LIMIT = 25;
-const MAX_ORPHAN_BLOB_LIMIT = 100;
+const MAX_ORPHAN_BLOB_LIMIT = 250;
+const MAX_ORPHAN_CACHE_LIMIT = 500;
+const MAX_LEGACY_SIGNATURE_LIMIT = 8;
+// An orphan sweep page ends at its row limit or at the row that reaches this
+// many bytes, whichever comes first. A row can hold about 1 MB.
+const MAX_SWEEP_PAGE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_STORAGE_STATS_LIMIT = 25;
 const MAX_STORAGE_STATS_LIMIT = 100;
 
@@ -434,7 +439,11 @@ export const cleanupOrphanContentBlobsBatch = internalMutation({
     const limit = bounded(args.limit, DEFAULT_ORPHAN_BLOB_LIMIT, MAX_ORPHAN_BLOB_LIMIT);
     const result = await ctx.db
       .query("manPageContentBlobs")
-      .paginate({ cursor: args.cursor, numItems: limit });
+      .paginate({ cursor: args.cursor, numItems: limit, maximumBytesRead: MAX_SWEEP_PAGE_BYTES });
+    // Reads awaited together share round trips; one at a time they dominate the sweep.
+    const referenced = await Promise.all(result.page.map(async (blob) =>
+      (await ctx.db.query("manPageContents").withIndex("by_blobId", (q) => q.eq("blobId", blob._id)).first()) !== null ||
+      (await ctx.db.query("manPageProviders").withIndex("by_blobId", (q) => q.eq("blobId", blob._id)).first()) !== null));
 
     let orphans = 0;
     let blobDeletes = 0;
@@ -442,14 +451,8 @@ export const cleanupOrphanContentBlobsBatch = internalMutation({
     let storageDeletes = 0;
     let oversizedSkipped = 0;
 
-    for (const blob of result.page) {
-      const ref = await ctx.db
-        .query("manPageContents")
-        .withIndex("by_blobId", (q) => q.eq("blobId", blob._id))
-        .first();
-      const providerRef = await ctx.db.query("manPageProviders")
-        .withIndex("by_blobId", q => q.eq("blobId", blob._id)).first();
-      if (ref || providerRef) continue;
+    for (const [index, blob] of result.page.entries()) {
+      if (referenced[index]) continue;
       orphans += 1;
       if (dryRun) continue;
 
@@ -501,7 +504,7 @@ export const cleanupOrphanContentBlobsBatch = internalMutation({
 
 // Signature caches are optional; symbols are release/page-owned. Delete only after
 // proving that no live page/input or exact legacy content identity references
-// it in the same transaction. Small pages bound the worst-case signature bytes.
+// it in the same transaction. MAX_SWEEP_PAGE_BYTES bounds the worst-case signature bytes.
 export const cleanupOrphanDerivedCachesBatch = internalMutation({
   args: {
     table: v.union(v.literal("derivedSignatureCache"), v.literal("derivedLegacySignatures"), v.literal("manPageSymbols")),
@@ -510,16 +513,18 @@ export const cleanupOrphanDerivedCachesBatch = internalMutation({
     dryRun: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const limit = bounded(args.limit, 5, 8);
+    const limit = bounded(args.limit, 5, args.table === "derivedLegacySignatures" ? MAX_LEGACY_SIGNATURE_LIMIT : MAX_ORPHAN_CACHE_LIMIT);
     const dryRun = args.dryRun ?? false;
     let orphans = 0;
     let deleted = 0;
     let unknownSkipped = 0;
     if (args.table === "manPageSymbols") {
-      const page = await ctx.db.query("manPageSymbols").paginate({cursor: args.cursor, numItems: limit});
+      const page = await ctx.db.query("manPageSymbols").paginate({cursor: args.cursor, numItems: limit, maximumBytesRead: MAX_SWEEP_PAGE_BYTES});
+      // Neighbouring symbols share a release and a page: read each owner once.
+      const releases = new Map(await Promise.all([...new Set(page.page.map((row) => row.releaseId))].map(async (id) => [id, await ctx.db.get(id)] as const)));
+      const owners = new Map(await Promise.all([...new Set(page.page.map((row) => row.pageId))].map(async (id) => [id, await ctx.db.get(id)] as const)));
       for (const row of page.page) {
-        const [release, owner] = await Promise.all([ctx.db.get(row.releaseId), ctx.db.get(row.pageId)]);
-        if (release && owner?.releaseId === row.releaseId) continue;
+        if (releases.get(row.releaseId) && owners.get(row.pageId)?.releaseId === row.releaseId) continue;
         orphans++;
         if (!dryRun) {await ctx.db.delete(row._id); deleted++;}
       }
@@ -527,15 +532,18 @@ export const cleanupOrphanDerivedCachesBatch = internalMutation({
         isDone: page.isDone, continueCursor: page.continueCursor};
     }
     if (args.table === "derivedSignatureCache") {
-      const page = await ctx.db.query("derivedSignatureCache").paginate({ cursor: args.cursor, numItems: limit });
-      for (const row of page.page) {
-        const input = await ctx.db.query("derivedPageInputs").withIndex("by_signatureHash", (q) => q.eq("signatureHash", row.signatureHash)).first();
-        if (input) continue;
-        const source = await ctx.db.query("manPages").withIndex("by_optionSignatureHash", (q) => q.eq("optionSignatureHash", row.signatureHash)).first();
-        if (source) continue;
-        // Versioned pages without a stored signature may still hydrate this
-        // cache by source/version when that identity has exactly one candidate.
-        if (row.extractorVersion !== null && await ctx.db.query("manPages").withIndex("by_contentSha256_and_optionExtractorVersion", (q) => q.eq("contentSha256", row.contentSha256).eq("optionExtractorVersion", row.extractorVersion!)).first()) continue;
+      const page = await ctx.db.query("derivedSignatureCache").paginate({ cursor: args.cursor, numItems: limit, maximumBytesRead: MAX_SWEEP_PAGE_BYTES });
+      // Rows often share a signature, so look up each hash once. Check the small
+      // page row first: an input row repeats the whole signature.
+      const hashReferenced = new Map(await Promise.all([...new Set(page.page.map((row) => row.signatureHash))].map(async (hash) => [hash,
+        (await ctx.db.query("manPages").withIndex("by_optionSignatureHash", (q) => q.eq("optionSignatureHash", hash)).first()) !== null ||
+        (await ctx.db.query("derivedPageInputs").withIndex("by_signatureHash", (q) => q.eq("signatureHash", hash)).first()) !== null] as const)));
+      // Versioned pages without a stored signature may still hydrate this
+      // cache by source/version when that identity has exactly one candidate.
+      const referenced = await Promise.all(page.page.map(async (row) => hashReferenced.get(row.signatureHash) || (row.extractorVersion !== null &&
+        (await ctx.db.query("manPages").withIndex("by_contentSha256_and_optionExtractorVersion", (q) => q.eq("contentSha256", row.contentSha256).eq("optionExtractorVersion", row.extractorVersion!)).first()) !== null)));
+      for (const [index, row] of page.page.entries()) {
+        if (referenced[index]) continue;
         orphans++;
         if (!dryRun) { await ctx.db.delete(row._id); deleted++; }
       }
