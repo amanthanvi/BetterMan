@@ -305,7 +305,7 @@ Review, 2027-01-01: no rule targets the sources below. A rule for any of them ne
   - It sent 1,203 of the 1,290 allowed Web Analytics beacons in the past day. At $0.03 per 1,000 events that is about $0.04 a day, but most recorded page views are again automated.
 - **Amzn-SearchBot is now the largest allowed source:** 0.9K allowed requests on 12-18, 11,495 on 12-31, mostly `/man/*` pages and 2,668 of their `/og` images in the past day.
 - **The macOS set on GTT continues at a low level.** `GTT Communications Inc.` sent 68,778 requests, 61,760 with the Chrome 149, Edge 148 and Firefox 151 strings, and 1.9–8.4K allowed a day. No burst like 12-07..09.
-- **ExaSearchBot burst and stopped** (counted on Amazon's network)**:** 51,711 allowed requests on 12-18, 8,495 on 12-19, 29–274 a day on 12-20..29, about 1.1–1.2K on 12-30..31.
+- **ExaSearchBot burst and stopped** (counted on Amazon's network): 51,711 allowed requests on 12-18, 8,495 on 12-19, 29–274 a day on 12-20..29, about 1.1–1.2K on 12-30..31.
 - **macOS Chrome 142 from RCN continues:** 26,029 requests on `d8a2da3f94cd`, 1,736 in the past day.
 - **The two Chromium-cipher digests peaked on 12-20 and fell:** they had 2,822 and 2,616 allowed requests that day. On 12-31 `3cbfd9057e0d` had 190 allowed requests and `dcad5a053991` 582, with 438 and 2,306 challenged.
 - **Billing:** see the table in the Windows Chrome deny section. Team CDN Requests averaged 40.5K a day on 12-23..31 (32.2–51.3K); see Flat Rate CDN in `vercel-ops.md`.
