@@ -284,6 +284,46 @@ describe("incremental derived snapshots", () => {
     expect(root.referencedBy.items[0]).not.toHaveProperty("title");
   });
 
+  it.each(["match", "unbuilt", "wrong release", "wrong page", "stale content"])(
+    "reads option inputs only for a matching summary on verified flag updates (%s)", async (state) => {
+      vi.useFakeTimers();
+      const t = convexTest({ schema, modules, transactionLimits: true });
+      const releaseId = await t.run((ctx) => release(ctx, "debian", "09"));
+      const options = Array.from({ length: 1200 }, (_, i) => option(`--flag-${i}`, `f${i}`));
+      const pageId = await t.run((ctx) => page(ctx, releaseId, "tar", options));
+      if (state !== "unbuilt") {
+        await t.mutation(internal.derived.rebuildActive, {});
+        await finish(t);
+        const { row } = (await summary(t, "debian"))!;
+        await t.run(async (ctx) => {
+          if (state === "wrong release") await ctx.db.patch(row._id, { releaseId: await release(ctx, "debian", "08", false) });
+          if (state === "wrong page") await ctx.db.patch(row._id, { pageId: await page(ctx, releaseId, "other") });
+          if (state === "stale content") await ctx.db.patch(row._id, { sourceContentSha256: "old-hash" });
+        });
+      }
+      const before = await summary(t, "debian");
+      const usage = [{ flag: "--flag-8", count: 10, source: "tldr" as const }];
+      const metrics = await t.run(async (ctx) => {
+        await ctx.runMutation(internal.derived.setVerifiedFlagUsage, { pageId, usage });
+        return ctx.meta.getTransactionMetrics();
+      });
+      expect((await t.run((ctx) => ctx.db.get(pageId)))?.verifiedFlagUsage).toEqual(usage);
+      expect(metrics.functionsScheduled.used).toBe(1);
+      const job = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").order("desc").first());
+      expect(job).toMatchObject({ name: "taskPhrases:requestFlagRefresh", args: [{ releaseId }], state: { kind: "pending" } });
+      const after = await summary(t, "debian");
+      if (state === "match") {
+        expect(after!.value.mostUsed.flags[0]).toMatchObject({ flag: "--flag-8", count: 10 });
+        expect(after!.row.dependencyFingerprint).toBeUndefined();
+      } else {
+        expect(after).toEqual(before);
+        // Page read and patch, release, and at most one summary. Each input alone exceeds 32 KB.
+        expect(metrics.documentsRead.used).toBeLessThanOrEqual(before ? 4 : 3);
+        expect(metrics.bytesRead.used).toBeLessThan(32_000);
+      }
+    },
+  );
+
   it("stores large-page detail in bounded chunks and updates B6 ranking locally", async () => {
     vi.useFakeTimers(); const t = convexTest(schema, modules);
     const id = await t.run(async (ctx) => page(ctx, await release(ctx, "debian", "09"), "large", Array.from({ length: 3009 }, (_, i) => option(`--flag-${i}`, `f${i}`)), "large"));
