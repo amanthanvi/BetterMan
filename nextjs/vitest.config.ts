@@ -15,5 +15,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['**/*.test.ts', '**/*.test.tsx'],
+    // Leave cores for other worktrees; CI uses the whole runner.
+    maxWorkers: process.env.CI ? undefined : 4,
   },
 })
