@@ -703,14 +703,16 @@ async function textHits(
     releaseId: Id<"datasetReleases">;
     section: string | null;
     queryText: string;
-    takeCount: number;
+    pageEnd: number;
   },
 ): Promise<RankedHit[]> {
-  const { releaseId, section, queryText } = args;
+  const { releaseId, section, queryText, pageEnd } = args;
   const queryNorm = queryText.toLowerCase();
-  // Name prefix first, then the description search index (one line per page).
+  const maxHits = MAX_SEARCH_OFFSET + MAX_SEARCH_LIMIT;
+  // Keep a spare window for duplicate page IDs and rank complete five-row windows.
+  const prefixLimit = Math.min(pageEnd + 5, maxHits);
   const prefixDocs = await searchDocsByNamePrefix(ctx, {
-    releaseId, section, prefix: queryNorm, takeCount: Math.ceil(args.takeCount / 5) * 5,
+    releaseId, section, prefix: queryNorm, takeCount: Math.ceil(prefixLimit / 5) * 5,
   });
 
   const ranked = new Map<Id<"manPages">, RankedHit>();
@@ -720,9 +722,9 @@ async function textHits(
     if (!current || rank > current.rank) ranked.set(doc.pageId, searchDocumentHit(doc, queryText, rank));
   });
 
-  // Distinct prefixes fill the window and its lookahead before any description
-  // can rank. Still read symbols: they can add an anchor to a visible prefix.
-  const descriptionDocs = ranked.size >= args.takeCount
+  // One distinct prefix beyond the page proves hasMore. Symbols can still
+  // add an anchor to a visible prefix even when descriptions cannot rank.
+  const descriptionDocs = ranked.size >= Math.min(pageEnd + 1, maxHits)
     ? []
     : await searchDocsByDescription(ctx, { releaseId, section, queryNorm });
   // Exact symbols only: never scan definitions or fetch document bodies at query time.
@@ -983,7 +985,6 @@ async function searchRelease(ctx: QueryCtx, args: SearchArgs, release: Doc<"data
     const section = citation ? normalizeSection(citation[2]) : args.section ? normalizeSection(args.section) : null;
     const limit = boundedInt(args.limit, 1, MAX_SEARCH_LIMIT);
     const offset = boundedInt(args.offset, 0, MAX_SEARCH_OFFSET);
-    const takeCount = Math.min(offset + limit + 5, MAX_SEARCH_OFFSET + MAX_SEARCH_LIMIT);
 
     // Single flags retain the existing 43-read first page / 303-read maximum.
     // Missing clusters use at most 24 option rows and three pages across sections.
@@ -1048,7 +1049,7 @@ async function searchRelease(ctx: QueryCtx, args: SearchArgs, release: Doc<"data
         releaseId: release._id,
         section,
         queryText: textQuery,
-        takeCount,
+        pageEnd: offset + limit,
       });
       // man(7) is a .so alias to groff_man(7) in Linux releases. Keep the
       // citation's URL, which the reader already redirects to its target.

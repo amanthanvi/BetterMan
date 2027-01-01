@@ -295,7 +295,9 @@ describe('stable prefix pagination', () => {
       for (let i = 0; i < 40; i++) {
         const name = `lx${String(i).padStart(2,'0')}${i % 3 ? '_long_tail' : ''}`, section = ['3','8','1'][i % 3];
         const pageId = await ctx.db.insert('manPages', {...fields, name, section, externalId: name});
-        await ctx.db.insert('manPageSearchDocuments', {...row, pageId, name, nameNorm: name, section, descNorm: i % 2 ? 'lx' : ''});
+        const doc = {...row, pageId, name, nameNorm: name, section, descNorm: i % 2 ? 'lx' : ''};
+        await ctx.db.insert('manPageSearchDocuments', doc);
+        if (i === 20) await ctx.db.insert('manPageSearchDocuments', doc);
         if (i === 0) await ctx.db.insert('manPageSymbols', {
           pageId, releaseId: row.releaseId, name, section, title: name, description: '', kind: 'config',
           term: 'lx', termNorm: 'lx', anchorId: 'lx-def', excerpt: 'meaning',
@@ -309,11 +311,17 @@ describe('stable prefix pagination', () => {
     const first = await withDocumentBudget(() => query(10, 0), 18);
     expect(first.results).toContainEqual(expect.objectContaining({name: 'lx00', anchorId: 'lx-def'}));
     expect(first.nextOffset).toBe(10);
-    // An exact fill still needs the description index to prove another page exists.
+    // The duplicate makes 41 prefix rows but only 40 pages. An exact fill
+    // still needs the description index to prove another page exists.
     expect(await query(40, 0)).toMatchObject({ hasMore: true, nextOffset: 40 });
+    // At offset 26, one distinct prefix beyond the next 13 suffices.
+    // Two release reads, 41 prefix rows and one symbol, no descriptions.
+    const third = await withDocumentBudget(() => query(13, 26), 44);
+    expect(third).toMatchObject({ hasMore: true, nextOffset: 39 });
     const full = (await query(50,0)).results.map(r => `${r.name}(${r.section})`);
     expect(full).toHaveLength(41);
     expect(full.at(-1)).toMatch(/^other\(/);
+    expect(third.results.map(r => `${r.name}(${r.section})`)).toEqual(full.slice(26, 39));
     for (const size of [10,7,13]) {
       const pages: string[] = [];
       for (let offset=0; offset<full.length; offset+=size) pages.push(...(await query(size,offset)).results.map(r => `${r.name}(${r.section})`));
