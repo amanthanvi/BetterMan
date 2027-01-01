@@ -126,6 +126,8 @@ jobs:
       - run: pnpm convex:typecheck
       - run: pnpm next:grammar
       - run: pnpm next:test
+      # ci_contracts runs every script test without installing packages, so it skips the ones here that need the Convex SDK.
+      - run: node --test scripts/prune-inactive-releases.test.mjs
       - run: pnpm -C nextjs lint
       - run: pnpm -C nextjs build
 
@@ -176,7 +178,6 @@ jobs:
 
       - uses: ./.github/actions/setup-playwright
 
-      - run: pnpm ops:test
       - run: pnpm perf:check
 
       - name: Upload budget measurements
