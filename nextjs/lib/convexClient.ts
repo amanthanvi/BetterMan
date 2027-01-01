@@ -11,7 +11,12 @@ export function getConvexUrl(): string {
   return value
 }
 
-export function getConvexClient(): ConvexHttpClient {
+/**
+ * The process-wide client, or with a `signal` a client of its own whose requests end with that signal.
+ * A client runs its mutations one at a time, so callers that must not wait for each other need their own.
+ */
+export function getConvexClient(signal?: AbortSignal): ConvexHttpClient {
+  if (signal) return new ConvexHttpClient(getConvexUrl(), { fetch: (input, init) => fetch(input, { ...init, signal }) })
   if (!client) client = new ConvexHttpClient(getConvexUrl())
   return client
 }
