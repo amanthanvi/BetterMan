@@ -90,10 +90,10 @@ Custom Vercel Firewall rules protect the site from scrapers that run a real brow
 
 - Order: the API rate limit, the four #388 bypass rules above, then the scraper rules. Text and OpenSearch reads never reach the scraper rules. Some scraper rules deny, one challenges and one only logs; their exact order matters and is in the private notes, so do not rebuild them from this summary.
 - Each scraper rule carries a review date in its name. Every rule is either kept with a new date or switched off at its review.
-- Never deny a whole TLS fingerprint, and never add a persistent action. Mainstream browsers share fingerprints, and residential visitors share IPs.
+- Never broaden a rule or add a persistent action without checking the private notes: real visitors can share traits and IPs with scrapers.
 - To roll back, set the one rule inactive or to log under **Firewall → Configure**. Do not re-activate an older configuration version, because that undoes every later change.
 - To see what a rule matched, choose it under **Firewall → Traffic**. The view covers the past day.
-- Automated Chrome against production can get a Vercel Security Checkpoint or a 403 from these rules. That is not an app regression. A run that overrides its User-Agent without client-hint metadata is the most likely to be affected.
+- Automated Chrome against production can get a Vercel Security Checkpoint or a 403 from these rules. That is not an app regression.
 
 ## Search index cost
 
